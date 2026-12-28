@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Miami 87 test build</title>
+<meta name="claude:search" content="A playable 3D test build of a game called Miami 87. The player walks, runs and jumps along a gray-box city street in third person, using an on-screen thumb stick, look drag and buttons. Made with Godot for phone browsers.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #1a1729; overscroll-behavior: none; }
+body { position: fixed; inset: 0; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+#canvas { display: block; outline: none; touch-action: none; }
+#status { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; box-sizing: border-box; background: #1a1729; color: #fff; font: 17px/1.45 -apple-system, system-ui, sans-serif; text-align: center; }
+#status h1 { margin: 0; font-size: 34px; color: #ff6fa8; }
+#status p { margin: 0; max-width: 34em; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+progress { width: min(280px, 70vw); accent-color: #ff6fa8; }
+[hidden] { display: none !important; }
+</style>
+$GODOT_HEAD_INCLUDE
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="status">
+  <h1>Miami 87</h1>
+  <progress id="bar"></progress>
+  <p id="message">Loading the test street…</p>
+</div>
+<script src="$GODOT_URL"></script>
+<script>
+{
+  const status = document.getElementById('status');
+  const bar = document.getElementById('bar');
+  const message = document.getElementById('message');
+  let failed = false;
+  const fail = (reason) => {
+    failed = true;
+    bar.hidden = true;
+    status.hidden = false;
+    message.textContent = 'The game could not start. Send Claude a screenshot of this: ' + (reason && reason.message || reason);
+  };
+  // Keep iOS from pinch-zooming or scrolling the page during play.
+  for (const type of ['gesturestart', 'touchmove']) {
+    document.addEventListener(type, (event) => event.preventDefault(), { passive: false });
+  }
+  document.getElementById('canvas').addEventListener('webglcontextlost', () => fail('graphics were reset (reload the page)'));
+  if (typeof Engine === 'undefined') {
+    fail('the engine file did not load');
+  } else {
+    const missing = Engine.getMissingFeatures({ threads: $GODOT_THREADS_ENABLED });
+    if (missing.length) {
+      fail(missing.join('; '));
+    } else {
+      const onProgress = (current, total) => {
+        if (total > 0) { bar.max = total; bar.value = current; }
+        message.textContent = total > 0 && current >= total ? 'Starting…' : 'Loading… ' + (current / 1e6).toFixed(0) + ' MB';
+      };
+      const config = Object.assign($GODOT_CONFIG, { onProgress });
+      const engine = new Engine(config);
+      const pack = config.executable + '.pck';
+      // Private claude.ai pages refuse .pck files, so tools/build_web.sh ships the pack as base64 text.
+      const loadPack = async () => {
+        const response = await fetch(pack + '.txt');
+        if (!response.ok) throw new Error('game data did not load (' + response.status + ')');
+        const bytes = Uint8Array.from(atob((await response.text()).trim()), (c) => c.charCodeAt(0));
+        await engine.preloadFile(bytes.buffer, pack);
+      };
+      Promise.all([engine.init(config.executable), loadPack()])
+        .then(() => engine.start({ args: ['--main-pack', pack] }))
+        .then(() => { if (!failed) status.hidden = true; }, fail);
+    }
+  }
+}
+</script>
+</body>
+</html>
