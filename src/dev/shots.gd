@@ -134,3 +134,9 @@ func shift() -> void:
 	for i in 900: if g.night._step != "pay": await get_tree().process_frame
 	g.player.yaw = CityMap.heading(g.night.b, 1.0); await snap("shift1", 25); g.night.ring_up(); await snap("shift2", 4); g.hud._take(0); g.night.chore(0); g.night._chore = ""
 	for k in 2: g.night.chore(k); g.player.place(g.night._chore_at + Vector3(.9, 0, .6), PI * .3); g.player.pitch = -.7; await snap("chore%d" % k, 20); g.night._chore = ""
+func guests() -> void:
+	var b: Dictionary = g.sim.map.buildings[g.sim.player.home]; var u: Dictionary = b.plan.units[g.sim.player.unit]; await at(15.0, CityMap.local(b, (u.u0 + u.u1) * .5, (u.v0 + u.v1) * .5), 0.0); g.player.first = true; for i in 30: await get_tree().process_frame
+	var n := Story.neighbor(g.sim); g.story.call_on(Story.BEATS[0], n); g.hud._take(0); await snap("neighbor", 30); g.hud._take(0); await get_tree().process_frame; await get_tree().process_frame
+	g._hold(); g.guest_in(Game.REYES, 45, true); g.hud.say("Det. Reyes", "Alan Reyes, Beach Police. We're talking to everybody. You're part of everybody."); await snap("reyes", 30); g.guest_out()
+	await at(23.0, Vector3(73.5, 0, 160), 0.0); g.player.first = true; for i in 20: await get_tree().process_frame
+	g.visit = {"kind": "stop", "reason": "description", "since": 0.0, "case": -1}; g.stopped(); await snap("officer", 20)

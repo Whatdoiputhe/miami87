@@ -54,7 +54,7 @@ func load_city(from := {}) -> void:
 	player = Player.new(); world.add_child(player); player.setup(sim, world, actors)
 	fx = Fx.new(); world.add_child(fx); fx.setup(sim); player.fx = fx; actors.fx = fx
 	player.struck.connect(_struck); player.fired.connect(_bang); player.crashed.connect(func(_v: float) -> void: pass)
-	sim.event.connect(_event)
+	sim.event.connect(_event); story.g = self
 	_settings(); hud.sub.text = ""
 
 func title() -> void:
@@ -135,12 +135,14 @@ func _process(dt: float) -> void:
 	_sound(eye)
 	if state == "title": return
 	_feel(dt)
+	if guest: guest.look_target = eye; guest.act("talk" if fmod(_t, 7.0) < 3.0 else ""); guest.animate(dt, 0.0)
 	if night and state == "scene": night.tick(dt)
 	if state == "play":
 		if sim.held >= 0 and (sim.people[sim.held].alarm != "" or sim.people[sim.held].down()): hud.close()
 		_look()
 		_keys()
 		_law(dt)
+		story.update(dt)
 
 func _keys() -> void:
 	if hud.busy() or not player.control: return
@@ -170,7 +172,7 @@ func _closed() -> void:
 
 func _release() -> void:
 	if state != "play" and not (night and night.on) or hud.busy(): return
-	actors.talking = -1; sim.held = -1; player.control = true; player.pose = ""
+	guest_out(); actors.talking = -1; sim.held = -1; player.control = true; player.pose = ""
 	if not auto: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _sound(eye: Vector3) -> void:
@@ -509,6 +511,29 @@ func _night_passes(total: float) -> void:
 		var r: Array = q[1][picked[0]]; p.stability = clampf(p.stability + r[1], 0.0, 1.0); hud.black_want = 1.0; hud.say("", r[2], 3.0); await wait(3.0)
 
 var night: NightShift
+var story := Story.new()
+var guest: Human           ## whoever has come to speak to him, standing there
+
+## Someone at the door of the room, or stopping him in the street.
+func guest_in(look: Dictionary, age := 45, door := false) -> void:
+	guest_out(); guest = Human.new(); add_child(guest); guest.dress(look); guest.elderly = 1.0 if age > 72 else .4 if age > 62 else 0.0; guest.habit = 1
+	var at := Vector3.INF
+	if door and story.at_home():
+		var b: Dictionary = sim.map.buildings[sim.player.home]; var u: Dictionary = b.plan.units[sim.player.unit]; var left: bool = absf(u.u0 - b.room * .5) < absf(u.u1 - b.room * .5)
+		var e: float = u.u0 if left else u.u1; var s := 1.0 if left else -1.0; at = CityMap.local(b, e + s * .5, u.v0 + 1.0); var me := CityMap.local(b, e + s * 2.0, u.v0 + 1.05); player.place(me, atan2(-(at.x - me.x), -(at.z - me.z))); player.pitch = -.04
+	else:
+		at = player.position + player.forward() * 1.6; var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(player.position + Vector3(0, 1, 0), at + player.forward() * .3 + Vector3(0, 1, 0), 1))
+		if hit: at = Vector3(hit.position.x, 0, hit.position.z) - player.forward() * .35
+	guest.position = Vector3(at.x, StreetArt.ground(at), at.z); guest.rotation.y = atan2(-(player.position.x - at.x), -(player.position.z - at.z)); player.human.rotation.y = player.yaw
+	var l := 2 if sim.map.building_at(at) >= 0 else 1; guest.body_mesh.layers = l; guest.head_mesh.layers = l; guest.act("talk"); guest.animate(.01, 0.0)
+
+func guest_out() -> void:
+	if guest: guest.queue_free(); guest = null
+
+func _release_soon() -> void:
+	_closed()
+
+const REYES := {"body": "m_jacket", "head": "m_short", "skin": "a8764e", "hair": "1d1613", "top": "6a4a30", "top2": "c8bda0", "bottom": "3a342c", "shoe": "1a1410", "height": 1.76}
 ## Four stretches of the night, each lived for a few minutes. Returns hours worked.
 func _night(total: float) -> float:
 	var n := NightShift.new(); night = n; add_child(n); n.begin(self); actors.skip_place = sim.player.job_b
@@ -625,6 +650,7 @@ func _law(dt: float) -> void:
 func stopped() -> void:
 	var why: String = visit.reason; visit = {}; _hold(); var p := sim.player
 	var found := "blood" if p.blood > .12 else "weapon" if p.items.get("pistol", 0) + p.items.get("knife", 0) + p.items.get("hammer", 0) > 0 and (p.shows("pistol") or p.shows("knife") or p.shows("hammer")) else ""
+	guest_in({"body": "m_cop", "head": "m_cop", "skin": "7a4c32", "top": "c9c2a8", "top2": "3a3a30", "bottom": "2c3a2c", "hair": "241a14", "shoe": "0e0e0e", "height": 1.80})
 	hud.say("Officer", "Hold on there. You fit somebody's description." if why == "description" else "In a hurry?"); Sound.voice(0, player.position + player.forward() * 2.0, 0.0)
 	var name_taken := func(q: float) -> void:
 		if not sim.cases.incidents.is_empty(): sim.cases.add_evidence("field", q, sim.clock.seconds, p.pos, sim._recent_incident(p.pos) if sim._recent_incident(p.pos) >= 0 else sim.cases.incidents.size() - 1, "an officer's field card", {"who": -1})
@@ -636,6 +662,7 @@ func interview() -> void:
 	sim.cases.orders = sim.cases.orders.filter(func(o: Dictionary) -> bool: return o.who >= 0)
 	var inc: Dictionary = sim.cases.incidents[c.incidents[-1]]; var then := SimClock.new(); then.seconds = inc.time
 	Sound.at("knock", player.position + player.forward() * 2.5, 2.0)
+	guest_in(REYES, 45, true)
 	hud.say("Det. Reyes", "Alan Reyes, Beach Police. We're talking to everybody. You're part of everybody.")
 	var where := func(claim: String) -> void:
 		var truth := sim.alibi_check(inc.time); var card := false
@@ -644,6 +671,7 @@ func interview() -> void:
 		if claim == "work" and card or not truth.is_empty() and claim != "none" and claim != "walk" and truth.pos.distance_to(spot) < 40.0: sim.cases.cleared["-1"] = true; hud.say("Det. Reyes", "That checks. %s remembers you." % ("The time card" if card else truth.by))
 		elif claim == "work" or not truth.is_empty() and claim == "home": sim.cases.add_evidence("record", .8, sim.clock.seconds, inc.pos, inc.id, "a lie about that night, caught by %s" % ("the time card" if claim == "work" else truth.by), {"who": -1}); hud.say("Det. Reyes", "Huh. That's not what I have written here."); sim.player.stress = minf(1.0, sim.player.stress + .2)
 		elif claim == "walk": sim.cases.add_evidence("field", .5, sim.clock.seconds, inc.pos, inc.id, "the player's own statement", {"who": -1}); hud.say("Det. Reyes", "Walking. By yourself. Sure.")
+		elif claim == "home" and story.vouch(): sim.cases.cleared["-1"] = true; hud.say("Det. Reyes", "Your neighbor says you walk the floor all night. Says it's a comfort. Okay.")
 		else: hud.say("Det. Reyes", "Nobody to vouch for that? Okay. Okay.")
 		_prints(inc)
 	hud.choose("Detective Alan Reyes", [{"text": "\"Home. Asleep.\"", "fn": where.bind("home")}, {"text": "\"Working. The Night Owl.\"", "fn": where.bind("work")}, {"text": "\"Out walking. I don't sleep well.\"", "fn": where.bind("walk")}, {"text": "\"I'd rather not say.\"", "fn": where.bind("none")}],
@@ -668,11 +696,12 @@ func leave_town() -> void: sim.player.pay(PlayerState.PRICES.ticket); ending("le
 
 func ending(how: String) -> void:
 	if state == "end": return
+	guest_out()
 	if night: night.over(); night = null
 	state = "end"; sim.over = how; player.control = false; used = {}; hud.prompt.text = ""; Sound.quiet(); hud.hush(); hud.black_want = 1.0
 	var p := sim.player; var days := sim.clock.day_index()
 	Sound.bed("music", "music_dread", -10.0, 1.0, "Music")
-	for l: String in {"arrested": ["They ask me to sit. They bring me water.", "He puts the file on the table and turns it around so I can read it."], "dead": ["The ground is still warm from the day.", "It's quiet."], "left": ["The bus smells of oranges. Nobody looks at my face.", "Eleven months, I tell myself. Maybe this time longer." if p.kills > 0 else "It stayed quiet. Nobody will ever know what that took."]}[how]: hud.say("", l, 4.0)
+	for l: String in {"arrested": ["They ask me to sit. They bring me water.", "He puts the file on the table and turns it around so I can read it."], "dead": ["The ground is still warm from the day.", "It's quiet."], "left": ["The bus smells of oranges. Nobody looks at my face.", "Eleven months, I tell myself. Maybe this time longer." if p.kills > 0 else "It stayed quiet. Nobody will ever know what that took."], "quiet": ["Somebody knocks. There's too much rice again.", "I open the door." if story.bond() >= 2 else "I listen to it. Then I get up."]}[how]: hud.say("", l, 4.0)
 	await wait(7.5)
 	var body := [["%d days on the Beach. %d shifts. $%.2f." % [days, p.shifts, p.money], 19]]
 	if p.kills == 0 and sim.cases.incidents.is_empty(): body.append(["Nobody was hurt.", 19])
@@ -685,8 +714,9 @@ func ending(how: String) -> void:
 	for e: Dictionary in sim.cases.evidence:
 		if e.data.get("who", 0) == -1 or e.type in ["blood", "print", "casing", "object", "footprint"] and e.data.has("owner") and e.data.owner == -1: mine += 1; body.append(["Pointing at you: %s." % e.source.replace("the player", "you"), 16])
 	if sim.cases.arrested >= 0: body.append(["%s is still in a cell for it." % sim.people[sim.cases.arrested].name, 20])
+	if how == "quiet": body.append(["One year.", 24]); body.append(["Ellen came down that weekend. She said the water was smaller than she remembered." if hints.get("beat", 0) >= Story.BEATS.size() and story.bond() >= 5 else "The rent is due on Wednesday.", 17])
 	if mine == 0 and p.kills > 0: body.append(["Nothing in the file has your name on it.", 19])
-	hud.file({"arrested": "BEACH POLICE  ·  case file", "dead": "BEACH POLICE  ·  closed on death of subject" if p.kills > 0 else "A line in the paper", "left": "BEACH POLICE  ·  open, no suspect" if p.kills > 0 else "Nothing on file"}[how], body)
+	hud.file({"arrested": "BEACH POLICE  ·  case file", "dead": "BEACH POLICE  ·  closed on death of subject" if p.kills > 0 else "A line in the paper", "quiet": "Nothing on file", "left": "BEACH POLICE  ·  open, no suspect" if p.kills > 0 else "Nothing on file"}[how], body)
 	if not auto: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if FileAccess.file_exists(SAVE): DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	await hud.closed

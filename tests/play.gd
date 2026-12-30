@@ -381,3 +381,37 @@ func night() -> void:
 	g.player.place(g.night.b.outside + Vector3(0, 0, 0), 0.0); while not over[0] and guard < 900: guard += 1; await get_tree().process_frame
 	ok(over[0] and g.state == "play" and sim.player.missed > 0 and sim.player.money - m < 12.0, "walking out ends the shift, short pay ($%.2f)" % (sim.player.money - m)); ok(g.actors.skip_place == -1 and g.night == null, "the shop is itself again")
 	g.shift(true); await frames(60); ok(g.state == "play", "the night can also just go by")
+
+## The people in his life: every beat, both answers, the alibi, the officer and detective standing there, and the quiet ending.
+func story() -> void:
+	var sim := g.sim; var b: Dictionary = sim.map.buildings[sim.player.home]; var u: Dictionary = b.plan.units[sim.player.unit]; var room := CityMap.local(b, (u.u0 + u.u1) * .5, (u.v0 + u.v1) * .5)
+	var n := Story.neighbor(sim); ok(n != null and not n.minor, "someone lives across the hall: %s, %d" % [n.name, n.age]); var seen := 0; var day := 0
+	while g.hints.get("beat", 0) < Story.BEATS.size() and day < 40:
+		day += 1; sim.player.rent_due_day = 99; await _until(12.0); calm(); await put(room); var k: int = g.hints.get("beat", 0); var before := sim.player.notes.size()
+		for i in 400:
+			if g.hud.busy(): break
+			await get_tree().process_frame
+		if not g.hud.busy(): continue
+		g.hud._take(0); await frames(2); if Story.BEATS[k][1] == "door": ok(g.guest != null and g.guest.position.distance_to(g.player.position) < 1.8 and g.sim.map.building_at(g.guest.position) == sim.player.home, "beat %d: someone is standing at the door" % k)
+		g.hud._take(k % 2 if k != 1 else 0); for i in 30: await get_tree().process_frame
+		if g.state == "play" and g.player.control and g.guest == null and sim.player.notes.size() > before: seen += 1
+		else: print("    beat ", k, " ", g.state, g.player.control, g.guest, sim.player.notes.size() - before)
+	ok(seen == Story.BEATS.size(), "all %d visits and calls happen, a day apart (%d days, bond %d)" % [seen, day, g.story.bond()]); print("    ", sim.player.notes.slice(-3))
+	var i := sim.cases.open_incident("assault", sim.clock.seconds - 7200.0, Vector3(-20, 0, 100), -1, 60, "hands"); sim.people[60].alive = false; sim.people[60].trauma = "dead"; sim.cases.new_violence(sim); sim.police.call_in(sim, "body", Vector3(-20, 0, 100), i, {}, "a passerby"); sim.skip(300.0); g.hints["bond"] = 3; sim.cases.cleared.erase("-1")
+	for q in sim.people: q.memories = q.memories.filter(func(m: Dictionary) -> bool: return m.kind != "sighting")
+	calm(); await put(room); ok(not sim.cases.cases.is_empty(), "a case is opened")
+	if not sim.cases.cases.is_empty():
+		g.visit = {"kind": "detective", "case": sim.cases.cases.size() - 1, "since": sim.clock.seconds}; g.interview(); await frames(3); ok(g.guest != null, "the detective is standing there"); g.hud._take(0); await frames(2); ok(sim.cases.cleared.has("-1") and g.hints.has("vouched"), "a neighbor who likes him vouches for him, once"); g.hud._take(0); await frames(4); ok(g.guest == null and g.player.control, "and he goes")
+	await put(Vector3(73, 0, 100)); g.visit = {"kind": "stop", "reason": "description", "since": 0.0, "case": -1}; g.stopped(); await frames(3); ok(g.guest != null and g.guest.position.distance_to(g.player.position) < 1.8, "an officer who stops him is standing there"); g.hud._take(0); await frames(3); ok(g.guest == null, "and leaves")
+	g.visit = {}
+	while sim.clock.day_index() < 30: sim.clock.seconds += 86400.0
+	await _until(13.0); calm(); g.visit = {}; await put(room); g.hints["beat_day"] = -1; 
+	for k in 400:
+		if g.hud.busy(): break
+		await get_tree().process_frame
+	ok(g.hud.busy() and g.hints.has("year"), "a year comes round (day %d)" % sim.clock.day_index()); g.hud._take(0); await frames(12); ok(g.state == "end", "a quiet life is an ending"); 
+
+func _until(h: float) -> void:
+	# The days between are not what is tested here, so the clock is moved and only the last minutes are lived.
+	g.sim.clock.seconds += fposmod(h - g.sim.clock.hour(), 24.0) * 3600.0; if g.hints.get("beat_day", -1) == g.sim.clock.day_index(): g.sim.clock.seconds += 86400.0
+	g.sim.skip(1.0); await frames(2)

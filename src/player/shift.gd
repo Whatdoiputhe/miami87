@@ -107,7 +107,7 @@ func _customer(dt: float) -> void:
 		"line":
 			if _walk(dt) or _wait < 0.0:
 				_step = "pay"; _h.position = at(3.4, 4.0); _h.position.y = StreetArt.ground(_h.position); _h.use(); _wait = 75.0
-				var it: Array = ITEMS[_want[0]]; var s := Shape.new(); s.box("i.label", Vector3(0, it[2].y * .5, 0), it[2], Shape.tint(it[1])); _goods.mesh = s.mesh(); _goods.position = at(2.12, 4.12, .98); _goods.visible = true; Sound.at("cloth", _goods.position, -10.0)
+				var it: Array = ITEMS[_want[0]]; var s := Shape.new(); s.box("i.label", Vector3(0, it[2].y * .5, 0), it[2], Shape.tint(it[1])); _goods.mesh = s.mesh(); _goods.position = at(2.2, 4.62, .98); _goods.visible = true; Sound.at("cloth", _goods.position, -10.0)
 				say(AFRAID[_who.id % 4] if g.sim.media.fear > .3 and served % 2 == 1 else _want[1])
 		"pay":
 			_face(g.player.position, dt); _h.act("talk" if _wait > 72.0 else ""); _h.animate(dt, 0.0)
