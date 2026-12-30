@@ -83,14 +83,26 @@ func drive() -> void:
 	Input.action_release("back"); var stop := absf(p.car.position.z - z); ok(stop > 8.0 and stop < 22.0, "stops from thirty in %.1f m" % stop)
 	p.car.rotation.y = PI / 2; p.car.position = Vector3(CityMap.AVENUES[1].x, 0, 130); p.car_v = 14.0; Input.action_press("forward"); await frames(60); Input.action_release("forward")
 	ok(g.sim.map.building_at(p.car.position) < 0 and p.st.car_damage > .02, "a building stops the car (damage %.2f)" % p.st.car_damage)
-	var r := RandomNumberGenerator.new(); r.seed = 9; var lost := 0
-	for i in 40:
+	var r := RandomNumberGenerator.new(); r.seed = int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 9; var lost := 0; var stuck := 0; var tries := 0; var last := Vector3.ZERO
+	for i in 80:
 		for k: String in ["forward", "back", "left", "right", "handbrake"]: Input.action_release(k)
 		Input.action_press(["forward", "forward", "forward", "back"][r.randi() % 4]); Input.action_press(["left", "right"][r.randi() % 2]); if r.randf() < .2: Input.action_press("handbrake")
 		await frames(45)
-		if not p.car.position.is_finite() or g.sim.map.building_at(p.car.position) >= 0 or absf(p.car.position.y) > .5: lost += 1
+		if not p.car.position.is_finite() or g.sim.map.building_at(p.car.position) >= 0 or absf(p.car.position.y) > .5:
+			lost += 1; print('    in ', g.sim.map.building_at(p.car.position), ' at ', p.car.position, ' ', p.last_crash)
+		stuck = stuck + 1 if last.distance_to(p.car.position) < .3 else 0; last = p.car.position
+		if stuck >= 2:  # a person would back out, then pull away
+			for k: String in ["forward", "back", "left", "right", "handbrake"]: Input.action_release(k)
+			var a := p.car.position; var best := 0.0
+			for way: Array in [["back"], ["back", "left"], ["back", "right"], ["forward", "left"], ["forward", "right"]]:
+				for k: String in way: Input.action_press(k)
+				await frames(75); best = maxf(best, a.distance_to(p.car.position))
+				for k: String in way: Input.action_release(k)
+				if best > 1.5: break
+			tries += 1; stuck = 0
+			if best < 1.5: ok(false, 'wedged for good at %s, yaw %.2f, on %s' % [a, p.car.rotation.y, p.last_crash]); break
 	for k: String in ["forward", "back", "left", "right", "handbrake"]: Input.action_release(k)
-	ok(lost == 0, "a minute of reckless driving never enters a wall (%d)" % lost)
+	ok(lost == 0, "two minutes of reckless driving never enter a wall (%d), and all %d dead ends can be backed out of" % [lost, tries])
 	p.car_v = 0.0; p.car.position = Vector3(CityMap.AVENUES[1].x + 2.2, 0, 200); await frames(10); ok(p.leave_car(), "can get out"); await frames(10); ok(g.sim.map.building_at(p.position) < 0, "and stand beside it")
 	calm()
 

@@ -235,7 +235,7 @@ func _drive(dt: float) -> void:
 		acc -= brk * (grip if car_v > .5 else 1.8)
 	else: acc += gas * grip; acc -= brk * 1.8 * (1.0 + car_v / 7.0)
 	acc -= signf(car_v) * (.25 + .0011 * car_v * car_v + (grip * .75 if hand else 0.0))
-	var before := car_v
+	var before := car_v; var was := car.transform; var was_free := _car_fits()
 	car_v += acc * dt
 	if absf(car_v) < .12 and gas < .05 and (brk < .05 or hand or not control) or before * car_v < 0.0 and (hand or gas + brk < .05): car_v = 0.0
 	if not control and before > 0.0 and car_v < 0.0: car_v = 0.0
@@ -264,6 +264,16 @@ func _drive(dt: float) -> void:
 	q.motion = Vector3.ZERO; q.transform.origin = car.position + Vector3(0, _car_art.roof * .5 + .16, 0)
 	var rest := space.get_rest_info(q)
 	if rest: var out: Vector3 = car.position - rest.point; out.y = 0; car.position += out.normalized() * dt * 1.2
+	if was_free and not _car_fits():  # turning can swing a corner into a wall: that pose is never accepted
+		var turned := car.rotation.y; car.rotation.y = was.basis.get_euler().y; var ok := false
+		for back: float in [0.0, .06, .15]:  # keep moving straight, or slide off what the corner touched
+			for side: Vector3 in [Vector3.ZERO, car.global_basis.x, -car.global_basis.x, car.global_basis.z * signf(car_v)]:
+				for yaw_: float in [turned, was.basis.get_euler().y]:
+					if ok: continue
+					var keep := car.transform; car.rotation.y = yaw_; car.position += side * back; ok = _car_fits()
+					if not ok: car.transform = keep
+		if not ok: car.transform = was
+		car_v *= .94
 	car.position.x = clampf(car.position.x, CityMap.WEST + 1.5, 154.0); car.position.z = clampf(car.position.z, CityMap.NORTH + 2.0, CityMap.SOUTH - 2.0)
 	car.position.y = lerpf(car.position.y, StreetArt.ground(car.position), 1.0 - exp(-14.0 * dt))
 	st.gas = maxf(0.0, st.gas - absf(car_v) * dt * .000018)
@@ -282,6 +292,11 @@ func _drive(dt: float) -> void:
 	st.car_pos = Vector3(car.position.x, 0, car.position.z); st.car_heading = car.rotation.y; st.pos = st.car_pos; st.speed = absf(car_v); st.running = false; st.sneaking = false
 	position = car.position
 	if control and absf(car_v) > 1.5 and Input.get_last_mouse_velocity().length() < 40.0: yaw = lerp_angle(yaw, car.rotation.y, 1.0 - exp(-2.2 * dt))
+
+func _car_fits() -> bool:
+	var q := PhysicsShapeQueryParameters3D.new(); q.shape = _car_shape; q.collision_mask = 1; q.margin = 0.0
+	q.transform = Transform3D(Basis(Vector3.UP, car.rotation.y), car.position + Vector3(0, _car_art.roof * .5 + .16, 0))
+	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
 func _camera(dt: float) -> void:
 	var fov: float = Settings.v.fov
