@@ -11,7 +11,7 @@ bad=0
 def show(k):
     a=r[k]; c=[x[0] for x in a if x[0]>=0]; print(f"{k}: {len(a)} runs, caught {len(c)/len(a):.0%}, mean day {sum(c)/max(len(c),1):.1f}, linked {sum(x[1] for x in a)/len(a):.0%}, wrong arrests {sum(x[2] for x in a)}"); return len(c)/len(a),sum(x[1] for x in a)/len(a)
 a,la=show("careless"); b,lb=show("careful")
-for name,ok in (("careless caught at least 55%",a>=.55),("careful caught 3-60%, and later",.03<=b<=.6),("careless linked over half",la>.5),("an innocent was arrested at least once",sum(x[2] for v in r.values() for x in v)>0)):
+for name,ok in (("careless caught at least 55%",a>=.55),("careful caught 3-50%, and later",.03<=b<=.5),("careless linked over half",la>.5),("an innocent was arrested at least once",sum(x[2] for v in r.values() for x in v)>0)):
     print("ok  " if ok else "FAIL",name); bad+=not ok
 sys.exit(bad)
 P

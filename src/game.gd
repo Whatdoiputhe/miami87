@@ -236,10 +236,8 @@ func _look() -> void:
 			_add("Drive", player.car.position + Vector3(0, .8, 0), player.enter_car)
 		for c: Dictionary in sim.map.payphones: if c.pos.distance_to(p.pos) < 1.5: _add("Use the phone", c.pos + Vector3(0, 1.4, 0), phone)
 		for b in sim.map.benches: if b.pos.distance_to(p.pos) < 1.7: _add("Sit a while", b.pos, bench)
-		for a in CityMap.AVENUES:
-			for i in range(1, 12, 4):
-				var side := 1.0 if i % 2 == 0 else -1.0; var q := Vector3(a.x + side * (a.w * .5 + .55), .8, 16.0 + i * 28.6)
-				if q.distance_to(here) < 1.8: _add("Buy a paper  (25 cents)", q, paper)
+		for q: Array in sim.map.props:
+			if q[0] == "news" and q[1].distance_to(p.pos) < 1.7: _add("Buy a paper  (25 cents)", q[1] + Vector3(0, .8, 0), paper)
 		var bi := sim.map.building_at(p.pos)
 		if bi >= 0: _inside(sim.map.buildings[bi])
 		elif p.weapon == "hands":
@@ -265,7 +263,7 @@ func _inside(b: Dictionary) -> void:
 		var u: Dictionary = b.plan.units[p.unit]
 		if q.x < u.u0 or q.x > u.u1 or q.y < u.v0 or q.y > u.v1: return
 		for i: Dictionary in b.plan.items:
-			if i.u < u.u0 or i.u > u.u1 or i.v < u.v0 or i.v > u.v1 or Vector2(i.u, i.v).distance_to(q) > 1.9: continue
+			if i.u < u.u0 or i.u > u.u1 or i.v < u.v0 or i.v > u.v1 or Vector2(i.u, i.v).distance_to(q) > 2.8: continue
 			var at := CityMap.local(b, i.u, i.v, .8)
 			match i.k:
 				"bed": _add("Lie down", at, bed)

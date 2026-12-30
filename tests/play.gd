@@ -198,13 +198,14 @@ func town() -> void:
 			var w := 0; while g.state == "scene" and w < 400: await get_tree().process_frame; w += 1
 			if g.hud.busy(): g.hud.close()
 			g.sim.clock.seconds = 86400.0 * 3 + fposmod(13.0 - 19.6667, 24.0) * 3600.0; calm(); g.visit = {}
+	g.hud.close(); await frames(3)
 	ok(bought > 60, "%d things bought or done in shops" % bought); ok(g.state == "play" and g.sim.over == "", "and still playing")
 	await put(g.sim.map.payphones[0].pos + Vector3(.5, 0, .3)); ok(not _act("Use the phone").is_empty(), "payphone")
 	var talked := 0; for k in 12: var n := _nearest(); await put(n.pos + Vector3(.9, 0, 0)); if g.actors.people.has(n.id) and n.alarm == "": g.talk(n.id); await get_tree().process_frame; for q in 3: g.hud._take(q); await get_tree().process_frame
 	g.hud.close(); await frames(3); for n in g.sim.people: if n.trust > 0.0: talked += 1
 	ok(talked > 0, "talked to %d people" % talked); ok(g.player.control and g.actors.talking < 0, "control comes back after talking")
-	for i in range(1, 12, 4):
-		var a: Dictionary = CityMap.AVENUES[1]; await put(Vector3(a.x - a.w * .5 - .9, 0, 16.0 + i * 28.6)); if _act("Buy a paper").is_empty(): ok(false, "news box %d" % i)
+	for q: Array in g.sim.map.props:
+		if q[0] == "news": await put(q[1] + Vector3(-1.0 * signf(sin(q[2])) * -1.0, 0, 0)); if _act("Buy a paper").is_empty(): ok(false, "news box at %s" % q[1])
 	g.sim.skip(60.0 * 24); g.paper(); ok(g.hud.busy(), "a newspaper opens"); g.hud.close(); await frames(2)
 	g.notebook(); ok(g.hud.busy(), "the notebook opens"); g.hud.close(); g.hud.map_sheet(g.sim); await frames(3); g.hud.close(); g.board(); g.hud.close(); await frames(3)
 
@@ -258,7 +259,7 @@ func ends() -> void:
 		ok(g.state == "title" and g.hud.busy(), "back at the title"); await frames(4)
 
 func soak() -> void:
-	await fresh(); var r := RandomNumberGenerator.new(); r.seed = 77; var keys := ["forward", "back", "left", "right", "run", "sneak", "use", "view", "light", "attack", "aim", "scrub", "notebook", "map", "holster", "radio", "handbrake", "watch"]; var start := Time.get_ticks_msec(); var overs := 0
+	await fresh(); var r := RandomNumberGenerator.new(); r.seed = int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 77; var keys := ["forward", "back", "left", "right", "run", "sneak", "use", "view", "light", "attack", "aim", "scrub", "notebook", "map", "holster", "radio", "handbrake", "watch"]; var start := Time.get_ticks_msec(); var overs := 0
 	var t := 0
 	while Time.get_ticks_msec() - start < int(OS.get_environment("SOAK") if OS.has_environment("SOAK") else "40") * 1000:
 		for k: String in keys: if r.randf() < .25: (Input.action_press(k) if r.randf() < .45 else Input.action_release(k))
@@ -266,7 +267,15 @@ func soak() -> void:
 		if g.hud.busy():
 			if g.hud.options and r.randf() < .8: g.hud._take(r.randi() % g.hud.options.size())
 			elif g.hud.can_close: g.hud.close()
-		if r.randf() < .01: g.sim.player.items["knife"] = 1; g.sim.player.weapon = "knife"
+		if r.randf() < .02: g.sim.player.items["knife"] = 1; g.sim.player.weapon = "knife"
+		if r.randf() < .03:  # drop somewhere new, sometimes hours later, so random play reaches everything
+			if g.player.driving: g.player.car_v = 0.0; g.player.leave_car()
+			g.player.drop(); var b: Dictionary = g.sim.map.buildings[r.randi() % 60]
+			if r.randf() < .4: await put(g.sim.map.spot_pos(b, r.randi() % b.plan.spots.size()))
+			elif r.randf() < .5: await put(g.sim.home_pos(-1))
+			else: var n := _nearest(); await put(n.pos + Vector3(.9, 0, 0))
+			if g.state == "play" and r.randf() < .3: g.pass_time(r.randf_range(60, 600), "")
+			if r.randf() < .15: g.save_game(true); var d := g.read_save(); await g.load_city(d.sim); g._start()
 		if not g.player.position.is_finite() or absf(g.player.position.y) > 2.0: ok(false, "lost the player at %s" % g.player.position); break
 		if g.state in ["end", "title"]:
 			overs += 1; g.hud.close(); var w := 0
@@ -274,3 +283,55 @@ func soak() -> void:
 			g.hud.close(); await fresh()
 	for k: String in keys: Input.action_release(k)
 	ok(true, "%d frames of random play, %d endings, day %d, state %s" % [t, overs, g.sim.clock.day_index(), g.state])
+
+## Walk somewhere with the keys alone, along the route a resident would take.
+func go_to(to: Vector3, limit := 9000) -> bool:
+	var p := g.player; var path := g.sim.map.route(p.st.pos, to); var i := 0; var t := 0
+	Input.action_press("forward")
+	while i < path.size() and t < limit and g.state == "play":
+		var d := path[i] - p.st.pos
+		if Vector2(d.x, d.z).length() < (.8 if i == path.size() - 1 else .35 if g.sim.map.building_at(p.st.pos) >= 0 else .8): i += 1; continue
+		p.yaw = atan2(-d.x, -d.z)
+		if p.st.speed < .3 and t % 40 == 30: Input.action_press(["left", "right"][(t / 40) % 2])  # sidestep, as anyone would
+		elif t % 40 == 20: Input.action_release("left"); Input.action_release("right")
+		if g.hud.busy(): g.hud._take(g.hud.options.size() - 1) if g.hud.options else g.hud.close()
+		await get_tree().process_frame; t += 1
+	for k: String in ["forward", "left", "right"]: Input.action_release(k)
+	if i < path.size():
+		for id: int in g.actors.people: if g.actors.people[id].h.position.distance_to(p.position) < 1.2: print("      beside ", g.sim.people[id].act, " ", g.actors.people[id].h.position)
+		for k in p.get_slide_collision_count(): print("      against ", p.get_slide_collision(k).get_position(), " ", p.get_slide_collision(k).get_collider().get_parent().name)
+	if i < path.size(): print("    stopped at ", p.st.pos, " leg ", i, "/", path.size(), " next ", path[i], " state ", g.state)
+	return i >= path.size()
+
+func life() -> void:
+	await fresh(); var start := g.sim.clock.seconds; var b: Dictionary = g.sim.map.buildings[g.sim.player.job_b]; var q := -1
+	for i in b.plan.spots.size(): if b.plan.spots[i].t == "queue": q = i; break
+	ok(await go_to(g.sim.map.spot_pos(b, q)), "from your bed to the Night Owl counter on foot, %.0f game minutes" % ((g.sim.clock.seconds - start) / 60.0))
+	ok(not _act("Counter").is_empty(), "the counter is there"); g.sim.skip(maxf(0.0, fposmod(22.0 - g.sim.clock.hour(), 24.0) * 60.0)); await g.shift(); ok(g.sim.player.shifts == 1, "the shift")
+	ok(await go_to(g.sim.home_pos(-1)), "and home again"); ok(not _act("Lie down").is_empty() or not _act("Change").is_empty(), "to your own room"); await g.sleep_until(-1.0)
+	ok(g.state == "play" and g.sim.clock.day_index() >= 1, "sleep, and it is %s" % g.sim.clock.time_text())
+
+## Walk between random places all over the district.
+func roam() -> void:
+	await fresh(); var places := 0; var reached := 0; var r := RandomNumberGenerator.new(); r.seed = int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 5
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 60000:
+		var c: Dictionary = g.sim.map.buildings[r.randi() % 60]; places += 1; calm()
+		if await go_to(g.sim.map.spot_pos(c, r.randi() % c.plan.spots.size()), 14000): reached += 1
+		else: print("    could not reach ", c.name)
+	ok(reached == places, "%d of %d other places reached on foot" % [reached, places])
+
+## Is anything solid standing on a route residents walk?
+func clear() -> void:
+	await fresh(); var space := g.get_world_3d().direct_space_state; var c := CapsuleShape3D.new(); c.radius = .27; c.height = 1.5; var found := {}
+	var m := g.sim.map
+	for id: int in m.graph.get_point_ids():
+		for o: int in m.graph.get_point_connections(id):
+			if o < id: continue
+			var a: Vector2 = m.graph.get_point_position(id); var z: Vector2 = m.graph.get_point_position(o); var n := int(a.distance_to(z) / .3) + 1
+			for k in n + 1:
+				var p := a.lerp(z, k / float(n)); var q := PhysicsShapeQueryParameters3D.new(); q.shape = c; q.collision_mask = 1; q.transform.origin = Vector3(p.x, StreetArt.ground(Vector3(p.x, 0, p.y)) + .97, p.y)
+				for h in space.intersect_shape(q, 2):
+					if h.collider.collision_layer & 4: continue  # cars are allowed to be crossed in front of
+					var o_: int = h.collider.shape_find_owner(h.shape); found["%.1f,%.1f" % [p.x, p.y]] = "%s %s" % [h.collider.shape_owner_get_owner(o_).position, h.collider.shape_owner_get_shape(o_, 0).size]
+	print("    ", str(found)); ok(found.is_empty(), "nothing blocks the %d walking lines (%d spots)" % [m.graph.get_point_count(), found.size()])

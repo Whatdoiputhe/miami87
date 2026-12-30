@@ -33,6 +33,8 @@ const LOTS := {
 
 var buildings: Array[Dictionary] = []
 var lamps: Array[Vector3] = []
+var props: Array = []      ## [kind, position, yaw]
+var _edges: Array = []
 var payphones: Array[Dictionary] = []
 var benches: Array[Dictionary] = []
 var beach_spots: Array[Vector3] = []
@@ -156,9 +158,9 @@ func _make_graph() -> void:
 			graph.connect_points(_node(Vector2(alley_x(a), (z0 + z1) * .5)), _node(Vector2(alley_x(a), z1)))
 	for i in 12:  # park path and beach
 		var z := i * 30.0
-		graph.connect_points(_node(Vector2(96, z)), _node(Vector2(96, z + 30.0)))
+		graph.connect_points(_node(Vector2(96, z)), _node(Vector2(96, minf(z + 30.0, SOUTH - 6.0))))
 		graph.connect_points(_node(Vector2(96, z)), _node(Vector2(118, z)))
-		graph.connect_points(_node(Vector2(118, z)), _node(Vector2(118, z + 30.0)))
+		graph.connect_points(_node(Vector2(118, z)), _node(Vector2(118, minf(z + 30.0, SOUTH - 6.0))))
 	for z in _corner_z():
 		graph.connect_points(_node(Vector2(80 + 5 + WALK * .5, z)), _node(Vector2(96, roundf(z / 30.0) * 30.0)))
 
@@ -259,8 +261,26 @@ func _free(g: AStarGrid2D, p: Vector2) -> Vector2i:
 		if best.x >= 0: return best
 	return c
 
+## Nudge a street object until nobody's walking line runs through it.
+func off_path(p: Vector3, gap := .62) -> Vector3:
+	var q := Vector2(p.x, p.z)
+	for pass_ in 3:
+		var best := gap; var away := Vector2.ZERO
+		for e in _edges:
+			var c := Geometry2D.get_closest_point_to_segment(q, e[0], e[1]); var d := q.distance_to(c)
+			if d < best: best = d; away = (q - c) / d if d > .01 else (e[1] - e[0]).normalized().orthogonal(); away *= gap + .01 - d
+		if away == Vector2.ZERO: break
+		q += away
+	return Vector3(q.x, p.y, q.y)
+
 ## --- street furniture the simulation cares about ---
 func _make_furniture() -> void:
+	for id: int in graph.get_point_ids():
+		for o: int in graph.get_point_connections(id): if o > id: _edges.append([graph.get_point_position(id), graph.get_point_position(o)])
+	for a in AVENUES:
+		for i in 12:
+			var side := 1.0 if i % 2 == 0 else -1.0
+			props.append([["trash", "news", "hydrant", "trash"][i % 4], off_path(Vector3(a.x + side * (a.w * .5 + .55), 0, 16.0 + i * 28.6)), -side * PI * .5])
 	for a in AVENUES.size():
 		var av: Dictionary = AVENUES[a]
 		var z := -14.0; var k := 0
@@ -275,10 +295,12 @@ func _make_furniture() -> void:
 	for c: Array in corners:
 		var av: Dictionary = AVENUES[c[0]]
 		payphones.append({"pos": Vector3(av.x + c[2] * (av.w * .5 + .9), 0, STREETS[c[1]].z + 9.6), "b": -1})
+	for c in payphones: c.pos = off_path(c.pos)
 	for b in buildings:
 		for i: Dictionary in b.plan.items:
 			if i.k == "phone": payphones.append({"pos": local(b, i.u - .7, i.v), "b": b.id})
 	for i in 14: benches.append({"pos": Vector3(93.4, 0, 14.0 + i * 24.0), "f": PI * -.5})
+	for b in benches: b.pos = off_path(b.pos, .8)
 	for i in 40: beach_spots.append(Vector3(122.0 + fmod(i * 7.3, 24.0), 0, 8.0 + i * 8.4))
 	for a in 2:
 		for s in 3:

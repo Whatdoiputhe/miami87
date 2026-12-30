@@ -116,7 +116,7 @@ static func facade(b: Dictionary) -> Shape:
 	if b.kind in ["hotel", "apts"]:
 		s.box("plaster", Vector3(door, 2.72, .9), Vector3(4.4, .16, 1.9), trim, "xXyYZ")
 		s.box("plaster", Vector3(door, 2.72, 1.86), Vector3(4.44, .07, .02), accent, "Z")
-		for side: float in [-1.0, 1.0]: s.rod("metal", Vector3(door + side * 1.95, 0, 1.6), Vector3(door + side * 1.95, 2.66, 1.6), .05, .05, 8, trim); s.solid(Vector3(door + side * 1.95, 1.3, 1.6), Vector3(.12, 2.6, .12))
+		for side: float in [-1.0, 1.0]: s.rod("metal", Vector3(door + side * 1.95, 0, 1.3), Vector3(door + side * 1.95, 2.66, 1.3), .05, .05, 8, trim); s.solid(Vector3(door + side * 1.95, 1.3, 1.3), Vector3(.12, 2.6, .12))
 	elif b.kind != "office" and b.kind != "police":
 		var a := Shape.tint(Color(b.neon).darkened(.35), .7); var c := Shape.tint("d9d2c2", .85)
 		var aw := r1 - r0 - .4; var n := int(aw / .5)

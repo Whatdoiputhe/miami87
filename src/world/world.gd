@@ -33,7 +33,7 @@ func build(sim_: CitySim) -> void:
 	progress.emit(.1, "Pouring concrete")
 	await get_tree().process_frame
 	for b in map.buildings:
-		var f := BuildingArt.facade(b); var n := f.node(); n.visibility_range_end = 0.0; add_child(n); add_child(f.body()); facades.append(n)
+		var f := BuildingArt.facade(b); var n := f.node(); n.visibility_range_end = 0.0; add_child(n); add_child(f.body()); facades.append(n); _occlude(b)
 		var i := BuildingArt.interior(b)
 		var holder := Node3D.new(); add_child(holder)
 		holder.add_child(i.shape.node(2)); add_child(i.shape.body())
@@ -99,13 +99,25 @@ func _front(b: Dictionary, room: Dictionary) -> void:
 		s.quad("i.goods", Vector3(.25, .5, -.35), Vector3(b.room - .25, .5, -.35), Vector3(b.room - .25, 2.75, -.35), Vector3(.25, 2.75, -.35), Shape.tint("8a7a60", .5, .25))
 		room.card = s.node(1); add_child(room.card)
 
+## Solid walls hide what stands behind them: both sides, the back, and everything above the shop.
+func _occlude(b: Dictionary) -> void:
+	var f := BuildingArt.frame(b); var top: float = maxf(4.0, b.floors * 3.3); var v := PackedVector3Array(); var idx := PackedInt32Array()
+	var quad := func(a: Vector3, c: Vector3, d: Vector3, e: Vector3) -> void:
+		var k := v.size(); v.append_array([a, c, d, e]); idx.append_array([k, k + 1, k + 2, k, k + 2, k + 3])
+	var w: float = b.width - .3; var z: float = -b.depth + .3
+	for x: float in [.3, w]: quad.call(Vector3(x, 0, -.3), Vector3(x, 0, z), Vector3(x, top - .3, z), Vector3(x, top - .3, -.3))
+	quad.call(Vector3(.3, 3.6, z), Vector3(w, 3.6, z), Vector3(w, top - .3, z), Vector3(.3, top - .3, z))
+	quad.call(Vector3(.3, 3.6, -.3), Vector3(w, 3.6, -.3), Vector3(w, top - .3, -.3), Vector3(.3, top - .3, -.3))
+	quad.call(Vector3(.3, 3.6, -.3), Vector3(w, 3.6, -.3), Vector3(w, 3.6, z), Vector3(.3, 3.6, z))
+	var o := ArrayOccluder3D.new(); o.set_arrays(v, idx); var n := OccluderInstance3D.new(); n.occluder = o; n.transform = f; add_child(n)
+
 func _outdoors() -> void:
 	var r := RandomNumberGenerator.new(); r.seed = 87
 	var halo := ShaderMaterial.new(); halo.shader = preload("res://shaders/halo.gdshader")
 	var quad := QuadMesh.new(); quad.size = Vector2(3.4, 3.4); quad.material = halo
 	var lamp_mesh := StreetArt.lamp().mesh(); var solids := Shape.new()
-	for p in map.lamps:
-		var toward := 1.0
+	for at in map.lamps:
+		var p := map.off_path(at, .5); var toward := 1.0
 		for a in CityMap.AVENUES: if absf(p.x - a.x) < a.w: toward = signf(a.x - p.x)
 		var n := MeshInstance3D.new(); n.mesh = lamp_mesh; n.position = Vector3(p.x, 0, p.z); n.rotation.y = 0.0 if toward > 0 else PI; n.visibility_range_end = 170.0; add_child(n)
 		solids.solid(Vector3(p.x, 1.5, p.z), Vector3(.24, 3, .24))
@@ -136,7 +148,8 @@ func _outdoors() -> void:
 				for q: float in [32.5, 82.0]: if r.randf() < .75: spots[r.randi() % 5].append(Vector3(CityMap.AVENUES[a].x + e * (CityMap.AVENUES[a].w * .5 + .75), 0, s * 110.0 + q))
 	for k in 5:
 		var trunk: ArrayMesh = kinds[k].trunk.mesh(); var leaves: ArrayMesh = kinds[k].leaves.mesh()
-		for p: Vector3 in spots[k]:
+		for at: Vector3 in spots[k]:
+			var p := map.off_path(at)
 			var yaw := r.randf() * TAU; var sc := r.randf_range(.85, 1.15)
 			for m: ArrayMesh in [trunk, leaves]:
 				var n := MeshInstance3D.new(); n.mesh = m; n.position = p; n.rotation.y = yaw; n.scale = Vector3.ONE * sc; add_child(n)
@@ -149,11 +162,7 @@ func _outdoors() -> void:
 	for p: Dictionary in map.payphones: if p.b < 0: place.call(phone, p.pos, PI * .5 if _side(p.pos) < 0 else -PI * .5)
 	for p: Dictionary in map.benches: place.call(bench, p.pos, -PI * .5)
 	for p in map.dumpsters: place.call(dump, p, PI * .5 if p.x < CityMap.alley_x(0 if p.x < -40 else 1) else -PI * .5)
-	for a in CityMap.AVENUES:
-		for i in 12:
-			var side := 1.0 if i % 2 == 0 else -1.0
-			var p := Vector3(a.x + side * (a.w * .5 + .55), 0, 16.0 + i * 28.6)
-			place.call([trash, news, hyd, trash][i % 4], p, -side * PI * .5)
+	for q: Array in map.props: place.call({"trash": trash, "news": news, "hydrant": hyd}[q[0]], q[1], q[2])
 	var wires := Shape.new()
 	for a in 2:
 		var prev := Vector3.INF
@@ -170,14 +179,14 @@ func _outdoors() -> void:
 					wires.tube("label", pts, .014, Shape.tint("101010"), 3)
 			prev = p
 	add_child(wires.node())
-	for i in range(0, 40, 3): place.call(umb, map.beach_spots[i] + Vector3(1.4, StreetArt.ground(map.beach_spots[i]), 0), r.randf() * TAU)
-	for i in 3: place.call(tower, Vector3(131, StreetArt.ground(Vector3(131, 0, 0)), 55 + i * 118.0), PI * .5, 200.0)
+	for i in range(0, 40, 3): place.call(umb, map.off_path(map.beach_spots[i] + Vector3(1.4, StreetArt.ground(map.beach_spots[i]), 0), .7), r.randf() * TAU)
+	for i in 3: place.call(tower, Vector3(133, StreetArt.ground(Vector3(131, 0, 0)), 55 + i * 118.0), PI * .5, 200.0)
 	for a in 3:
 		for s in 4:
 			for e: float in [-1.0, 1.0]:
 				var av: Dictionary = CityMap.AVENUES[a]
 				var p := Vector3(av.x + e * (av.w * .5 + .5), 0, CityMap.STREETS[s].z - e * (CityMap.STREET_W * .5 + .5))
-				var yaw := 0.0 if e < 0 else PI
+				p = map.off_path(p, .5); var yaw := 0.0 if e < 0 else PI
 				place.call(sig, p, yaw, 200.0)
 				var bulbs := []
 				for k in 3:
