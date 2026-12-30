@@ -177,6 +177,11 @@ func map_sheet(sim: CitySim) -> void:
 	var v := sheet(700, 640, Color("d8cfae")); text(v, "South Beach  ·  street map", 24, INK)
 	var m := StreetMap.new(); m.sim = sim; m.size_flags_vertical = Control.SIZE_EXPAND_FILL; v.add_child(m)
 
+func notice(sketch: Dictionary) -> void:
+	var v := sheet(420, 560); var t := text(v, "SEEN THIS MAN?", 34, INK, false); t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var c := CenterContainer.new(); v.add_child(c); var f := Face.new(); f.face = sketch.face; f.beliefs = sketch.beliefs; f.custom_minimum_size = Vector2(300, 370); c.add_child(f)
+	var l := text(v, "Beach Police, 555-0142. You need not give your name.", 17, INK); l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
 func file(title: String, body: Array) -> void:
 	var v := sheet(900, 650, Color("cbbd94")); text(v, title, 29, INK); _rule(v)
 	var sc := ScrollContainer.new(); sc.size_flags_vertical = Control.SIZE_EXPAND_FILL; v.add_child(sc)

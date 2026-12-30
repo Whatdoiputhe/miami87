@@ -8,6 +8,7 @@ var world: World
 var marks: Marks
 var actors: Actors
 var player: Player
+var fx: Fx
 var hud := Hud.new()
 var state := "title"       ## title, loading, play, scene, end
 var used: Dictionary = {}  ## what the prompt points at
@@ -51,6 +52,7 @@ func load_city(from := {}) -> void:
 	marks = Marks.new(); world.add_child(marks); marks.setup(sim)
 	actors = Actors.new(); world.add_child(actors); actors.setup(sim, marks)
 	player = Player.new(); world.add_child(player); player.setup(sim, world, actors)
+	fx = Fx.new(); world.add_child(fx); fx.setup(sim); player.fx = fx; actors.fx = fx
 	player.struck.connect(_struck); player.fired.connect(_bang); player.crashed.connect(func(_v: float) -> void: pass)
 	sim.event.connect(_event)
 	_settings(); hud.sub.text = ""
@@ -240,6 +242,10 @@ func _look() -> void:
 		for b in sim.map.benches: if b.pos.distance_to(p.pos) < 1.7: _add("Sit a while", b.pos, bench)
 		for q: Array in sim.map.props:
 			if q[0] == "news" and q[1].distance_to(p.pos) < 1.7: _add("Buy a paper  (25 cents)", q[1] + Vector3(0, .8, 0), paper)
+		for t: Dictionary in sim.traces:
+			if t.type in ["casing", "object"] and not t.found and t.quality > .02 and fx.spot(t).distance_to(here) < 1.3: _add("Pick it up", fx.spot(t), pick_up.bind(t), -.6)
+		if not fx.notice.is_empty():
+			for q: Vector3 in fx.notices: if Vector2(q.x - here.x, q.z - here.z).length() < 1.6: _add("Read the notice", q, notice, .3)
 		var bi := sim.map.building_at(p.pos)
 		if bi >= 0: _inside(sim.map.buildings[bi])
 		elif p.weapon == "hands":
@@ -518,6 +524,14 @@ func _struck(res: Dictionary, who: int) -> void:
 	var n := sim.people[who]
 	if not hints.has("first") and n.down(): hints["first"] = true; hud.say("", "It's quiet.", 3.5); hud.say("", "It's quiet, and there is a person on the ground.", 4.5)
 
+func pick_up(t: Dictionary) -> void:
+	sim.traces.erase(t); Sound.ui("coin" if t.type == "casing" else "cloth", -14.0); hud.note("A brass casing. Still smells." if t.type == "casing" else "%s. Mine." % str(t.get("what", "something small")).capitalize(), 3.0)
+
+func notice() -> void:
+	_hold(); hud.notice(fx.notice); Sound.ui("paper", -10.0)
+	var like := sim.identity_pressure()
+	hud.say("", "It could be me. It could be anyone. It could be me." if like > .15 else "Some other man's face." if sim.player.kills == 0 or like < .02 else "They have the jaw wrong.")
+
 func stash(where: String, at: Vector3) -> void:
 	var id := sim.player.dragging
 	if id < 0: return
@@ -525,6 +539,7 @@ func stash(where: String, at: Vector3) -> void:
 	n.stash = where; n.pos = Vector3(at.x, 0, at.z); n.path.clear()
 	if n.alive: n.wound("torso", "blunt", .2, sim.clock.seconds)
 	if where == "trunk": sim.player.trunk.append(id)
+	if where == "ocean": fx.burst("water", Vector3(at.x, .1, at.z), Vector3.UP)
 	Sound.at({"dumpster": "thud", "trunk": "car_door", "ocean": "splash"}[where], player.position); sim.player.stamina = .1
 
 func unload() -> void:
@@ -535,7 +550,7 @@ func unload() -> void:
 func _event(kind: String, pos: Vector3, data: Dictionary) -> void:
 	match kind:
 		"SCREAM": Sound.at("scream_f" if data.sex == 1 else "scream_m", pos + Vector3(0, 1.6, 0), 4.0, 1.0, 14.0)
-		"PAPER": paper_unread = true
+		"PAPER": paper_unread = true; fx.refresh_notices()
 		"RENT": if data.late == 1: sim.player.notes.append("The landlord slid a note under the door.")
 		"EVICTED": sim.player.notes.append("The lock on my door has been changed."); hud.say("", "The key doesn't turn.")
 		"MISSED_SHIFT": sim.player.notes.append("The manager called the hall phone. I missed a shift.")

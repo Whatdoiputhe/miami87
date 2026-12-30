@@ -113,3 +113,18 @@ func wheels() -> void:
 		for c: Dictionary in g.sim.traffic.cars:
 			if k < 3 and c.link >= 0 and c.blink != 0 and c.v > 3.0 and t % 40 == 0:
 				var f := Vector3(-sin(c.heading), 0, -cos(c.heading)); g.player.place(c.pos + f * 5.5 + Vector3(f.z, 0, -f.x) * 3.4 * (1 if k % 2 else -1), 0); var d: Vector3 = c.pos + f * 1.5 - g.player.position; g.player.yaw = atan2(-d.x, -d.z); g.player.pitch = -.16; await snap("wheel%d" % k, 1); k += 1; break
+func fxs() -> void:
+	await at(13.0, Vector3(73.5, 0, 160), 0.0); g.sim.police.units.clear(); g.player.first = true; var b: Dictionary = g.sim.map.buildings.filter(func(x: Dictionary) -> bool: return x.kind in ["mart", "laundry", "bar", "hotel", "hardware", "apts", "diner"])[0]
+	g.sim.media.editions.append({"day": 1, "date": "June 13th, 1987", "headline": "x", "stories": [], "weather": "clear", "temp": 88, "sketch": {"face": [.6, .4, .5, .7], "beliefs": {"hair": [0, 1, 0, 0], "beard": [0, 1], "glasses": [1, 0]}}}); g.fx.refresh_notices()
+	var q: Vector3 = g.fx.notices[0]; var n := Vector3(0, 0, 1).rotated(Vector3.UP, CityMap.heading(b, 0) + PI); g.player.first = true; await at(13.0, Vector3(q.x, 0, q.z) + n * 1.7, atan2(n.x, n.z)); g.player.first = true; await snap("notice", 22)
+	var wall := g.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(g.player.cam.global_position, g.player.cam.global_position - n * 6.0 + Vector3(.7, -.2, 0), 1))
+	if wall: g.marks.wall(6, wall.position, wall.normal, .9); g.marks.wall(7, wall.position + Vector3(0, .5, 0), wall.normal, .05); g.fx.burst("dust", wall.position + Vector3(0, .5, 0), wall.normal)
+	g.fx.burst("blood", g.player.cam.global_position - n * .9 + Vector3(-.3, 0, 0), Vector3(1, .3, 0)); g.sim.trace("casing", g.player.position, 0, .7, {}); g.player.pitch = -.2; await snap("wall", 2)
+	g.sim.weather.rain = .9; g.sim.weather.wetness = 1.0; g.player.place(g.player.position + n * 5.0, 0.3); g.player.pitch = -.5; for i in 20: g.sim.weather.rain = .9; await get_tree().process_frame
+	await snap("splash", 2)
+	g.sim.player.car_damage = .9; await at(15.0, g.sim.player.car_pos + Vector3(-3.0, 0, -4.4), PI + .6); g.player.enter_car(); for i in 20: await get_tree().process_frame
+	g.player.leave_car(); g.player.place(g.player.car.global_transform * Vector3(-2.8, 0, -3.8), g.player.car.rotation.y + PI + .65); g.player.first = true; await snap("dents", 3)
+	g.sim.player.car_damage = 0.0
+func gun() -> void:
+	await at(23.0, Vector3(73.5, 0, 160), 0.0); g.player.first = true; g.sim.player.items["pistol"] = 1; g.sim.player.rounds = 9; g.sim.player.weapon = "pistol"; for i in 20: await get_tree().process_frame
+	Input.action_press("attack"); await get_tree().process_frame; Input.action_release("attack"); await snap("gun", 0)

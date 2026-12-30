@@ -5,6 +5,7 @@ extends CharacterBody3D
 signal struck(result: Dictionary, who: int)
 signal fired
 signal crashed(speed: float)
+var fx: Fx
 
 var sim: CitySim
 var st: PlayerState
@@ -62,7 +63,7 @@ func paint_car() -> void:
 	for c in car.get_children(): if c != lamp: c.queue_free()
 	_car_art = CarArt.meshes("coupe", st.car_color)
 	sprung = Node3D.new(); car.add_child(sprung); var wh := MeshInstance3D.new(); wh.mesh = _car_art.wheels; car.add_child(wh)
-	var b := MeshInstance3D.new(); b.mesh = _car_art.body; sprung.add_child(b); _ride = {"sprung": sprung, "wheels": wh, "roll": 0.0, "v": 0.0, "tilt": Vector2.ZERO, "body": b}; b.set_instance_shader_parameter("power", 0.0)
+	var b := MeshInstance3D.new(); b.mesh = _car_art.body; sprung.add_child(b); _ride = {"sprung": sprung, "wheels": wh, "roll": 0.0, "v": 0.0, "tilt": Vector2.ZERO, "body": b}; b.set_instance_shader_parameter("power", 0.0); b.set_instance_shader_parameter("dent", st.car_damage)
 	var k := MeshInstance3D.new(); k.mesh = _car_art.brake; k.name = "Brake"; k.visible = false; sprung.add_child(k); _brake = k
 	wheel_node = MeshInstance3D.new(); wheel_node.mesh = CarArt.steering(); wheel_node.position = _car_art.wheel; wheel_node.rotation.x = -.45; sprung.add_child(wheel_node)
 	_needles = []
@@ -148,6 +149,9 @@ func _fight(dt: float, aiming: bool) -> void:
 		var hit := actors.hit_scan(cam.global_position, d, 60.0)
 		var wall := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(cam.global_position, cam.global_position + d * 60.0, 1))
 		if hit and wall and cam.global_position.distance_to(wall.position) < hit.dist: hit = {}
+		fx.flash(_prop.global_transform * Vector3(-.022, -.29, -.05) if human.visible else cam.global_position + d * .5, d)
+		if hit: fx.wound(hit.at, d, .8, actors.marks)
+		elif wall: fx.burst("dust", wall.position, wall.normal, .8); actors.marks.wall(7, wall.position, wall.normal, .05) if absf(wall.normal.y) < .3 and not (wall.collider as Node).get_parent().get_parent() is Actors else null
 		if hit: struck.emit(sim.attack(hit.id, "pistol", 1.0, hit.region), hit.id); actors.shove(hit.id, d * 1.6) if sim.people[hit.id].down() else null
 		else: sim.disturb("gunshot", st.pos, 155.0, -1, true, -1)
 	else:
@@ -168,6 +172,7 @@ func _land() -> void:
 	var n := sim.people[best]; var at: Vector3 = actors.people[best].h.position + Vector3(0, 1.2, 0)
 	Sound.at("stab" if st.weapon == "knife" else "hit", at, -2.0)
 	if st.weapon != "hands" or res.get("severity", 0.0) > .15: actors.marks.add(0, n.pos + forward() * .4, .9, .9, randf() * TAU, .9)
+	if st.weapon != "hands": fx.wound(at + forward() * .1, forward() + human.global_basis.x * randf_range(-.5, .5), res.get("severity", .3), actors.marks)
 	if n.down(): actors.shove(best, forward() * 1.1)
 	struck.emit(res, best)
 
@@ -260,6 +265,7 @@ func _drive(dt: float) -> void:
 		q.transform.origin -= q.motion
 		var hit_v := absf(car_v)
 		if hit_v > 3.0:
+			fx.burst("spark", car.position + motion.normalized() * _car_art.len * .5 + Vector3(0, .5, 0), -motion.normalized() + Vector3.UP * .4, hit_v / 12.0); if hit_v > 9.0: fx.burst("glass", car.position + motion.normalized() * _car_art.len * .4 + Vector3(0, .8, 0), -motion.normalized() + Vector3.UP)
 			crashed.emit(hit_v); st.car_damage = minf(1.0, st.car_damage + hit_v * .012); Sound.at("hit", car.position, 2.0, .6, 9.0)
 			if hit_v > 9.0: Sound.at("glass", car.position, 0.0, 1.0, 7.0); st.hurt("torso", "blunt", (hit_v - 8.0) * .02, sim.clock.seconds)
 			sim.disturb("noise", car.position, 80.0 + hit_v, -1, false, -1)
@@ -286,6 +292,12 @@ func _drive(dt: float) -> void:
 	wheel_node.rotation.z = car_steer * 3.2; Actors.ride(_ride, dt, car_v, car_steer, car_v * car_v / 2.6 * tan(car_steer))
 	_ride.body.set_instance_shader_parameter("power", 1.0)
 	_needles[0].rotation.z = lerpf(PI * 1.2, -PI * .2, clampf(absf(car_v) * 2.237 / 80.0, 0.0, 1.0)); _needles[1].rotation.z = lerpf(PI * 1.2, -PI * .2, st.gas)
+	_ride.body.set_instance_shader_parameter("dent", st.car_damage)
+	_vent -= dt
+	if _vent <= 0.0:
+		_vent = .28
+		if st.car_damage > .45: fx.burst("steam", car.global_transform * Vector3(randf_range(-.4, .4), .95, -1.5), Vector3.UP, st.car_damage)
+		if hand and car_v > 5.0 or brk > .8 and car_v > 9.0: for e: float in [-.7, .7]: fx.burst("tyre", car.global_transform * Vector3(e, .1, 1.3), Vector3.UP, .7)
 	if hand and car_v > 6.0 and _cool <= 0.0: Sound.at("skid", car.position, -6.0); _cool = .9
 	for id: int in actors.people:
 		var v: Dictionary = actors.people[id]
@@ -303,6 +315,7 @@ func _car_fits() -> bool:
 	q.transform = Transform3D(Basis(Vector3.UP, car.rotation.y), car.position + Vector3(0, _car_art.roof * .5 + .16, 0))
 	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
+var _vent := 0.0
 var _mode := -1; var _ease := 0.0; var _from := Transform3D.IDENTITY
 ## Changing view, getting in or out: the camera travels there instead of cutting.
 func _camera(dt: float) -> void:

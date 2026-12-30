@@ -13,11 +13,13 @@ uniform float raw = 0.0;          // 1: the texture carries its own colours
 uniform float mirror = 0.0;       // how much sky a polished surface shows
 uniform float moves = 0.0;        // 1: rides on something, so no world-anchored dirt
 instance uniform float power = 1.0;  // room lighting: tubes and lamps go dark with it
+instance uniform float dent = 0.0;     // bent bodywork, worst at the nose
 global uniform float wetness;
 global uniform vec4 sky_tint : source_color;
 varying vec3 wpos;
 varying vec3 wnor;
 void vertex() {
+	if (dent > 0.0 && moves > .5) { vec3 c = floor(VERTEX * vec3(2.3, 3.1, 2.1) + .5); vec3 r = fract(sin(vec3(dot(c, vec3(12.9, 78.2, 37.7)), dot(c, vec3(39.3, 11.1, 83.2)), dot(c, vec3(73.1, 52.2, 9.7)))) * 43758.5) - .5; float w = dent * (.35 + .65 * smoothstep(.6, -2.0, VERTEX.z)) * step(.25, VERTEX.y); VERTEX += r * vec3(.10, .08, .16) * w; VERTEX.z += w * .10 * smoothstep(-1.2, -2.2, VERTEX.z); NORMAL = normalize(NORMAL + r * w * .7); }
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnor = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }

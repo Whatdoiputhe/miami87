@@ -14,6 +14,7 @@ var talking := -1     ## npc held in conversation with the player
 var headlights: Array[SpotLight3D] = []
 var beacons: Array[OmniLight3D] = []
 var parked: Array = []
+var fx: Fx
 var steps := 0
 var _scan := 0.0
 var _t := 0.0
@@ -218,6 +219,9 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 	v.blob.visible = far < 26.0 and h.action != "lie"
 	v.blob.position = Vector3(h.position.x, StreetArt.ground(h.position) + (.03 if inside else .015), h.position.z)
 	if h.bleeding_step(v.speed * dt) and n.bleed_rate() > .0012: marks.add(0, h.position, .5, .5, randf() * TAU, .85)
+	if a == "smoke" and far < 14.0 and fx:
+		v.puff = v.get("puff", randf() * 3.0) - dt
+		if v.puff < 0.0: v.puff = randf_range(2.2, 4.0); fx.burst("smoke", h.position + Vector3(0, 1.58 * h.height, 0) + Vector3(-sin(h.rotation.y), 0, -cos(h.rotation.y)) * .16, Vector3(-sin(h.rotation.y), .5, -cos(h.rotation.y)), .7)
 	v.murmur -= dt
 	if v.murmur < 0.0:
 		v.murmur = randf_range(5.0, 16.0)
