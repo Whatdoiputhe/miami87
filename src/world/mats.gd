@@ -1,0 +1,32 @@
+class_name Mats
+## Shared materials. Names: "<texture>" outdoors, "i.<texture>" indoors, plus a few special ones.
+
+const SCALE := {"asphalt": .22, "concrete": .33, "plaster": .30, "tile": .55, "wood": .55, "carpet": .8, "grass": .35, "sand": .25, "brick": .8, "metal": .8, "ceiling": .5, "terrazzo": .7, "siding": .5, "bark": .9, "fabric": 1.2, "goods": 1.0, "label": .4}
+static var _made := {}
+
+static func get_mat(key: String) -> Material:
+	if _made.has(key): return _made[key]
+	var m := ShaderMaterial.new()
+	var noise := preload("res://assets/textures/noise.png")
+	match key:
+		"window":
+			m.shader = preload("res://shaders/window.gdshader")
+			m.set_shader_parameter("albedo_tex", preload("res://assets/textures/window.png"))
+		"glass": m.shader = preload("res://shaders/glass.gdshader")
+		"neon": m.shader = preload("res://shaders/neon.gdshader")
+		"leaf": m.shader = preload("res://shaders/leaf.gdshader")
+		_:
+			var indoor := key.begins_with("i.")
+			var t := key.trim_prefix("i.")
+			m.shader = preload("res://shaders/surface.gdshader")
+			m.set_shader_parameter("albedo_tex", load("res://assets/textures/%s.png" % t))
+			m.set_shader_parameter("normal_tex", load("res://assets/textures/%s_n.png" % t))
+			m.set_shader_parameter("scale", SCALE[t])
+			m.set_shader_parameter("outdoors", 0.0 if indoor else 1.0)
+			m.set_shader_parameter("indoor_ambient", 1.0 if indoor else 1.0)
+			m.set_shader_parameter("bump", .22 if t in ["plaster", "label", "fabric"] else .5)
+			if t == "goods": m.set_shader_parameter("raw", 1.0)
+			if indoor and t in ["tile", "terrazzo"]: m.set_shader_parameter("gloss", .55)
+	m.set_shader_parameter("noise_tex", noise)
+	_made[key] = m
+	return m

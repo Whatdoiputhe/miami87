@@ -5,6 +5,7 @@ class_name Plans
 ## A spot is {t: type, u, v, f: facing angle in quarter-turns (0 faces the street)}.
 
 const DEPTH := 15.0
+const ROOM := {"mart": 14.0, "diner": 15.0, "cafe": 13.5, "bar": 13.0, "club": 17.0, "hotel": 16.0, "laundry": 12.0, "barber": 10.0, "thrift": 13.0, "pawn": 13.0, "hardware": 13.0, "pharmacy": 13.0, "records": 13.0, "police": 16.0, "clinic": 16.0, "office": 16.0}
 
 static func make(kind: String, w: float) -> Dictionary:
 	var p := {"items": [], "spots": [], "walls": [], "door": w * .5, "lit": "warm", "floor": "tile", "glass": true}
@@ -67,7 +68,7 @@ static func _diner(p: Dictionary, w: float, kind: String) -> void:
 			var u := 1.6 if side == 0 else w - 1.6
 			if i > 1 and side == 1: continue
 			_it(p, "booth", u, 1.7 + i * 1.75, 1.9, 1.6)
-			_sp(p, "seat", u - .55, 1.7 + i * 1.75, 3); _sp(p, "seat", u + .55, 1.7 + i * 1.75, 1)
+			_sp(p, "seat", u - .55, 1.7 + i * 1.75, 1); _sp(p, "seat", u + .55, 1.7 + i * 1.75, 3)
 	_it(p, "jukebox", w - 1.0, 5.6, .9, .6, 3)
 	_it(p, "phone", w - .3, 7.2, .3, .3, 3)
 	_sp(p, "queue", w * .5, 6.0, 2)

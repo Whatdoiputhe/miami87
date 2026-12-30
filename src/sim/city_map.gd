@@ -67,12 +67,15 @@ func _make_buildings() -> void:
 			var setback := 2.6 if key == "ocean" or lot[1] == "apts" else 0.0
 			var f := front - face * setback
 			var ave: int = {"wash_w": 0, "wash_e": 0, "collins_w": 1, "collins_e": 1, "ocean": 2}[key]
-			var depth := 24.0 if lot[1] != "apts" else 21.0
+			var depth: float = (30.0 if key in ["ocean", "collins_e"] else 36.0) - (3.0 if lot[1] == "apts" else 0.0)
 			var b := {"id": buildings.size(), "name": lot[0], "kind": lot[1], "floors": lot[2], "tint": lot[3], "neon": lot[4], "face": face, "front": f, "za": za, "zb": zb, "depth": depth, "setback": setback,
 				"address": "%d %s" % [1201 - 100 * block - 20 * (i % 4) - (1 if face > 0 else 0) , AVENUES[ave].name], "ave": ave}
 			b.width = zb - za
 			b.rect = Rect2(minf(f, f - face * depth), za, depth, zb - za)
-			b.plan = Plans.make(lot[1], b.width)
+			# Shops fill part of the lot; the rest is the shuttered unit next door.
+			b.room = minf(b.width, Plans.ROOM.get(lot[1], 99.0))
+			b.off = (b.width - b.room) * [.12, .5, .88][int(b.id) % 3]
+			b.plan = Plans.make(lot[1], b.room)
 			b.door = local(b, b.plan.door, 0.0)
 			b.outside = local(b, b.plan.door, -setback - WALK * .5)
 			buildings.append(b)
@@ -83,14 +86,14 @@ func _make_buildings() -> void:
 ## Building-local floor plan coordinates to world.
 static func local(b: Dictionary, u: float, v: float, y := 0.0) -> Vector3:
 	# Facing east (face = 1) the viewer looks west, so their right is north.
-	return Vector3(b.front - b.face * v, y, b.zb - u if b.face > 0 else b.za + u)
+	return Vector3(b.front - b.face * v, y, b.zb - b.off - u if b.face > 0 else b.za + b.off + u)
 
 static func to_local(b: Dictionary, p: Vector3) -> Vector2:
-	return Vector2(b.zb - p.z if b.face > 0 else p.z - b.za, (b.front - p.x) * b.face)
+	return Vector2((b.zb - p.z if b.face > 0 else p.z - b.za) - b.off, (b.front - p.x) * b.face)
 
 ## Heading (radians about +Y, 0 = facing -Z) for a plan facing given in quarter-turns from "toward the street".
 static func heading(b: Dictionary, quarter: float) -> float:
-	return (-PI * .5 if b.face > 0 else PI * .5) - quarter * PI * .5
+	return (-PI * .5 if b.face > 0 else PI * .5) + quarter * PI * .5
 
 func named(name: String) -> Dictionary:
 	for b in buildings:
@@ -199,14 +202,14 @@ const CELL := .4
 func _grid(b: Dictionary) -> AStarGrid2D:
 	if _grids.has(b.id): return _grids[b.id]
 	var g := AStarGrid2D.new()
-	g.region = Rect2i(0, 0, int(b.width / CELL), int(Plans.DEPTH / CELL))
+	g.region = Rect2i(0, 0, int(b.room / CELL), int(Plans.DEPTH / CELL))
 	g.cell_size = Vector2(CELL, CELL); g.offset = Vector2(CELL, CELL) * .5
 	g.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	g.update()
 	for y in g.region.size.y:
 		for x in g.region.size.x:
 			var p := Vector2(x + .5, y + .5) * CELL
-			var solid: bool = p.x < .35 or p.x > b.width - .35 or p.y < .3 or p.y > Plans.DEPTH - .3
+			var solid: bool = p.x < .35 or p.x > b.room - .35 or p.y < .3 or p.y > Plans.DEPTH - .3
 			for i: Dictionary in b.plan.items:
 				if i.k in ["rug", "dancefloor", "phone", "mirror", "stool", "chair", "poster", "keys", "caseboard"]: continue
 				if absf(p.x - i.u) < i.w * .5 + .17 and absf(p.y - i.v) < i.d * .5 + .17: solid = true
@@ -301,7 +304,7 @@ func barrier(a: Vector3, z: Vector3) -> Dictionary:
 			var t := inner.y / maxf(inner.y - outer.y, .001)
 			var u := lerpf(inner.x, outer.x, t)
 			# Only the front is glass; side and back walls block sight.
-			if outer.y > 0.0 or u < .6 or u > b.width - .6 or not (b.plan.glass or absf(u - b.plan.door) < .5): clear = false
+			if outer.y > 0.0 or u < .6 or u > b.room - .6 or not (b.plan.glass or absf(u - b.plan.door) < .5): clear = false
 			for w: Dictionary in b.plan.walls:
 				var hit: Variant = Geometry2D.segment_intersects_segment(inner, outer, w.a, w.b)
 				if hit != null and not in_gap(w, hit): walls += 1; clear = false
