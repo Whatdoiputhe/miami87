@@ -4,13 +4,15 @@ extends Node3D
 ## Legs are solved from where the feet are planted, so feet cannot slide on straight walks.
 
 const BONES := ["hips", "spine", "chest", "neck", "head", "arm_l", "fore_l", "hand_l", "arm_r", "fore_r", "hand_r",
-	"leg_l", "shin_l", "foot_l", "leg_r", "shin_r", "foot_r"]
-const PARENT := [-1, 0, 1, 2, 3, 2, 5, 6, 2, 8, 9, 0, 11, 12, 0, 14, 15]
+	"leg_l", "shin_l", "foot_l", "leg_r", "shin_r", "foot_r", "knuckle_l", "tip_l", "knuckle_r", "tip_r"]
+const PARENT := [-1, 0, 1, 2, 3, 2, 5, 6, 2, 8, 9, 0, 11, 12, 0, 14, 15, 7, 17, 10, 19]
+const CORE := 17        ## bones that have weight of their own; the rest are fingers
 const JOINT: Array[Vector3] = [Vector3(0, .95, 0), Vector3(0, 1.08, 0), Vector3(0, 1.24, 0), Vector3(0, 1.48, .015), Vector3(0, 1.56, 0),
 	Vector3(-.172, 1.400, .01), Vector3(-.371, 1.201, .01), Vector3(-.548, 1.024, .01),
 	Vector3(.172, 1.400, .01), Vector3(.371, 1.201, .01), Vector3(.548, 1.024, .01),
 	Vector3(-.092, .92, 0), Vector3(-.100, .50, -.005), Vector3(-.105, .085, .015),
-	Vector3(.092, .92, 0), Vector3(.100, .50, -.005), Vector3(.105, .085, .015)]
+	Vector3(.092, .92, 0), Vector3(.100, .50, -.005), Vector3(.105, .085, .015),
+	Vector3(-.599, .973, .01), Vector3(-.624, .948, .01), Vector3(.599, .973, .01), Vector3(.624, .948, .01)]
 const HIPS := 0; const SPINE := 1; const CHEST := 2; const NECK := 3; const HEAD := 4
 const ARM_L := 5; const FORE_L := 6; const HAND_L := 7; const ARM_R := 8; const FORE_R := 9; const HAND_R := 10
 const LEG_L := 11; const SHIN_L := 12; const FOOT_L := 13; const LEG_R := 14; const SHIN_R := 15; const FOOT_R := 16
@@ -28,6 +30,15 @@ var elderly := 0.0
 var sneaking := 0.0
 ## Current action: "", sit, sit_car, talk, phone, carry, drag, aim, swing, hands_up, scrub, smoke, lean, lie, eat, work, dead.
 var action := ""
+var weapon := "hands"       ## what the right hand holds; shapes grip and attacks
+var swing_time := .55       ## seconds one attack takes
+var aim_pitch := 0.0
+var kick := 0.0             ## recoil, 0..1
+var ready_hand := false     ## weapon held up in view
+var habit := 0              ## how this person stands when nothing is happening
+var wheel := Vector3(0, 1.0, -.45)
+var steer := 0.0
+var travel := Vector2(0, -1)  ## direction of movement in body space, for backing up and side steps
 var action_time := 0.0
 var speed := 0.0
 var look_target := Vector3.INF
@@ -78,6 +89,16 @@ static func mesh_for(file: String) -> ArrayMesh:
 		uv2[i] = Vector2(v[i].x, v[i].z)
 	for i in count * 4:
 		b[i] = bone[i]
+	# Fingers bend at two joints: hand vertices past the knuckles move to their own bones. The thumb stays.
+	for i in count:
+		for side in 2:
+			var hand := HAND_L if side == 0 else HAND_R
+			if b[i * 4] != hand or weight[i * 4] < .5: continue
+			var q := v[i] - JOINT[hand]; var along := (absf(q.x) - q.y) * .7071 if signf(q.x) == (-1.0 if side == 0 else 1.0) else 0.0
+			if along < .064 or q.z < -.047 and along < .1: continue
+			var k := 17 + side * 2; var t := smoothstep(.064, .080, along); var u := smoothstep(.100, .114, along)
+			b[i * 4] = hand; b[i * 4 + 1] = k; b[i * 4 + 2] = k + 1; b[i * 4 + 3] = 0
+			weight[i * 4] = 1.0 - t; weight[i * 4 + 1] = t * (1.0 - u); weight[i * 4 + 2] = t * u; weight[i * 4 + 3] = 0.0
 	var a := []
 	a.resize(Mesh.ARRAY_MAX)
 	a[Mesh.ARRAY_VERTEX] = v; a[Mesh.ARRAY_NORMAL] = n; a[Mesh.ARRAY_COLOR] = c
@@ -134,6 +155,7 @@ func dress(look: Dictionary) -> void:
 		if look.has(key):
 			var v: Variant = look[key]
 			material.set_shader_parameter(key, v if v is Color else Color(str(v)))
+	material.set_shader_parameter("seed", randf() * 50.0)
 	material.set_shader_parameter("pattern", int(look.get("pattern", 0)))
 	height = float(look.get("height", 1.75)) / 1.75
 	skeleton.scale = Vector3.ONE * height
@@ -174,8 +196,16 @@ func animate(delta: float, velocity: float) -> void:
 	speed = velocity
 	_smooth_speed = lerpf(_smooth_speed, velocity, 1.0 - exp(-10.0 * delta))
 	var v := maxf(velocity, 0.0) / height
-	var moving := smoothstep(0.05, 0.5, v)
-	var run := smoothstep(2.4, 3.8, v)
+	var sv := maxf(_smooth_speed, 0.0) / height
+	var moving := smoothstep(0.05, 0.6, sv)
+	var run := smoothstep(2.4, 3.8, sv)
+	var yaw_now := global_rotation.y if is_inside_tree() else 0.0
+	var turn := clampf(wrapf(yaw_now - _yaw, -PI, PI) / maxf(delta, .001), -6.0, 6.0); _yaw = yaw_now
+	_turn = lerpf(_turn, turn, 1.0 - exp(-8.0 * delta))
+	_push = lerpf(_push, clampf((velocity - _was) / maxf(delta, .001), -6.0, 6.0), 1.0 - exp(-6.0 * delta)); _was = velocity
+	_march = move_toward(_march, 1.0 if v < .1 and absf(_turn) > .7 else 0.0, delta * 5.0)
+	_still = 0.0 if v > .05 or action != "" else _still + delta
+	_flinch = maxf(0.0, _flinch - delta * 2.4); kick = maxf(0.0, kick - delta * 6.0); _use = maxf(0.0, _use - delta * 1.7)
 	var stride := (0.80 + 0.45 * v) * (1.0 - .22 * elderly - .15 * tired * (1.0 - run) - .12 * hurt_leg)
 	var duty := lerpf(0.62, 0.36, run) + .05 * elderly
 	var before := _phase
@@ -183,27 +213,39 @@ func animate(delta: float, velocity: float) -> void:
 		_phase = fposmod(_phase + v / stride * delta, 1.0)
 	else:
 		# Standing: ease both feet home by finishing the half step.
-		_phase = fposmod(_phase + delta * .0, 1.0)
+		_phase = fposmod(_phase + delta * 1.5 * _march, 1.0)
 	var crouch := _weight("sneak", sneaking > .5, delta, 5.0)
 	var sway := sin(_time * 1.1) * .012 * (1.0 - moving) + drunk * sin(_time * 1.7) * .07
 	var bob := (cos(_phase * TAU * 2.0) * .018 * (1.0 - run) - cos(_phase * TAU * 2.0 + .9) * .035 * run) * moving
 	var breath := sin(_time * (1.6 + 2.5 * scared + 2.0 * run)) * (.012 + .012 * scared)
-	var hips_pos := JOINT[HIPS] + Vector3(sway + sin(_phase * TAU) * -.018 * moving,
-		-.022 - .025 * moving - .02 * run + bob - .20 * crouch - .035 * elderly, 0)
+	# Standing still, the weight rests on one leg and changes over now and then.
+	var rest_ := _weight("rest", _still > 1.2 and sneaking < .5 and scared < .5, delta, 1.1)
+	_side = lerpf(_side, 1.0 if sin(_time * .21 + habit * 1.7) > 0.0 else -1.0, 1.0 - exp(-1.6 * delta))
+	var hip_roll := _side * .055 * rest_
+	var hips_pos := JOINT[HIPS] + Vector3(sway + sin(_phase * TAU) * -.018 * moving + _side * .035 * rest_,
+		-.004 - .004 * rest_ - .043 * moving - .02 * run + bob - .20 * crouch - .035 * elderly, 0)
 
 	var sit := _weight("sit", action == "sit" or action == "sit_car" or action == "eat", delta, 3.0)
 	var kneel := _weight("scrub", action == "scrub", delta, 4.0)
 	var lie := _weight("lie", action == "lie" or action == "dead", delta, 2.2)
 	var drag := _weight("drag", action == "drag", delta, 4.0)
 	hips_pos.y = lerpf(hips_pos.y, .52, sit)
-	hips_pos.y = lerpf(hips_pos.y, .42, kneel)
+	hips_pos.y = lerpf(hips_pos.y, .38, kneel)
+	var hit := _attack(delta)
+	var aim_w := _weight("aim", action == "aim", delta, 7.0)
+	_stance = _weight("stance", action == "swing" or action == "aim" or ready_hand, delta, 6.0) * (1.0 - moving) * (1.0 - sit)
+	hips_pos += Vector3(0, -.055 * _stance - .03 * absf(hit.y), -.10 * maxf(hit.y, 0.0) + .05 * maxf(-hit.y, 0.0))
+	hips_pos.y -= .05 * _flinch
 	hips_pos.y -= .18 * drag
 
-	var lean := .03 + .05 * moving + .16 * run + .22 * crouch + .20 * elderly + .10 * tired + .12 * scared - .10 * sit + .75 * kneel + .55 * drag
-	var twist := sin(_phase * TAU) * (.10 + .10 * run) * moving
-	_pose(HIPS, Quaternion(Vector3.UP, twist * .6) * Quaternion(Vector3.BACK, sin(_phase * TAU) * .03 * moving + drunk * sin(_time * 1.3) * .06) * Quaternion(Vector3.RIGHT, -lean * .25))
-	_pose(SPINE, _global[HIPS] * Quaternion(Vector3.RIGHT, -lean * .4) * Quaternion(Vector3.UP, -twist * .5))
-	_pose(CHEST, _global[SPINE] * Quaternion(Vector3.RIGHT, -lean * .45 - breath) * Quaternion(Vector3.UP, -twist * .9))
+	var lean := .03 + .05 * moving + .16 * run + .22 * crouch + .20 * elderly + .10 * tired + .12 * scared - .10 * sit + 1.45 * kneel + .55 * drag
+	lean += hit.y * .30 + _flinch * .55 + clampf(_push * .025, -.12, .14) * (1.0 - sit)
+	lean *= lerpf(1.0, -.5, clampf(travel.y, 0.0, 1.0) * moving * (1.0 - drag))
+	var twist := sin(_phase * TAU) * (.10 + .10 * run) * moving - hit.x * 1.0 - _flinch * .3
+	var bank := clampf(-_turn * sv * .018, -.16, .16)
+	_pose(HIPS, Quaternion(Vector3.UP, twist * .6) * Quaternion(Vector3.BACK, sin(_phase * TAU) * .03 * moving + drunk * sin(_time * 1.3) * .06 + hip_roll + bank) * Quaternion(Vector3.RIGHT, -lean * .25))
+	_pose(SPINE, _global[HIPS] * Quaternion(Vector3.RIGHT, -lean * .4) * Quaternion(Vector3.BACK, -hip_roll * .9) * Quaternion(Vector3.UP, -twist * .5))
+	_pose(CHEST, _global[SPINE] * Quaternion(Vector3.RIGHT, -lean * .45 - breath) * Quaternion(Vector3.BACK, -hip_roll * .7) * Quaternion(Vector3.UP, -twist * .9))
 
 	# Head keeps level and tracks what matters.
 	var want := Vector2.ZERO
@@ -215,15 +257,17 @@ func animate(delta: float, velocity: float) -> void:
 	elif velocity < .1:
 		want = Vector2(sin(_time * .37 + 2.0) * .35 * (sin(_time * .13) if scared < .5 else 2.0), 0)
 	_look = _look.lerp(want, 1.0 - exp(-6.0 * delta))
-	var upright := Quaternion(Vector3.RIGHT, -lean * .25 * (1.0 - .6 * elderly))
+	var phone_tilt := 0.0
+	var upright := Quaternion(Vector3.RIGHT, -lean * .25 * (1.0 - .6 * elderly - .5 * kneel) - .35 * phone_tilt)
 	_pose(NECK, upright * Quaternion(Vector3.UP, _look.x * .45) * Quaternion(Vector3.RIGHT, _look.y * .4))
 	_pose(HEAD, upright * Quaternion(Vector3.UP, _look.x) * Quaternion(Vector3.RIGHT, _look.y - .10 * tired - .12 * scared))
 
-	_arms(delta, moving, run, crouch, sit, kneel, drag)
+	_arms(delta, hips_pos, moving, run, crouch, sit, kneel, drag, hit, aim_w)
 
 	for side in 2:
 		_leg(side, hips_pos, v, stride, duty, run, moving, crouch, sit, kneel)
 	_steps(before, duty, v)
+	if not _far: _face(delta)
 
 	skeleton.set_bone_pose_position(HIPS, hips_pos)
 	for i in BONES.size():
@@ -237,52 +281,141 @@ func _pose(bone: int, q: Quaternion) -> void:
 	_global[bone] = q.normalized()
 
 
-func _arms(delta: float, moving: float, run: float, crouch: float, sit: float, kneel: float, drag: float) -> void:
-	var talk := _weight("talk", action == "talk", delta)
-	var phone := _weight("phone", action == "phone", delta)
-	var aim := _weight("aim", action == "aim", delta, 9.0)
+## Something struck this person and they are still standing.
+func flinch() -> void: _flinch = 1.0
+
+## Get up off the floor instead of appearing on both feet.
+func rise() -> void: _blend["lie"] = 1.0
+
+var _speaks := 0.0
+func _face(delta: float) -> void:
+	var on := 1.0 if action in ["talk", "phone"] and fmod(_time * .23 + habit * .31, 1.0) < .7 else 0.0
+	var want := on * maxf(0.0, sin(_time * 13.0) * .5 + sin(_time * 8.3 + 1.0) * .5 + .15)
+	if absf(want - _speaks) > .04 or want == 0.0 and _speaks != 0.0: _speaks = want; material.set_shader_parameter("mouth", want)
+
+## A short reach forward: doors, switches, counters, things on the ground.
+func use() -> void: _use = 1.0
+
+const KEYS := {  # time, right hand (from the chest), left hand, twist, drive
+	"knife": [[0.0, Vector3(.20, -.06, -.26), Vector3(-.16, .04, -.26), 0.0, 0.0], [.24, Vector3(.30, -.10, .06), Vector3(-.12, .10, -.34), -.55, -.5], [.42, Vector3(.02, .02, -.52), Vector3(-.20, .02, -.10), .55, 1.0], [.58, Vector3(.04, -.02, -.44), Vector3(-.20, .0, -.12), .45, .8], [1.0, Vector3(.20, -.06, -.26), Vector3(-.16, .04, -.26), 0.0, 0.0]],
+	"hammer": [[0.0, Vector3(.24, .06, -.22), Vector3(-.16, .02, -.26), 0.0, 0.0], [.27, Vector3(.26, .46, .08), Vector3(-.14, .14, -.36), -.5, -.6], [.42, Vector3(.0, .10, -.50), Vector3(-.22, -.02, -.10), .4, 1.0], [.56, Vector3(-.14, -.20, -.36), Vector3(-.22, -.04, -.08), .55, .9], [1.0, Vector3(.24, .06, -.22), Vector3(-.16, .02, -.26), 0.0, 0.0]],
+	"hands": [[0.0, Vector3(.11, .20, -.24), Vector3(-.12, .20, -.28), 0.0, 0.0], [.22, Vector3(.20, .16, -.06), Vector3(-.10, .22, -.30), -.45, -.4], [.42, Vector3(.0, .21, -.53), Vector3(-.10, .20, -.20), .55, .8], [.52, Vector3(.02, .20, -.46), Vector3(-.10, .20, -.20), .45, .6], [1.0, Vector3(.11, .20, -.24), Vector3(-.12, .20, -.28), 0.0, 0.0]]}
+var _right := Vector3.ZERO; var _left := Vector3.ZERO
+
+## Where an attack is right now. Returns twist and drive; the hands go to _right and _left.
+func _attack(delta: float) -> Vector2:
+	var w := _weight("swing", action == "swing", delta, 9.0)
+	if w <= 0.0: return Vector2.ZERO
+	var k: Array = KEYS.get(weapon, KEYS.hands); var t := clampf(action_time / swing_time, 0.0, 1.0) if action == "swing" else 1.0; var i := 0
+	while i < k.size() - 2 and t > k[i + 1][0]: i += 1
+	var u: float = clampf((t - k[i][0]) / (k[i + 1][0] - k[i][0]), 0.0, 1.0)
+	u = u * u if i == 1 else u * u * (3.0 - 2.0 * u)  # the blow itself accelerates
+	_right = (k[i][1] as Vector3).lerp(k[i + 1][1], u); _left = (k[i][2] as Vector3).lerp(k[i + 1][2], u)
+	return Vector2(lerpf(k[i][3], k[i + 1][3], u), lerpf(k[i][4], k[i + 1][4], u)) * w
+
+## Put a wrist at a point (body space). pole is where the elbow goes; fingers and palm are optional directions.
+func _reach(side: int, hips_pos: Vector3, to: Vector3, w: float, pole: Vector3, fingers := Vector3.ZERO, palm := Vector3.ZERO, wrist := 0.0) -> void:
+	if w <= .001: return
+	var s := -1.0 if side == 0 else 1.0; var arm := ARM_L if side == 0 else ARM_R
+	var from := _chest(hips_pos) + _global[CHEST] * (JOINT[arm] - JOINT[CHEST] + Vector3(-s * .016, -.030, 0))
+	var d := to - from; var l := clampf(d.length(), .16, .528); var dir := d.normalized()
+	var p := (pole - dir * pole.dot(dir)).normalized(); var along := (UPPER * UPPER - LOWER * LOWER + l * l) / (2.0 * l)
+	var elbow := dir * along + p * sqrt(maxf(UPPER * UPPER - along * along, 0.0)); var axis := p.cross(dir).normalized()
+	var down := Quaternion(Vector3.BACK, -s * PI * .25)
+	var bone := func(y: Vector3) -> Quaternion: var o := -y.normalized(); return Basis(axis, o, axis.cross(o)).get_rotation_quaternion()
+	var up: Quaternion = bone.call(elbow); var fore: Quaternion = bone.call(dir * l - elbow)
+	var hand := fore * Quaternion(Vector3.RIGHT, wrist)
+	if fingers != Vector3.ZERO:
+		var f := fingers.normalized(); var x := -(palm - f * palm.dot(f)).normalized() * s; hand = Basis(x, -f, x.cross(-f)).get_rotation_quaternion()
+		# The forearm rolls half way with the hand, as two bones do.
+		var axis_ := (dir * l - elbow).normalized(); var x2 := hand * Vector3.RIGHT; x2 = (x2 - axis_ * x2.dot(axis_)).normalized()
+		if x2.length() > .5: fore = Quaternion(axis_, axis.signed_angle_to(x2, axis_) * .55) * fore
+	_pose(arm, _global[arm].slerp(up * down, w)); _pose(arm + 1, _global[arm + 1].slerp(fore * down, w)); _pose(arm + 2, _global[arm + 2].slerp(hand * down, w))
+
+const UPPER := .2814
+const LOWER := .2503
+func _chest(hips_pos: Vector3) -> Vector3:
+	return hips_pos + _global[HIPS] * (JOINT[SPINE] - JOINT[HIPS]) + _global[SPINE] * (JOINT[CHEST] - JOINT[SPINE])
+
+func _arms(delta: float, hips_pos: Vector3, moving: float, run: float, crouch: float, sit: float, kneel: float, drag: float, _hit: Vector2, aim: float) -> void:
+	var talk := _weight("talk", action == "talk", delta, 4.0)
+	var phone := _weight("phone", action == "phone", delta, 3.0)
 	var up := _weight("up", action == "hands_up", delta, 5.0)
 	var carry := _weight("carry", action == "carry", delta)
 	var work := _weight("work", action == "work", delta, 4.0)
-	var smoke := _weight("smoke", action == "smoke" or action == "eat", delta, 3.0)
+	var smoke := _weight("smoke", action == "smoke", delta, 3.0)
+	var eat := _weight("eat", action == "eat", delta, 3.0)
 	var drive := _weight("drive", action == "sit_car", delta)
-	var swing := 0.0
-	if action == "swing":
-		var t := clampf(action_time / .55, 0.0, 1.0)
-		swing = sin(t * PI)
+	var swing := _weight("swing_", action == "swing", delta, 9.0)
+	var ready := _weight("ready", ready_hand and action == "", delta, 5.0)
+	var armed := weapon != "hands"
+	var chest := _chest(hips_pos); var c := _global[CHEST]; var level := Quaternion(Vector3.UP, c.get_euler().y)
+	var head := chest + c * (JOINT[NECK] - JOINT[CHEST]) + _global[NECK] * (JOINT[HEAD] - JOINT[NECK]); var hq := _global[HEAD]
+	var idle := _weight("idle", _still > 2.5 and not armed and scared < .4 and fmod(_time * .045 + habit * .37, 1.0) < .62, delta, 1.4) * (1.0 - moving)
+	var curl := [.35 + .5 * run, .35 + .5 * run]
 	for side in 2:
 		var s := -1.0 if side == 0 else 1.0
 		var arm := ARM_L if side == 0 else ARM_R
 		var phase := sin(_phase * TAU + (0.0 if side == 0 else PI))
-		var reach := phase * (.40 + .45 * run) * moving * (1.0 - .8 * crouch) * (1.0 - .5 * elderly)
-		var bend := .18 + .25 * moving + 1.35 * run + .5 * crouch + .25 * elderly + .7 * scared
-		var out := .06 + .04 * run
-		if side == 0 and hurt_arm > .1:
-			reach *= .2; bend = lerpf(bend, 1.7, hurt_arm)
-		if side == 1:
-			var gesture := .5 + .5 * sin(_time * 3.1) * sin(_time * 1.3)
-			reach = lerpf(reach, .45 + .15 * gesture, talk); bend = lerpf(bend, 1.2 + .5 * gesture, talk); out = lerpf(out, .25, talk)
-			reach = lerpf(reach, .75, phone); bend = lerpf(bend, 2.35, phone); out = lerpf(out, .28, phone)
-			var puff := smoothstep(.55, .75, sin(_time * .9))
-			reach = lerpf(reach, .3 + .5 * puff, smoke); bend = lerpf(bend, .9 + 1.4 * puff, smoke)
-			reach = lerpf(reach, 1.45, aim); bend = lerpf(bend, .10, aim); out = lerpf(out, -.10, aim)
-			reach += swing * 1.7; bend = lerpf(bend, 1.1 - swing, clampf(swing * 1.5, 0, 1))
-		else:
-			reach = lerpf(reach, 1.25, aim); bend = lerpf(bend, .55, aim); out = lerpf(out, -.38, aim)
-		reach = lerpf(reach, .55, sit * (1.0 - drive)); bend = lerpf(bend, .75, sit * (1.0 - drive))
-		reach = lerpf(reach, .95, drive); bend = lerpf(bend, .60, drive)
-		reach = lerpf(reach, .75, carry); bend = lerpf(bend, 1.15, carry); out = lerpf(out, .02, carry)
-		reach = lerpf(reach, .85 + .18 * sin(_time * 4.0 + s), work); bend = lerpf(bend, .8, work)
-		reach = lerpf(reach, 1.15 + .25 * sin(_time * 7.0) * (1.0 if side == 1 else .1), kneel); bend = lerpf(bend, .25, kneel)
-		reach = lerpf(reach, .95, drag); bend = lerpf(bend, .15, drag)
-		reach = lerpf(reach, .5, up); out = lerpf(out, 1.75, up); bend = lerpf(bend, 1.7, up)
-		var q := _global[CHEST] * Quaternion(Vector3.BACK, s * out) * Quaternion(Vector3.RIGHT, reach)
-		# The mesh is sculpted with arms 45 degrees out; bring them down first.
-		var down := Quaternion(Vector3.BACK, -s * PI * .25)
-		var fore := q * Quaternion(Vector3.RIGHT, bend)
-		_pose(arm, q * down)
-		_pose(arm + 1, fore * down)
-		_pose(arm + 2, fore * Quaternion(Vector3.RIGHT, .08) * down)
+		var hold := armed and side == 1
+		var reach := phase * (.40 + .45 * run) * moving * (1.0 - .8 * crouch) * (1.0 - .5 * elderly) * (.45 if hold else 1.0) + .04
+		# The forearm lags the upper arm: it folds on the way forward and opens on the way back.
+		var bend := .16 + (.22 + .16 * sin(_phase * TAU + (0.0 if side == 0 else PI) - .6)) * moving + 1.30 * run + .5 * crouch + .25 * elderly + .6 * scared * (1.0 - moving)
+		var out := .05 + .05 * run
+		if side == 0 and hurt_arm > .1: reach *= .2; bend = lerpf(bend, 1.7, hurt_arm)
+		var q := c * Quaternion(Vector3.BACK, s * out) * Quaternion(Vector3.RIGHT, reach)
+		var down := Quaternion(Vector3.BACK, -s * PI * .25)  # the mesh is sculpted with arms 45 degrees out
+		var fore := q * Quaternion(Vector3.UP, s * .25) * Quaternion(Vector3.RIGHT, bend)
+		_pose(arm, q * down); _pose(arm + 1, fore * down); _pose(arm + 2, fore * Quaternion(Vector3.RIGHT, .06 + .08 * sin(_phase * TAU + (0.0 if side == 0 else PI) - 1.1) * moving) * down)
+		var out_dir := Vector3(s, 0, 0)
+		if idle > 0.0:
+			match habit % 4:
+				1: _reach(side, hips_pos, chest + c * (Vector3(.115, .00, -.185) if side == 0 else Vector3(-.12, .035, -.215)), idle, Vector3(s * .8, -1, .1), c * Vector3(-s, .12, .1), c * Vector3(0, 0, 1))  # folded arms
+				2: if side == 1: _reach(side, hips_pos, hips_pos + _global[HIPS] * Vector3(.20, .075, .02), idle, Vector3(1, 0, .7), Vector3(-.5, -.5, -.8), Vector3(-1, 0, .3))  # hand on hip
+				3: _reach(side, hips_pos, hips_pos + _global[HIPS] * Vector3(s * .185, -.01, -.05), idle, Vector3(s * .7, 0, 1), Vector3(-s * .25, -1, -.25), Vector3(-s, 0, 0))  # pockets
+		if talk > 0.0:
+			var a := maxf(0.0, sin(_time * 1.9 + s * .8) * sin(_time * .7 + habit)) * (1.0 if side == 1 else .75)
+			_reach(side, hips_pos, chest + level * Vector3(s * (.15 + .06 * a), -.13 + .17 * a + .02 * sin(_time * 7.0), -.24 - .07 * a), talk * smoothstep(.05, .35, a), Vector3(s * .5, -1, .5), level * Vector3(-s * .25, .35, -1), level * Vector3(-s * .6, .8, 0)); curl[side] = lerpf(curl[side], .15, talk)
+		if work > 0.0:
+			var t := _time * 2.3 + (0.0 if side == 0 else 2.2)
+			_reach(side, hips_pos, chest + level * Vector3(s * .13 + .05 * sin(t), -.17 + .035 * maxf(0.0, sin(t * 1.7)), -.36 + .05 * cos(t)), work, Vector3(s, -.6, .4), level * Vector3(-s * .3, -.25, -1), Vector3.DOWN); curl[side] = lerpf(curl[side], .45, work)
+		if sit > 0.0 and drive < 1.0:
+			_reach(side, hips_pos, hips_pos + Vector3(s * .115, .105, -.27), sit * (1.0 - drive), Vector3(s, -.2, .5), Vector3(-s * .25, -.18, -1), Vector3.DOWN)
+		if side == 1 and eat > 0.0:
+			var bite := smoothstep(.1, .8, sin(_time * 1.1 + habit))
+			_reach(side, hips_pos, (chest + Vector3(.10, -.10, -.36)).lerp(head + hq * Vector3(.05, -.02, -.20), bite), eat, Vector3(1, -.8, .2), Vector3(-.45, .2 + .4 * bite, -.8 + .7 * bite), Vector3(-.4, -.6 + .5 * bite, bite * .8)); curl[1] = lerpf(curl[1], .9, eat)
+		if drive > 0.0:
+			var r := Quaternion(Vector3.RIGHT, -.45) * Quaternion(Vector3.BACK, clampf(steer, -1.5, 1.5)); var rim := wheel + r * Vector3(s * .165, .05, 0)
+			_reach(side, hips_pos, rim + Vector3(s * .035, -.035, .075), drive, Vector3(s * .6, -1, 0), Vector3(-s * .45, .35, -.8), Vector3(-s * .7, -.1, -.7)); curl[side] = lerpf(curl[side], 1.25, drive)
+		if phone > 0.0 and side == 1:
+			_reach(side, hips_pos, head + hq * Vector3(.135, -.035, -.055), phone, Vector3(.8, -1, -.3), hq * Vector3(-.12, .95, .25), hq * Vector3(-1, 0, 0)); curl[1] = lerpf(curl[1], .8, phone)
+		if smoke > 0.0 and side == 1:
+			var puff := smoothstep(.35, .85, sin(_time * .7 + habit)); var mouth := head + hq * Vector3(.066, -.035, -.180)
+			_reach(side, hips_pos, (chest + c * Vector3(.20, -.16, -.20)).lerp(mouth, puff), smoke, Vector3(.7, -1, .2), (c * Vector3(-.2, -.2, -1)).lerp(hq * Vector3(-.6, .75, -.1), puff), (c * Vector3(-1, 0, 0)).lerp(hq * Vector3(0, 0, 1), puff)); curl[1] = lerpf(curl[1], .12, smoke)
+		if carry > 0.0: _reach(side, hips_pos, chest + c * Vector3(s * .14, -.10, -.33), carry, Vector3(s * .5, -1, .2), c * Vector3(-s * .2, .1, -1), Vector3(-s * .3, 1, 0))
+		if kneel > 0.0:
+			var t := _time * 6.0
+			var floor_ := Vector3(-.17, .075, -.48) if side == 0 else Vector3(.08 + .11 * sin(t), .075, -.56 + .09 * cos(t))
+			_reach(side, hips_pos, floor_, kneel, Vector3(s, .2, .5), Vector3(0, -.1, -1), Vector3.DOWN)
+		if drag > 0.0: _reach(side, hips_pos, Vector3(s * .19, .66, -.40), drag, Vector3(s * .6, 0, 1)); curl[side] = lerpf(curl[side], 1.3, drag)
+		if ready > 0.0:
+			var at := chest + level * (Vector3(.17, .155, -.40) if side == 1 else Vector3(-.16, .06, -.28))
+			if weapon == "pistol": at = chest + level * (Vector3(.10, .175, -.40) if side == 1 else Vector3(.02, .13, -.37))
+			_reach(side, hips_pos, at + Vector3(0, sin(_time * 1.6) * .006, 0), ready, Vector3(s * .7, -1, .3), level * (Vector3(0, .05, -1) if side == 1 else Vector3(.5, .1, -.85)) if weapon == "pistol" else Vector3.ZERO, level * Vector3(-s, 0, 0))
+		if aim > 0.0:
+			var tilt := Quaternion(Vector3.RIGHT, aim_pitch + kick * .16); var hold_at := Vector3(.055, 1.555, 0) + Vector3(0, 0, .02)
+			_reach(side, hips_pos, hold_at + tilt * (Vector3(0, -.03, -.46 + kick * .05) if side == 1 else Vector3(-.065, -.055, -.43 + kick * .05)), aim, Vector3(s * .7, -1, .2), tilt * (Vector3(0, 0, -1) if side == 1 else Vector3(.5, .1, -.85)), tilt * Vector3(-s, 0, 0)); curl[side] = lerpf(curl[side], 1.35, aim)
+		if swing > 0.0:
+			_reach(side, hips_pos, chest + level * ((_right + (Vector3(.05, .15, 0) if ready_hand else Vector3.ZERO)) if side == 1 else _left), swing, Vector3(s * .8, -.8, .4), Vector3.ZERO, Vector3.ZERO, -.35 if armed and side == 1 else 0.0); curl[side] = lerpf(curl[side], 1.4, swing)
+		if up > 0.0: _reach(side, hips_pos, chest + c * Vector3(s * .33, .40, -.06), up, Vector3(s, -.8, .2), Vector3(s * .12, 1, 0), Vector3(0, .1, -1)); curl[side] = lerpf(curl[side], .05, up)
+		if _use > 0.0 and side == 1:
+			_reach(side, hips_pos, chest + level * Vector3(.10, .02, -.46), sin(minf(_use, 1.0) * PI), Vector3(.6, -1, .2), level * Vector3(-.1, .1, -1), Vector3(-.4, -.9, 0)); curl[1] = lerpf(curl[1], .3, _use)
+		if hold: curl[1] = 1.4
+		var h := _global[arm + 2] * down.inverse(); var k := 17 + side * 2
+		_pose(k, h * Quaternion(Vector3.BACK, -s * curl[side] * .95) * down); _pose(k + 1, h * Quaternion(Vector3.BACK, -s * curl[side] * 2.0) * down)
+
+var _yaw := 0.0; var _turn := 0.0; var _march := 0.0; var _still := 0.0; var _flinch := 0.0; var _use := 0.0
+var _side := 1.0; var _stance := 0.0; var _push := 0.0; var _was := 0.0
 
 
 func _leg(side: int, hips_pos: Vector3, v: float, stride: float, duty: float, run: float, moving: float, crouch: float, sit: float, kneel: float) -> void:
@@ -308,8 +441,12 @@ func _leg(side: int, hips_pos: Vector3, v: float, stride: float, duty: float, ru
 	var limp := hurt_leg * (.5 if side == 1 else 0.0)
 	# Heel rises around the ball of the foot, 0.13 m ahead of the ankle.
 	var roll := sin(maxf(pitch, 0.0)) * .13 + sin(maxf(-pitch, 0.0)) * .03
-	var target := Vector3(rest.x * (1.0 + .5 * drunk + .3 * elderly), rest.y + lift * (1.0 - limp) + roll, z + rest.z)
-	var idle := Vector3(rest.x * 1.12, rest.y, rest.z + s * .03)
+	pitch *= clampf(-travel.y, .25, 1.0) if travel.y < 0.0 else .25
+	var target := Vector3(rest.x * (1.0 + .5 * drunk + .3 * elderly) - travel.x * z * .75, rest.y + lift * (1.0 - limp) + roll, -travel.y * z + rest.z)
+	var free := clampf(-_side * s, 0.0, 1.0) * (_blend.get("rest", 0.0) as float)  # the leg the weight is off
+	var idle := Vector3(rest.x * (1.12 + .35 * free) , rest.y, rest.z + s * .03 - .07 * free)
+	idle = idle.lerp(Vector3(rest.x * 1.45, rest.y, rest.z + s * .17), _stance)
+	idle.y += maxf(0.0, sin(ph * TAU)) * .05 * _march
 	target = idle.lerp(target, moving)
 	pitch *= moving
 	planted = planted or moving < .5
@@ -317,8 +454,8 @@ func _leg(side: int, hips_pos: Vector3, v: float, stride: float, duty: float, ru
 	if sit > 0.0:
 		target = target.lerp(Vector3(rest.x * 1.1, rest.y, -.42 if action != "sit_car" else -.62), sit); pitch *= 1.0 - sit
 	if kneel > 0.0:
-		target = target.lerp(Vector3(rest.x * 1.4, .10, .36 if side == 0 else -.12), kneel)
-		pitch = lerpf(pitch, .9 if side == 0 else 0.0, kneel)
+		target = target.lerp(Vector3(rest.x * 1.4, .10, .40), kneel)
+		pitch = lerpf(pitch, 1.1, kneel)
 	var hip := hips_pos + _global[HIPS] * (JOINT[leg] - JOINT[HIPS])
 	var a := (JOINT[leg + 1] - JOINT[leg]).length()
 	var b := (JOINT[leg + 2] - JOINT[leg + 1]).length()
@@ -332,7 +469,7 @@ func _leg(side: int, hips_pos: Vector3, v: float, stride: float, duty: float, ru
 	var ankle := hip + dir * d
 	_pose(leg, _aim_bone(JOINT[leg + 1] - JOINT[leg], knee - hip, side_axis))
 	_pose(leg + 1, _aim_bone(JOINT[leg + 2] - JOINT[leg + 1], ankle - knee, side_axis))
-	_pose(leg + 2, Quaternion(Vector3.UP, -s * .12) * Quaternion(Vector3.RIGHT, -pitch))
+	_pose(leg + 2, Quaternion(Vector3.UP, -s * (.12 + .15 * _stance)) * Quaternion(Vector3.RIGHT, -pitch))
 	foot_world[side] = ankle
 
 

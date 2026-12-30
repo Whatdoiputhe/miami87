@@ -10,6 +10,9 @@ uniform int pattern = 0;
 uniform float blood = 0.0;
 uniform float wet = 0.0;
 uniform float pallor = 0.0;
+uniform float mouth = 0.0;
+uniform float seed = 0.0;
+uniform float lids = 0.0;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler2D cloth : filter_linear_mipmap, repeat_enable;
 
@@ -25,6 +28,7 @@ void fragment() {
 		float grey = dot(c, vec3(.3, .5, .2));
 		c = mix(c, vec3(grey) * vec3(1.02, 1.05, .98) + .03, pallor);
 		rough = .62;
+		if (mouth > .02 && p.z < -.085) c = mix(c, vec3(.05, .012, .012), 1.0 - smoothstep(.75, 1.0, length(vec2(p.x / .019, (p.y - 1.604) / (.0085 * mouth)))));
 	} else if (region == 1 || region == 2) {
 		vec3 base = region == 1 ? top : bottom;
 		if (region == 1) {
@@ -49,6 +53,10 @@ void fragment() {
 		rough = .5;
 	} else {
 		rough = .35;
+		// Eyelids: a blink every few seconds, sometimes two.
+		float t = TIME * .9 + seed; float beat = fract(sin(floor(t / 3.1) * 91.7 + seed) * 4375.5) * 2.4;
+		float shut = max(lids, 1.0 - smoothstep(.05, .10, abs(mod(t, 3.1) - beat - .2)));
+		if (p.y > mix(1.690, 1.650, shut)) c = mix(skin * .80, vec3(dot(skin, vec3(.3, .5, .2))), pallor * .7);
 	}
 	if (blood > 0.0) {
 		// Front of the chest and the forearms first; the back stays mostly clean.

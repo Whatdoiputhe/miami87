@@ -49,7 +49,7 @@ func setup(s: CitySim, w: World, a: Actors) -> void:
 	cam.near = .05; cam.far = 700.0; cam.top_level = true; add_child(cam); cam.make_current()
 	torch.spot_range = 17.0; torch.spot_angle = 27.0; torch.spot_attenuation = .8; torch.light_energy = 4.5; torch.light_color = Color(1, .93, .76); torch.visible = false; torch.top_level = true; torch.light_cull_mask = 3; add_child(torch)
 	_blob = a.blob(); add_child(_blob); _blob.position.y = .02
-	_prop = MeshInstance3D.new(); human.hand_right.add_child(_prop)
+	_prop = grip(human)
 	car = Node3D.new(); world.add_child(car); paint_car()
 	lamp.spot_range = 34.0; lamp.spot_angle = 36.0; lamp.light_energy = 7.0; lamp.light_color = Color(1, .88, .66); lamp.position = Vector3(0, .75, -2.4); lamp.rotation.x = -.09; lamp.visible = false; lamp.light_cull_mask = 1; car.add_child(lamp)
 	place(st.pos, st.heading)
@@ -137,7 +137,7 @@ func _fight(dt: float, aiming: bool) -> void:
 		if not aiming and not first: return
 		_cool = w.time
 		if st.rounds <= 0: Sound.ui("dry_fire", -6.0); return
-		st.rounds -= 1; recoil = .09; fired.emit()
+		st.rounds -= 1; recoil = .09; human.kick = 1.0; fired.emit()
 		Sound.at("gunshot", position + Vector3(0, 1.4, 0), 9.0, 1.0, 26.0)
 		var spread := (.006 + st.speed * .008 + st.stress * .016 + (1.0 - st.stamina) * .012) * (1.0 if aiming else 2.4)
 		var d := (look_dir() + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * spread).normalized()
@@ -149,7 +149,7 @@ func _fight(dt: float, aiming: bool) -> void:
 	else:
 		if st.stamina < .08: return
 		swing_t = 0.0; _hit = false; st.stamina = maxf(0.0, st.stamina - w.tire * 1.6)
-		human.act("swing"); human.action_time = 0.0
+		human.act("swing"); human.action_time = 0.0; human.swing_time = w.time
 		Sound.at("whoosh", position + Vector3(0, 1.3, 0), -8.0)
 
 func _land() -> void:
@@ -298,7 +298,19 @@ func _car_fits() -> bool:
 	q.transform = Transform3D(Basis(Vector3.UP, car.rotation.y), car.position + Vector3(0, _car_art.roof * .5 + .16, 0))
 	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
+var _mode := -1; var _ease := 0.0; var _from := Transform3D.IDENTITY
+## Changing view, getting in or out: the camera travels there instead of cutting.
 func _camera(dt: float) -> void:
+	var mode := int(first) + 2 * int(driving); var last := cam.global_transform
+	if _mode >= 0 and mode != _mode and last.origin.distance_to(position) < 9.0: _from = last; _ease = 1.0
+	_mode = mode; _aim_camera(dt)
+	if _ease > 0.0:
+		_ease = maxf(0.0, _ease - dt / .38); var w := _ease * _ease * (3.0 - 2.0 * _ease)
+		cam.global_transform = cam.global_transform.interpolate_with(_from, w)
+		if first and _ease > .35: human.head_mesh.visible = true
+		if human.visible and _ease > 0.0 and cam.global_position.distance_to(position + Vector3(0, 1.6, 0)) < .35: human.head_mesh.visible = false
+
+func _aim_camera(dt: float) -> void:
 	var fov: float = Settings.v.fov
 	var aiming := control and not driving and Input.is_action_pressed("aim")
 	cam.fov = lerpf(cam.fov, fov - (16.0 if aiming else 0.0) + (minf(absf(car_v) * .35, 9.0) if driving else 0.0), 1.0 - exp(-9.0 * dt))
@@ -310,9 +322,9 @@ func _camera(dt: float) -> void:
 	if driving:
 		if first:
 			cam.global_transform = Transform3D(b, car.global_transform * (_car_art.eye as Vector3))
-			human.visible = false
+			human.head_mesh.visible = false
 		else:
-			var eye := car.position + Vector3(0, 1.55, 0); var to := eye + b * Vector3(0, .5, 5.6)
+			human.head_mesh.visible = true; var eye := car.position + Vector3(0, 1.55, 0); var to := eye + b * Vector3(0, .5, 5.6)
 			cam.global_transform = Transform3D(b, _clear(eye, to))
 		return
 	human.head_mesh.visible = not first
@@ -335,7 +347,9 @@ func _clear(a: Vector3, b: Vector3) -> Vector3:
 func _body(dt: float) -> void:
 	_blob.visible = not driving
 	if driving:
-		human.position = car.global_transform * Vector3(-.4, _car_art.eye.y - 1.40, _car_art.eye.z + .02) - position; human.rotation.y = car.rotation.y; human.act("sit_car"); human.animate(dt, 0.0); return
+		human.position = car.global_transform * Vector3(-.4, _car_art.eye.y - 1.40, _car_art.eye.z + .02) - position; human.rotation.y = car.rotation.y; human.act("sit_car"); human.weapon = "hands"; human.ready_hand = false
+		if _prop_name != "hands": _prop_name = "hands"; _prop.mesh = null
+		human.wheel = (_car_art.wheel - Vector3(-.4, _car_art.eye.y - 1.40, _car_art.eye.z + .02)) / human.height; human.steer = wheel_node.rotation.z; human.animate(dt, 0.0); return
 	human.position = Vector3.ZERO
 	var a := ""
 	if swing_t >= 0.0: a = "swing"
@@ -350,21 +364,44 @@ func _body(dt: float) -> void:
 	human.hurt_leg = minf(leg * 2.0, 1.0)
 	human.set_blood(st.blood * (1.0 if Settings.v.gore == 1 else .4))
 	human.look_target = Vector3.INF
+	human.weapon = st.weapon if st.dragging < 0 and not scrubbing and pose == "" else "hands"; human.aim_pitch = pitch
+	human.ready_hand = control and st.weapon != "hands" and st.dragging < 0 and (first and not st.running or Input.is_action_pressed("aim"))
+	var go := human.global_transform.basis.orthonormalized().inverse() * velocity
+	if st.speed > .15 and go.length() > .1: human.travel = human.travel.lerp(Vector2(go.x, go.z).normalized(), 1.0 - exp(-10.0 * dt))
 	human.animate(dt, st.speed)
 	var layer := 2 if sim.map.building_at(position) >= 0 else 1
 	human.body_mesh.layers = layer; human.head_mesh.layers = layer; _prop.layers = 3
-	if _prop_name != st.weapon: _prop_name = st.weapon; _prop.mesh = prop_mesh(st.weapon)
+	var held := "rag" if scrubbing else "handset" if pose == "phone" else human.weapon
+	if _prop_name != held: _prop_name = held; _prop.mesh = prop_mesh(held)
 	_breath -= dt
 	if _breath <= 0.0 and st.stamina < .45: _breath = 1.7; Sound.ui("breath_hard", -16.0 + (0.5 - st.stamina) * 14.0)
 
 var scrubbing := false
 var pose := ""
 
+## Held things are built for a hanging fist: fingers point down (-Y), the thumb forward (-Z).
 static func prop_mesh(w: String) -> Mesh:
-	var s := Shape.new()
+	var s := Shape.new(); var at := Vector3(-.022, -.083, 0)
 	match w:
-		"knife": s.box("i.wood", Vector3(0, -.09, 0), Vector3(.025, .03, .11), Shape.tint("3a2416")); s.box("chrome", Vector3(0, -.09, -.14), Vector3(.006, .03, .18), Shape.tint("c8ccd0"))
-		"hammer": s.rod("i.wood", Vector3(0, -.09, .06), Vector3(0, -.09, -.24), .014, .012, 7, Shape.tint("8a6038")); s.box("chrome", Vector3(0, -.09, -.25), Vector3(.035, .12, .035), Shape.tint("6a6e72"))
-		"pistol": s.box("trimmat", Vector3(0, -.10, -.03), Vector3(.03, .11, .045), Shape.tint("3a2a20")); s.box("trimmat", Vector3(0, -.05, -.11), Vector3(.028, .04, .2), Shape.tint("26282c"))
+		"knife":
+			var d := Vector3(0, -.62, -.78)
+			s.rod("i.wood", at - d * .055, at + d * .06, .013, .012, 7, Shape.tint("3a2416")); s.rod("chrome", at + d * .06, at + d * .07, .02, .02, 7, Shape.tint("8a8e92"))
+			s.rod("chrome", at + d * .07, at + d * .21, .013, .010, 4, Shape.tint("c8ccd0")); s.rod("chrome", at + d * .21, at + d * .27, .010, .001, 4, Shape.tint("dfe3e6"))
+		"hammer":
+			var d := Vector3(0, -.36, -.93); var n := Vector3(0, -.93, .36)
+			s.rod("i.wood", at - d * .07, at + d * .25, .015, .012, 7, Shape.tint("8a6038")); s.rod("chrome", at + d * .25 - n * .035, at + d * .25 + n * .055, .016, .021, 8, Shape.tint("6a6e72")); s.rod("chrome", at + d * .25 - n * .035, at + d * .25 - n * .085, .013, .004, 6, Shape.tint("5a5e62"))
+		"pistol":
+			s.rod("trimmat", at + Vector3(0, .012, .055), at + Vector3(0, -.008, -.03), .019, .017, 6, Shape.tint("3a2a20")); s.box("trimmat", at + Vector3(0, -.075, -.045), Vector3(.026, .20, .034), Shape.tint("26282c"))
+			s.rod("trimmat", at + Vector3(0, -.17, -.05), at + Vector3(0, -.205, -.05), .009, .009, 7, Shape.tint("17181a")); s.box("trimmat", at + Vector3(0, -.165, -.066), Vector3(.005, .012, .010), Shape.tint("17181a"))
+		"handset":
+			s.rod("trimmat", at + Vector3(0, .06, .0), at + Vector3(0, -.10, .0), .013, .013, 7, Shape.tint("1a1a1c")); s.rod("trimmat", at + Vector3(.0, -.09, 0), at + Vector3(-.035, -.10, 0), .024, .028, 9, Shape.tint("1a1a1c")); s.rod("trimmat", at + Vector3(.0, .05, 0), at + Vector3(-.035, .065, 0), .024, .028, 9, Shape.tint("1a1a1c"))
+		"cigarette":
+			s.rod("paint", Vector3(-.01, -.128, -.012), Vector3(-.055, -.13, -.012), .0045, .0045, 5, Shape.tint("e8e2d2")); s.rod("paint", Vector3(.02, -.127, -.012), Vector3(-.01, -.128, -.012), .0045, .0045, 5, Shape.tint("c8702a"))
+		"fork": s.rod("chrome", at + Vector3(0, .03, .05), at + Vector3(0, -.02, -.10), .004, .006, 5, Shape.tint("c8ccd0"))
+		"rag": s.box("fabric", Vector3(-.03, -.09, 0), Vector3(.03, .15, .13), Shape.tint("b8a890"))
 		_: return null
 	return s.mesh()
+
+## A holder that lines a held thing up with the right palm.
+static func grip(h: Human) -> MeshInstance3D:
+	var m := MeshInstance3D.new(); m.basis = Basis(Quaternion(Vector3.BACK, PI * .25)); h.hand_right.add_child(m); return m

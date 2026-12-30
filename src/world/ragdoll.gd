@@ -17,11 +17,11 @@ var age := 0.0
 func start(h: Human, velocity: Vector3, push: Vector3) -> void:
 	human = h
 	var sk := h.skeleton; var g := sk.global_transform
-	for i in Human.BONES.size():
+	for i in Human.CORE:
 		var q: Vector3 = g * sk.get_bone_global_pose(i).origin
 		var kick := push * (1.0 if i in [Human.CHEST, Human.HEAD, Human.NECK] else .35)
 		p.append(q); o.append(q - (velocity + kick) / 60.0)
-	for i in range(1, Human.BONES.size()): _stick(i, Human.PARENT[i], 1.0)
+	for i in range(1, Human.CORE): _stick(i, Human.PARENT[i], 1.0)
 	var core := [Human.HIPS, Human.SPINE, Human.CHEST, Human.NECK, Human.ARM_L, Human.ARM_R, Human.LEG_L, Human.LEG_R]
 	for a in core.size():
 		for b in range(a + 1, core.size()): _stick(core[a], core[b], .8)

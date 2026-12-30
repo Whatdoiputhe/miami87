@@ -139,7 +139,9 @@ func _process(dt: float) -> void:
 
 func _keys() -> void:
 	if hud.busy() or not player.control: return
-	if Input.is_action_just_pressed("use") and not used.is_empty(): (used.fn as Callable).call()
+	if Input.is_action_just_pressed("use") and not used.is_empty():
+		if not str(used.text).begins_with("Talk"): player.human.use()
+		(used.fn as Callable).call()
 	elif Input.is_action_just_pressed("notebook"): notebook()
 	elif Input.is_action_just_pressed("map"): _hold(); hud.map_sheet(sim)
 	elif Input.is_action_just_pressed("holster"): weapons()

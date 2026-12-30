@@ -127,6 +127,7 @@ static func facade(b: Dictionary) -> Shape:
 			s.quad("fabric", Vector3(x, 2.25, 1.15), Vector3(x2, 2.25, 1.15), Vector3(x2, 2.45, 1.15), Vector3(x, 2.45, 1.15), col)
 			s.quad("fabric", Vector3(x2, 2.44, 1.15), Vector3(x, 2.44, 1.15), Vector3(x, 2.94, .02), Vector3(x2, 2.94, .02), Color(col.r * .5, col.g * .5, col.b * .5, 1))
 	sign_(s, b, w, top, r)
+	_sides(s, b, w, d, top, m, trim)
 	# House number beside the door.
 	StrokeFont.draw(s, "i.label", b.address.get_slice(" ", 0), Vector3(door + 1.15, 2.05, .08), .2, .013, Shape.tint("2a2622"))
 	if b.setback > 0.0:
@@ -139,10 +140,11 @@ static func facade(b: Dictionary) -> Shape:
 	return s
 
 static func hedge(s: Shape, at: Vector3, len: float, h: float, r: RandomNumberGenerator) -> void:
-	var n := int(len * 30)
+	var n := int(len * 62)
+	s.box("fabric", at + Vector3(0, h * .24, 0), Vector3(len, h * .48, .40), Shape.tint("3d6a30", 1.1), "xXYZz")
 	for i in n:
-		var c := at + Vector3(r.randf_range(-.5, .5) * len, r.randf_range(.05, h), r.randf_range(-.3, .3))
-		var a := r.randf() * TAU; var l := r.randf_range(.14, .27)
+		var c := at + Vector3(r.randf_range(-.5, .5) * len, r.randf_range(.12, h), r.randf_range(-.31, .31))
+		var a := r.randf() * TAU; var l := r.randf_range(.10, .21)
 		var d := Vector3(cos(a), r.randf_range(.2, .9), sin(a)) * l; var e := Vector3(-sin(a), .1, cos(a)) * l * .4
 		var g := Shape.tint(["2f5a2c", "3f6b34", "24491f", "557a3c"][r.randi() % 4], r.randf_range(1.0, 1.9))
 		s.quad("fabric", c - e, c + e, c + d + e * .4, c + d - e * .4, g); s.quad("fabric", c + e, c - e, c + d - e * .4, c + d + e * .4, g)
@@ -233,6 +235,7 @@ static func interior(b: Dictionary) -> Dictionary:
 	for i: Dictionary in p.items: Furniture.put(s, b, i, r, lights)
 	_ceiling(s, b, w, d, lights)
 	_posters(s, b, w, r)
+	_dress(s, b, w, r)
 	return {"shape": s, "lights": lights}
 
 static func _k(c: Color, k: float) -> Color:
@@ -299,3 +302,101 @@ static func _posters(s: Shape, b: Dictionary, w: float, r: RandomNumberGenerator
 		StrokeFont.draw(s, "i.label", t, Vector3(0, .22, .006), minf(.16, .54 / StrokeFont.width(t, 1.0)), .007, Shape.tint("1f1a18"))
 		for k in 4: s.quad("i.label", Vector3(-.24, .02 - k * .09, .004), Vector3(r.randf_range(.05, .24), .02 - k * .09, .004), Vector3(.2, .045 - k * .09, .004), Vector3(-.24, .045 - k * .09, .004), Shape.tint("3a332c"))
 		s.xf = old
+
+static var _fan: ArrayMesh
+static func fan() -> ArrayMesh:
+	if _fan == null:
+		var s := Shape.new(); var c := Shape.tint("5a4028")
+		s.rod("i.metal", Vector3.ZERO, Vector3(0, -.28, 0), .015, .015, 6, Shape.tint("6a6050")); s.rod("i.metal", Vector3(0, -.28, 0), Vector3(0, -.42, 0), .09, .07, 10, Shape.tint("8a7c5c"))
+		for k in 5:
+			s.xf = Transform3D(Basis(Vector3.UP, TAU * k / 5.0) * Basis(Vector3.RIGHT, .16), Vector3(0, -.34, 0)); s.box("i.wood", Vector3(.40, 0, 0), Vector3(.52, .012, .13), c)
+		_fan = s.mesh()
+	return _fan
+
+## Side and back walls: windows, plumbing, meters, painted advertising. Nothing here can be walked into.
+static func _sides(s: Shape, b: Dictionary, w: float, d: float, top: float, m: String, trim: Color) -> void:
+	var r := rng(b, 11); var old := s.xf; var pipe := Shape.tint("8c8478"); var dark := Shape.tint("4a4640")
+	for face in 3:
+		var len := d if face < 2 else w
+		s.xf = old * [Transform3D(Basis(Vector3.UP, -PI * .5), Vector3(-.005, 0, -d)), Transform3D(Basis(Vector3.UP, PI * .5), Vector3(w + .005, 0, 0)), Transform3D(Basis(Vector3.UP, PI), Vector3(w, 0, -d - .005))][face]
+		var ad := -10.0
+		if face < 2 and (b.id + face) % 3 == 0:  # a sign painter's wall, years ago
+			ad = len * .5; var q: Array = [["COLA SOL", "ICE COLD", "a8382c", "f0e2c0"], ["ROOMS", "DAY - WEEK", "2c5a6a", "e8dcc0"], ["FLAMINGO", "LAUNDRY SOAP", "b8567a", "f4e6d0"], ["ORO CAFE", "ALWAYS FRESH", "5a3a24", "e8b860"], ["RADIO 96", "FREESTYLE", "3a3466", "f0a0c0"]][(b.id / 3) % 5]
+			var h := minf(top - 1.6, 3.6); var y := maxf(1.2, (top - h) * .55); var u := minf(4.4, len * .4)
+			s.quad(m, Vector3(ad - u, y, .012), Vector3(ad + u, y, .012), Vector3(ad + u, y + h, .012), Vector3(ad - u, y + h, .012), Shape.tint(q[2], .72))
+			var z := minf(h * .42, u * 1.8 / StrokeFont.width(q[0], 1.0)); StrokeFont.draw(s, m, q[0], Vector3(ad, y + h * .46, .02), z, .045, Shape.tint(q[3], .8)); StrokeFont.draw(s, m, q[1], Vector3(ad, y + h * .16, .02), minf(z * .5, u * 1.6 / StrokeFont.width(q[1], 1.0)), .026, Shape.tint(q[3], .7))
+		var n := int(len / 3.6)
+		for f in range(0 if face == 2 else 1, b.floors):
+			for i in n:
+				var x := len * (i + .5) / n; var y := f * UP + (H - UP) + .85 if f > 0 else 1.35
+				if absf(x - ad) < 5.2 or r.randf() < .16 or f == 0 and i % 2 == 0: continue
+				var ww := .95; var hh := 1.25 if f > 0 else .8
+				s.quad("window", Vector3(x - ww * .5, y, .015), Vector3(x + ww * .5, y, .015), Vector3(x + ww * .5, y + hh, .015), Vector3(x - ww * .5, y + hh, .015), trim, [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)], null, Vector2(r.randf(), 0))
+				s.box("concrete", Vector3(x, y - .05, .05), Vector3(ww + .2, .09, .13), trim, "xXyYZ")
+				if f == 0: for k in 6: s.rod("metal", Vector3(x - .4 + k * .16, y, .06), Vector3(x - .4 + k * .16, y + hh, .06), .009, .009, 4, dark, false)
+				elif r.randf() < .3: s.box("metal", Vector3(x, y + .22, .2), Vector3(.62, .42, .42), Shape.tint("a8a69a"), "xXyYZ")
+		# Downpipes, conduit, gas meters, vents.
+		for k in 1 + int(len > 12.0):
+			var x := .7 if k == 0 else len - .9
+			s.rod("metal", Vector3(x, .15, .09), Vector3(x, top - .2, .09), .05, .05, 7, pipe, false); for y: float in [.9, 2.8, 4.9]: if y < top: s.box("metal", Vector3(x, y, .05), Vector3(.17, .04, .1), dark, "xXyYZ")
+			s.box("metal", Vector3(x, top - .22, .11), Vector3(.24, .2, .2), pipe, "xXyYZ")
+		if face == 2:
+			var x := w * .5
+			for k in 3:
+				var u := x + 1.9 + k * .42; s.box("metal", Vector3(u, 1.25, .10), Vector3(.30, .42, .18), Shape.tint("8f938f"), "xXyYZ"); s.rod("glass", Vector3(u, 1.33, .19), Vector3(u, 1.33, .25), .09, .08, 9, Shape.tint("c8d0d0")); s.rod("metal", Vector3(u, .2, .08), Vector3(u, 1.05, .08), .018, .018, 5, dark, false)
+			s.box("metal", Vector3(x, 1.03, .03), Vector3(.98, 2.06, .08), Shape.tint(["5a4a3c", "44584c", "6a3a30"][b.id % 3], .8), "xXYZ"); s.rod("chrome", Vector3(x + .38, 1.0, .08), Vector3(x + .38, 1.0, .14), .03, .03, 7, Shape.tint("b0aa98")); s.box("concrete", Vector3(x, 2.12, .08), Vector3(1.2, .12, .22), trim, "xXyYZ")
+			if b.kind in ["diner", "cafe", "bar", "club", "mart"]:  # kitchen fan and its years of grease
+				s.box("metal", Vector3(x - 2.6, 2.5, .22), Vector3(.8, .8, .44), Shape.tint("6e6a60"), "xXyYZ"); s.quad(m, Vector3(x - 2.95, .8, .010), Vector3(x - 2.25, .8, .010), Vector3(x - 2.2, 2.2, .010), Vector3(x - 3.0, 2.2, .010), Shape.tint("3a3028", .8))
+			if b.floors > 1 and b.id % 2 == 0:  # iron stair up the back
+				for f in b.floors - 1:
+					var y: float = H + f * UP; var x0 := x - 5.6; var x1 := x - 3.4
+					if x0 < .8: break
+					s.box("metal", Vector3((x0 + x1) * .5, y, .5), Vector3(x1 - x0, .06, .95), dark); for u: float in [x0, x1]: s.rod("metal", Vector3(u, y, .95), Vector3(u, y + 1.0, .95), .02, .02, 4, dark, false); s.rod("metal", Vector3(u, y - .5, .04), Vector3(u, y, .9), .02, .02, 4, dark, false)
+					for q: float in [.5, 1.0]: s.rod("metal", Vector3(x0, y + q, .95), Vector3(x1, y + q, .95), .018, .018, 4, dark, false)
+					if f > 0: for e: float in [.35, .85]: s.rod("metal", Vector3(x0 + .2, y - UP, e), Vector3(x1 - .2, y, e), .03, .03, 4, dark, false)
+					if f > 0: for k in 9: s.box("metal", Vector3(lerpf(x0 + .2, x1 - .2, (k + .5) / 9.0), y - UP + UP * (k + .5) / 9.0, .6), Vector3(.2, .02, .5), dark, "yYxX")
+	s.xf = old
+
+## What hangs on the wall behind the counter, by trade. Kept above head height of the furniture, so nothing blocks a path.
+static func _dress(s: Shape, b: Dictionary, w: float, r: RandomNumberGenerator) -> void:
+	if b.kind in ["apts"]: return
+	var v := 12.0 if b.kind in ["diner", "cafe"] else 11.5; var old := s.xf; var ink := Shape.tint("f0e6cc")
+	s.xf = old * Transform3D(Basis.IDENTITY, Vector3(0, 0, -v + .065))
+	var shelf := func(x0: float, x1: float, y: float, depth: float) -> void:
+		s.box("i.wood", Vector3((x0 + x1) * .5, y, depth * .5), Vector3(x1 - x0, .03, depth), Shape.tint("7a5a3c")); Furniture.goods(s, Vector3((x0 + x1) * .5, y + .015, depth * .5), x1 - x0 - .1, .34, 1.0, r)
+		for k in 3: s.box("i.metal", Vector3(lerpf(x0 + .2, x1 - .2, k / 2.0), y - .08, .06), Vector3(.03, .14, .1), Shape.tint("4a4640"), "xXyZ")
+	var board := func(x: float, y: float, bw: float, h: float, lines: Array, back: String, fore: String) -> void:
+		s.box("i.label", Vector3(x, y, .015), Vector3(bw, h, .03), Shape.tint(back), "xXyYZ")
+		for k in lines.size(): StrokeFont.draw(s, "i.label", lines[k], Vector3(x, y + h * .5 - (k + .85) * h / (lines.size() + .5), .035), minf(h * .62 / lines.size(), bw * .86 / StrokeFont.width(lines[k], 1.0)), .007, Shape.tint(fore))
+	var wide := w - 3.2; var c := w * .5 + 1.1
+	match b.kind:
+		"diner":
+			for k in 3: board.call(w * .5 + (k - 1) * 1.75, 2.66, 1.62, .62, [["EGGS 1.25", "PANCAKES 1.75", "GRITS .60"], ["TODAY", "MEAT LOAF 3.95", "PIE .95"], ["COFFEE .50", "SHAKE 1.40", "COLA .65"]][k], "26201c", "f0dca8")
+		"cafe":
+			for k in 2: board.call(w * .5 + (k - .5) * 1.9, 2.66, 1.76, .62, [["CAFECITO .35", "COLADA .75", "CORTADITO .60"], ["PASTELITOS .50", "MEDIANOCHE 2.75", "BATIDOS 1.50"]][k], "5a2418", "f4e0b0")
+		"thrift", "hardware", "pharmacy":
+			for y: float in [1.35, 1.82, 2.29]: shelf.call(c - wide * .5 + .6, c + wide * .5 - .6, y, .26)
+			board.call(c, 2.78, 2.6, .24, [{"thrift": "ALL SALES FINAL", "hardware": "KEYS CUT", "pharmacy": "PRESCRIPTIONS"}[b.kind]], "2f5a52" if b.kind == "pharmacy" else "8a3a28", "f0e6cc")
+		"pawn":
+			for k in 5:  # guitars somebody meant to come back for
+				var x := c - 2.6 + k * .62; var g := Shape.tint(["8a3a1c", "c08a40", "2a2624", "a8482a", "d8c8a0"][k]); s.rod("i.wood", Vector3(x, 1.62, .03), Vector3(x, 1.62, .09), .17, .17, 12, g); s.rod("i.wood", Vector3(x, 1.86, .03), Vector3(x, 1.86, .09), .125, .125, 12, g); s.box("i.wood", Vector3(x, 2.2, .07), Vector3(.045, .6, .03), Shape.tint("3a281a")); s.rod("i.label", Vector3(x, 1.75, .09), Vector3(x, 1.75, .093), .045, .045, 8, Shape.tint("14100c")); s.box("i.wood", Vector3(x, 2.54, .07), Vector3(.075, .13, .03), Shape.tint("3a281a"))
+			shelf.call(c + 1.0, c + 3.6, 1.45, .3); shelf.call(c + 1.0, c + 3.6, 2.0, .3); board.call(c, 2.82, 2.4, .24, ["LOANS - WE BUY GOLD"], "1e1c1a", "e8b840")
+		"records":
+			for k in 24: var x := c - 2.6 + (k % 12) * .46; var y := 1.75 + (k / 12) * .48; var q := Color.from_hsv(r.randf(), r.randf_range(.3, .75), r.randf_range(.35, .9)); s.box("i.label", Vector3(x, y, .012), Vector3(.38, .38, .02), Shape.tint(q, .8), "xXyYZ"); s.box("i.label", Vector3(x, y + r.randf_range(-.1, .1), .024), Vector3(.30, r.randf_range(.03, .16), .002), Shape.tint(Color.from_hsv(r.randf(), .5, 1.0), .8), "Z")
+			board.call(c, 2.72, 2.8, .26, ["NEW IN - FREESTYLE AND BASS"], "2a1c38", "ff9ac8")
+		"barber": board.call(w * .6, 2.3, 1.5, .9, ["CUT 6.00", "SHAVE 4.00", "FLAT TOP 7.00", "KIDS 4.50"], "f0ead8", "8a2a20"); shelf.call(w * .6 - 2.6, w * .6 - 1.0, 1.7, .2)
+		"laundry": board.call(w * .5, 2.55, 3.4, .52, ["WASH .75   DRY .25", "LAST LOAD 9 PM"], "2c5a78", "f0f0e4")
+		"hotel": board.call(w * .5 + 3.0, 2.72, 1.9, .28, ["RECEPTION"], "4a2c20", "e8c070"); for k in 2: Furniture._art(s, 1, k, func(h: String, q := 1.0, g := 0.0) -> Color: return Shape.tint(h, q, g)); s.xf = s.xf * Transform3D(Basis.IDENTITY, Vector3(4.6, 0, 0))
+		"clinic": board.call(w * .3, 1.9, .5, .8, ["E", "F P", "T O Z", "L P E D"], "f0eee4", "1a1a1a"); board.call(w * .6, 2.6, 2.6, .28, ["PLEASE TAKE A NUMBER"], "3a6a6a", "f0f0e4")
+		"office": board.call(w * .5, 2.0, 1.8, 1.0, ["PAST DUE", "IS TOO LATE"], "d8cca8", "4a3a2c"); shelf.call(w * .72, w * .72 + 2.6, 1.7, .28)
+		"bar": board.call(w * .6, 2.3, 1.8, .7, ["HAPPY HOUR", "4 TO 7", "NO TABS"], "14100e", "ffb040")
+		"mart": board.call(w * .5, 2.72, 5.0, .34, ["COLD BEER - ICE - SANDWICHES"], "a83428", "f8ecd0")
+	s.xf = old
+	# A painted dado and rail, and a trail of wear where hands and chairs touch.
+	if b.kind in ["diner", "cafe", "bar", "barber", "hotel", "police", "office", "records", "thrift"]:
+		var tone := Shape.tint({"diner": "7a3a34", "cafe": "6a3a24", "bar": "2a1814", "barber": "4a6a64", "hotel": "8a6a5a", "police": "5a6a58", "office": "8a8068", "records": "3a2a44", "thrift": "7a6a50"}[b.kind], 1.9)
+		for e: float in [.216, w - .216]:
+			var n := 1.0 if e < 1.0 else -1.0
+			var z0 := 0.0 if n < 0 else -11.4; var z1 := -11.4 if n < 0 else 0.0
+			s.quad("i.plaster", Vector3(e, .1, z1), Vector3(e, .1, z0), Vector3(e, 1.0, z0), Vector3(e, 1.0, z1), Color(tone.r * .75, tone.g * .75, tone.b * .75, 1), [], tone)
+			s.box("i.wood", Vector3(e + n * .012, 1.02, -5.7), Vector3(.035, .06, 11.4), Shape.tint("5a4030"), "xXyY")

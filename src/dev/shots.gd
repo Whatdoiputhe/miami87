@@ -70,3 +70,39 @@ func perf() -> void:
 func home() -> void:
 	var q := g.sim.home_pos(-1); await at(21.0, q, 0.0); g.player.first = true
 	for k in [0, 2]: g.player.yaw = k * PI / 2; g.player.pitch = -.05; await snap("home%d" % k, 10)
+func arms() -> void:
+	await at(16.0, Vector3(75.0, 0, 200), PI); g.sim.player.items = {"knife": 1, "hammer": 1, "pistol": 1}; g.sim.player.rounds = 6; g.sim.police.units.clear(); for n in g.sim.people: if n.pos.distance_to(g.player.position) < 60.0: n.hidden = true
+	g.player.first = true
+	for w: String in ["knife", "hammer", "pistol"]: g.sim.player.weapon = w; await snap("hold_" + w, 40)
+	Input.action_press("aim"); await snap("aimfp", 40); g.player.first = false; await snap("aim3", 40); Input.action_release("aim")
+	g.player.first = true; g.sim.player.weapon = "knife"; for i in 40: await get_tree().process_frame
+	Input.action_press("attack"); await get_tree().process_frame; await get_tree().process_frame; Input.action_release("attack"); for i in int(PlayerState.WEAPONS.knife.time * .42 * 30): await get_tree().process_frame
+	await snap("stab", 0)
+func faces() -> void:
+	await at(15.0, Vector3(73.5, 0, 110), 0.0); var k := 0
+	for n in g.sim.people:
+		if k >= 6: break
+		if n.id % 7: continue
+		n.hidden = false; n.place = -1; n.spot = -1; n.pos = g.player.position + Vector3(-1.5 + k * .6, 0, -1.9); n.heading = PI; n.path.clear(); n.speed = 0; n.act = "bench"; n.pose = ["stand", "phone", "smoke", "stand", "stand", "freeze"][k]; k += 1
+	g.player.first = true; g.player.pitch = -.12; await snap("faces", 25)
+func tour() -> void:
+	var k := 0
+	for q: Array in [[9.0, Vector3(73.5, 0, 60), .5], [18.8, Vector3(80, 0, 230), 0.3], [22.0, Vector3(CityMap.AVENUES[1].x - 9.0, 0, 90), -.35], [23.0, Vector3(CityMap.alley_x(1), 0, 60), 0.0], [12.0, Vector3(120, 0, 120), 1.2], [21.0, Vector3(-15, 0, 215), -1.2]]:
+		await at(q[0], q[1], q[2], .02); g.player.first = true; await snap("tour%d" % k, 20); k += 1
+func rain() -> void:
+	await at(21.5, Vector3(CityMap.AVENUES[1].x - 9.0, 0, 90), -.35, .0); g.sim.weather.rain = 1.0; g.sim.weather.wetness = 1.0; g.sim.weather.cloud = 1.0; g.player.first = true; await snap("rain", 6)
+func rooms() -> void:
+	var seen := {}; var k := 0
+	for b: Dictionary in g.sim.map.buildings:
+		if seen.has(b.kind) or k >= 9: continue
+		seen[b.kind] = true
+		for i in b.plan.spots.size():
+			if b.plan.spots[i].t in ["queue", "seat", "stand", "dance", "door"]:
+				await at(21.0, g.sim.map.spot_pos(b, i), CityMap.heading(b, 0) + PI); g.player.first = true; await snap("room%d" % k, 12); print("  ", b.kind, " ", b.name); k += 1; break
+func cars() -> void:
+	var k := 0
+	for h: float in [11.0, 22.5]:
+		await at(h, g.sim.player.car_pos + Vector3(-3.4, 0, -4.2), PI + .75, -.18); g.player.first = true; await snap("cars%d" % k, 12); k += 1
+	await at(18.6, Vector3(66, 0, 206), .55, .0); g.player.first = true; await snap("corner", 12)
+	await at(20.6, Vector3(CityMap.alley_x(0) + 2, 0, 96), 0.35, .06); g.player.first = true; await snap("alley", 12)
+	await at(9.0, Vector3(73.5, 0, 60), .5, -.05); g.player.first = true; await snap("hedge", 12)

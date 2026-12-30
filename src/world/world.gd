@@ -36,8 +36,10 @@ func build(sim_: CitySim) -> void:
 		var f := BuildingArt.facade(b); var n := f.node(); n.visibility_range_end = 0.0; add_child(n); add_child(f.body()); facades.append(n); _occlude(b)
 		var i := BuildingArt.interior(b)
 		var holder := Node3D.new(); add_child(holder)
-		holder.add_child(i.shape.node(2)); add_child(i.shape.body())
-		var room := {"node": holder, "lights": [], "id": b.id, "swing": 0.0, "lit": true, "near": false}
+		var inner: MeshInstance3D = i.shape.node(2); holder.add_child(inner); add_child(i.shape.body())
+		var room := {"node": holder, "lights": [], "id": b.id, "swing": 0.0, "lit": true, "near": false, "mesh": inner, "fan": null}
+		if b.kind in ["diner", "cafe", "bar", "barber", "thrift", "pawn", "hotel"]:
+			var fan := MeshInstance3D.new(); fan.mesh = BuildingArt.fan(); fan.layers = 2; fan.position = BuildingArt.room_frame(b) * Vector3(b.room * .5, BuildingArt.H - .1, -6.3); holder.add_child(fan); room.fan = fan
 		for l: Dictionary in i.lights:
 			var o := OmniLight3D.new()
 			o.position = l.p if l.get("world", false) else BuildingArt.room_frame(b) * (l.p as Vector3)
@@ -269,6 +271,8 @@ func update(dt: float, eye: Vector3, walkers: Array) -> void:
 		for k in 3: g[2][k].albedo_color = [Color(1, .12, .06), Color(1, .68, .1), Color(.15, 1, .5)][k] * (1.0 if k == s else .10)
 
 func _room_lights(room: Dictionary, b: Dictionary, open: bool, h: float, d: float) -> void:
+	if room.fan: room.fan.rotation.y += get_process_delta_time() * (4.4 if open else 0.0)
+	if room.lit != open: room.lit = open; room.mesh.set_instance_shader_parameter("power", 1.0 if open or b.kind == "apts" else .05)
 	for i in room.lights.size():
 		var l: OmniLight3D = room.lights[i]
 		var on := open
@@ -302,8 +306,8 @@ func _light(dt: float) -> void:
 	sun.light_energy = (1.45 * smoothstep(0.0, .12, elev) if use_sun else .055) * (1.0 - .82 * w.cloud) + flash * 1.6
 	var night := Color(.30, .29, .42); var noon := Color(.52, .62, .74); var rose := Color(.46, .34, .40)
 	var amb := night.lerp(noon, day).lerp(rose, dusk * .7)
-	env.ambient_light_color = amb; env.ambient_light_energy = lerpf(1.15, .95, day) * (1.0 - .25 * w.cloud * day) + flash * .5
-	var haze := Color(.035, .028, .040).lerp(Color(.56, .66, .72), day).lerp(Color(.60, .34, .30), dusk * .75)
+	env.ambient_light_color = amb; env.ambient_light_energy = lerpf(1.32, .95, day) * (1.0 - .25 * w.cloud * day) + flash * .5
+	var haze := Color(.048, .036, .052).lerp(Color(.56, .66, .72), day).lerp(Color(.60, .34, .30), dusk * .75)
 	env.fog_light_color = haze; env.fog_density = .0022 + .010 * w.rain + .0012 * w.cloud + (1.0 - day) * .0022
 	env.fog_light_energy = 1.0
 	var h := cl.hour()

@@ -100,7 +100,7 @@ func _pick(eye: Vector3) -> void:
 			var n := sim.people[id]; var h := Human.new(); h.dress(n.look); add_child(h)
 			h.position = Vector3(n.pos.x, _height(n), n.pos.z); h.rotation.y = n.heading; h.animate(.01, 0.0)
 			var b := blob(); add_child(b)
-			var v := {"h": h, "pos": n.pos, "speed": 0.0, "doll": null, "blob": b, "was": n.down(), "pool": null, "murmur": randf() * 9.0, "off": Vector3.ZERO}
+			var v := {"h": h, "pos": n.pos, "speed": 0.0, "doll": null, "blob": b, "was": n.down(), "pool": null, "murmur": randf() * 9.0, "off": Vector3.ZERO, "prop": Player.grip(h), "held": ""}; h.habit = id
 			people[id] = v
 			h.stepped.connect(func(_l: bool) -> void:
 				if h.position.distance_to(_ear()) < 16.0: steps += 1; Sound.step(StreetArt.surface(map, h.position), h.position, -15.0 + minf(v.speed, 5.0) * 1.6, sim.weather.wetness))
@@ -138,19 +138,23 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 	var inside := map.building_at(h.position) >= 0
 	var layer := 2 if inside else 1
 	if h.body_mesh.layers != layer: h.body_mesh.layers = layer; h.head_mesh.layers = layer
-	h.set_far(far > 17.0)
+	h.set_far(far > 17.0); h.visible = far > 2.2 or h.position.distance_to(Vector3(eye.x, h.position.y, eye.z)) > .55 or sim.player.pos.distance_to(h.position) < .5 or eye.y - h.position.y > 2.1
 	h.set_blood(clampf(n.pain() * .9 + (1.0 - n.blood) * .8, 0.0, 1.0))
+	var hurt := n.pain() + float(n.wounds.size())
+	if hurt > v.get("hurt", hurt): h.flinch()
+	v.hurt = hurt
 	if n.down():
+		if v.held != "": v.held = ""; v.prop.mesh = null
 		if v.doll == null: _fall(id, v, Vector3.ZERO); Sound.at("thud", h.position, -6.0)
 		v.doll.update(dt); v.blob.visible = false
-		h.material.set_shader_parameter("pallor", clampf((1.0 - n.blood) * 1.4, 0.0, .8) if n.alive else .75)
+		h.material.set_shader_parameter("pallor", clampf((1.0 - n.blood) * 1.4, 0.0, .8) if n.alive else .75); h.material.set_shader_parameter("lids", 0.0 if n.alive and v.doll.age < 2.0 else .8)
 		if v.doll.asleep or not v.doll.pins.is_empty(): n.pos = Vector3(v.doll.p[2].x, 0, v.doll.p[2].z)
 		if n.bleed_rate() > .0005 and n.blood > .30 and v.doll.still > .2 and v.doll.pins.is_empty():  # a pool spreads while there is blood to lose
 			if v.pool == null: v.pool = marks.add(2, v.doll.p[2], .15, .13, randf() * TAU, 1.0); sim.trace("blood", n.pos, n.incident, .7, {"abo": n.blood_type, "owner": id})
 			if v.pool[2] < 1.5: v.pool[2] += dt * n.bleed_rate() * 2.6; v.pool[3] = v.pool[2] * .86
 		return
 	if v.doll != null:  # got back up
-		v.doll = null; v.pool = null; h.skeleton.reset_bone_poses(); h.position = n.pos
+		v.doll = null; v.pool = null; h.skeleton.reset_bone_poses(); h.position = n.pos; h.rise(); h.material.set_shader_parameter("lids", 0.0)
 	# The simulation lets people share a point; on screen they step around each other.
 	var push := Vector3.ZERO
 	if n.pose not in ["sit", "eat", "lie"]:
@@ -187,7 +191,15 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 	if v.speed > .4 and a in ["sit", "eat", "lie", "work", "smoke"]: a = ""
 	if n.act == "club" and n.spot >= 0 and a == "" and v.speed == 0.0 and n.place >= 0 and map.buildings[n.place].plan.spots[n.spot].t == "dance":
 		h.rotation.y += sin(_t * 3.1 + id) * .5 * dt * 6.0; h.position.y += absf(sin(_t * 6.2 + id)) * .035; a = "work" if id % 3 == 0 else ""
+	h.ready_hand = n.alarm == "struggle"
+	if h.ready_hand and v.speed < .5:
+		v.jab = v.get("jab", .4) - dt
+		if v.jab < 0.0: v.jab = randf_range(.7, 1.5); h.action_time = 0.0
+		if h.action_time < h.swing_time: a = "swing"
 	h.act(a)
+	var held: String = {"phone": "handset", "smoke": "cigarette", "eat": "fork"}.get(a, "") if far < 25.0 else ""
+	if held != v.held: v.held = held; v.prop.mesh = Player.prop_mesh(held)
+	v.prop.layers = layer
 	h.look_target = eye if id == talking or (far < 4.5 and n.alarm == "" and (id + int(_t * .3)) % 3 == 0) else Vector3.INF
 	if far < 40.0 or (_frame + id) % 3 == 0: h.animate(dt if far < 40.0 else dt * 3.0, v.speed)
 	v.blob.visible = far < 26.0 and h.action != "lie"
@@ -248,7 +260,7 @@ func _police(dt: float, eye: Vector3) -> void:
 
 func _officer(u: Dictionary, dt: float, eye: Vector3) -> void:
 	if not officers.has(u.id):
-		var h := Human.new(); add_child(h); h.dress({"body": "m_cop", "head": "m_cop", "skin": ["d59f7c", "7a4c32", "c48a62", "5a3522", "e0b08e"][u.id], "top": "c9c2a8", "top2": "3a3a30", "bottom": "2c3a2c", "hair": "241a14", "shoe": "0e0e0e", "height": 1.80}); h.position = u.foot; officers[u.id] = h
+		var h := Human.new(); add_child(h); h.dress({"body": "m_cop", "head": "m_cop", "skin": ["d59f7c", "7a4c32", "c48a62", "5a3522", "e0b08e"][u.id], "top": "c9c2a8", "top2": "3a3a30", "bottom": "2c3a2c", "hair": "241a14", "shoe": "0e0e0e", "height": 1.80}); h.position = u.foot; officers[u.id] = h; h.weapon = "pistol"; h.set_meta("gun", Player.grip(h))
 		h.stepped.connect(func(_l: bool) -> void: Sound.step(StreetArt.surface(map, h.position), h.position, -10.0, sim.weather.wetness))
 	var h: Human = officers[u.id]
 	var before := h.position
@@ -257,6 +269,9 @@ func _officer(u: Dictionary, dt: float, eye: Vector3) -> void:
 	h.rotation.y = lerp_angle(h.rotation.y, u.heading if v > .3 else atan2(-(eye.x - h.position.x), -(eye.z - h.position.z)), 1.0 - exp(-7.0 * dt))
 	var layer := 2 if map.building_at(h.position) >= 0 else 1
 	h.body_mesh.layers = layer; h.head_mesh.layers = layer
+	var drawn: bool = u.state == "pursuit" and u.get("sees", false); var gun: MeshInstance3D = h.get_meta("gun")
+	if drawn != (gun.mesh != null): gun.mesh = Player.prop_mesh("pistol") if drawn else null; h.weapon = "pistol" if drawn else "hands"
+	h.ready_hand = drawn; h.aim_pitch = 0.0
 	h.act("aim" if u.state == "pursuit" and v < 1.0 and u.get("sees", false) else "" if v > .3 else "work"); h.animate(dt, v if v > .06 else 0.0)
 
 ## Nearest standing or fallen person along a view ray. Used for aiming.

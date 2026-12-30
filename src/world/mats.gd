@@ -17,7 +17,7 @@ static func get_mat(key: String) -> Material:
 		"paint", "chrome", "trimmat":
 			m.shader = preload("res://shaders/surface.gdshader")
 			m.set_shader_parameter("albedo_tex", preload("res://assets/textures/label.png")); m.set_shader_parameter("normal_tex", preload("res://assets/textures/label_n.png"))
-			m.set_shader_parameter("scale", .3); m.set_shader_parameter("bump", .05); m.set_shader_parameter("outdoors", .6); m.set_shader_parameter("gloss", {"paint": .38, "chrome": .2, "trimmat": .5}[key])
+			m.set_shader_parameter("scale", .3); m.set_shader_parameter("bump", .05); m.set_shader_parameter("outdoors", .6); m.set_shader_parameter("gloss", {"paint": .38, "chrome": .2, "trimmat": .5}[key]); m.set_shader_parameter("moves", 1.0); m.set_shader_parameter("mirror", {"paint": .55, "chrome": .9, "trimmat": .06}[key])
 		"carglass": m.shader = preload("res://shaders/carglass.gdshader")
 		"headlamp", "taillamp":
 			m.shader = preload("res://shaders/lamp.gdshader"); m.set_shader_parameter("gain", 3.2 if key == "headlamp" else 1.1)
