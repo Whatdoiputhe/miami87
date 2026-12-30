@@ -129,7 +129,7 @@ func _dispatch(sim: CitySim, rng: RandomNumberGenerator) -> void:
 ## Police notice what anyone would, plus anyone matching the radioed description.
 func _eyes(sim: CitySim, u: Dictionary, dt: float, rng: RandomNumberGenerator) -> void:
 	var p := sim.player
-	if p.inside_car and alert <= 0.0: return
+	if p.inside_car and alert <= 0.0 and not p.wanted: return
 	var eye: Vector3 = u.foot if u.state == "scene" else u.pos
 	var d := eye.distance_to(p.pos)
 	if d > 55.0: return
@@ -140,6 +140,7 @@ func _eyes(sim: CitySim, u: Dictionary, dt: float, rng: RandomNumberGenerator) -
 	if p.dragging >= 0: reason = "body"
 	elif p.weapon_out and p.weapon != "hands": reason = "weapon"
 	elif p.blood > .3 and q > .3: reason = "blood"
+	elif p.wanted and q > .22: reason = "warrant"
 	elif alert > 0.0 and not alert_desc.is_empty() and p.pos.distance_to(alert_pos) < 130.0:
 		if sim.match_desc(alert_desc, p.attrs()) > .72 and rng.randf() < dt * .35 * q: reason = "description"
 	elif p.running and alert > 0.0 and rng.randf() < dt * .1: reason = "running"

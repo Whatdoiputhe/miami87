@@ -1,0 +1,276 @@
+extends Node
+## Plays the real game, not just the simulation: godot --headless --fixed-fps 30 res://tests/play.tscn -- <part>
+var g: Game
+var good := 0
+var bad := 0
+var _told := false
+
+func _ready() -> void: go.call_deferred()
+
+func ok(c: bool, what: String) -> void:
+	if c: good += 1; print("  ok   ", what)
+	else: bad += 1; print("  FAIL ", what)
+
+func frames(n: int) -> void:
+	for i in n: await get_tree().process_frame
+
+func go() -> void:
+	await get_tree().process_frame
+	g = Game.new(); g.auto = true; add_child(g)
+	await g.load_city(); g._start()
+	var a := OS.get_cmdline_user_args(); if a: Game.SAVE = "user://test_%s.save" % a[0]
+	var parts: Array = a if a else ["walk", "drive", "fight", "dolls", "town", "home", "law", "save", "ends", "soak"]
+	for p: String in parts:
+		print("== ", p); await call(p)
+	print("PLAY %d ok, %d failed" % [good, bad]); get_tree().quit(1 if bad else 0)
+
+func press(act: String, n: int) -> void:
+	Input.action_press(act); await frames(n); Input.action_release(act)
+
+func put(p: Vector3, yaw := 0.0) -> void:
+	g.player.place(p, yaw); g.player.velocity = Vector3.ZERO; g.sim.player.pos = Vector3(p.x, 0, p.z); await frames(8)
+
+func calm() -> void:
+	g.sim.player.stress = .1; g.sim.player.stability = .8; g.sim.player.hunger = .1; g.sim.player.fatigue = .1; g.sim.player.stamina = 1.0; g.sim.player.blood_level = 1.0; g.sim.player.wounds.clear(); g.visit = {}
+
+func fresh() -> void:
+	Input.action_release("forward"); await g.load_city(); g._start(); await frames(5)
+
+func walk() -> void:
+	var p := g.player; await put(Vector3(73, 0, 100), 0.0)
+	var s := p.position; await press("forward", 90)
+	var d := p.position.distance_to(s); ok(d > 3.6 and d < 5.0, "three seconds of walking covers %.2f m" % d)
+	s = p.position; Input.action_press("run"); await press("forward", 90); Input.action_release("run"); d = p.position.distance_to(s); ok(d > 12.0 and d < 17.0, "three seconds of running covers %.2f m" % d)
+	await frames(30); ok(p.st.speed < .02, "stands still when released (%.3f)" % p.st.speed)
+	# Push into every building front and from inside every room into its walls: never escape sideways, never through closed ones.
+	var through := 0; var stuck := 0; var fell := 0
+	var r := RandomNumberGenerator.new(); r.seed = 3
+	for b in g.sim.map.buildings:
+		await put(b.outside, atan2(-(b.door.x - b.outside.x), -(b.door.z - b.outside.z)))
+		await press("forward", 75)
+		if g.sim.map.building_at(p.position) != b.id and b.outside.distance_to(p.position) < .5: stuck += 1
+		if absf(p.position.y) > .5 or not p.position.is_finite(): fell += 1
+	ok(stuck == 0, "every one of %d doors can be walked through (%d blocked)" % [g.sim.map.buildings.size(), stuck]); ok(fell == 0, "nobody falls through the ground")
+	for i in 60:
+		var b: Dictionary = g.sim.map.buildings[r.randi() % g.sim.map.buildings.size()]; var spots: Array = b.plan.spots
+		if spots.is_empty(): continue
+		await put(g.sim.map.spot_pos(b, r.randi() % spots.size()), r.randf() * TAU)
+		Input.action_press("run"); await press("forward", 40); Input.action_release("run")
+		var at := g.sim.map.building_at(p.position)
+		if at != b.id and p.position.distance_to(b.door) > 5.0 and at < 0 and (b.plan.get("back", {}).is_empty() or true):
+			var l := CityMap.to_local(b, p.position)
+			if absf(l.x) > b.room * .5 + .3 and l.y > .5 and l.y < Plans.DEPTH - .5: through += 1
+	ok(through == 0, "no wall lets you through sideways (%d)" % through)
+	await put(Vector3(150, 0, 100), -PI / 2); await press("forward", 400); ok(p.position.x < 175.0, "the ocean stops you at x %.1f" % p.position.x)
+	var inside := true
+	for q: Array in [[Vector3(0, 0, CityMap.NORTH + 5), 0.0], [Vector3(0, 0, CityMap.SOUTH - 5), PI], [Vector3(CityMap.WEST + 6, 0, 100), PI / 2]]:
+		await put(q[0], q[1]); Input.action_press("run"); await press("forward", 150); Input.action_release("run")
+		if p.position.x < CityMap.WEST - 4.0 or p.position.z < CityMap.NORTH - 4.0 or p.position.z > CityMap.SOUTH + 4.0: inside = false; print("    left the world at ", p.position)
+	ok(inside, "the edges of the district hold")
+	calm()
+
+func drive() -> void:
+	var p := g.player; await put(p.st.car_pos + Vector3(2, 0, 0)); p.enter_car(); await frames(5)
+	p.car.position = Vector3(CityMap.AVENUES[1].x + 2.2, 0, 290); p.car.rotation.y = 0.0
+	g.sim.traffic.cars.clear(); g.sim.police.units.clear(); g.sim.weather.wetness = 0.0
+	Input.action_press("forward"); var t := 0; while p.car_v < 13.4 and t < 900:
+		await get_tree().process_frame; t += 1
+		if t % 40 == 0: print('    %.1f m/s at %s dmg %.2f' % [p.car_v, p.car.position, p.st.car_damage], p.last_crash)
+	Input.action_release("forward")
+	ok(t > 90 and t < 330, "nought to thirty in %.1f s" % (t / 30.0))
+	var z := p.car.position.z; Input.action_press("back"); t = 0
+	while p.car_v > .3 and t < 300: await get_tree().process_frame; t += 1
+	Input.action_release("back"); var stop := absf(p.car.position.z - z); ok(stop > 8.0 and stop < 22.0, "stops from thirty in %.1f m" % stop)
+	p.car.rotation.y = PI / 2; p.car.position = Vector3(CityMap.AVENUES[1].x, 0, 130); p.car_v = 14.0; Input.action_press("forward"); await frames(60); Input.action_release("forward")
+	ok(g.sim.map.building_at(p.car.position) < 0 and p.st.car_damage > .02, "a building stops the car (damage %.2f)" % p.st.car_damage)
+	var r := RandomNumberGenerator.new(); r.seed = 9; var lost := 0
+	for i in 40:
+		for k: String in ["forward", "back", "left", "right", "handbrake"]: Input.action_release(k)
+		Input.action_press(["forward", "forward", "forward", "back"][r.randi() % 4]); Input.action_press(["left", "right"][r.randi() % 2]); if r.randf() < .2: Input.action_press("handbrake")
+		await frames(45)
+		if not p.car.position.is_finite() or g.sim.map.building_at(p.car.position) >= 0 or absf(p.car.position.y) > .5: lost += 1
+	for k: String in ["forward", "back", "left", "right", "handbrake"]: Input.action_release(k)
+	ok(lost == 0, "a minute of reckless driving never enters a wall (%d)" % lost)
+	p.car_v = 0.0; p.car.position = Vector3(CityMap.AVENUES[1].x + 2.2, 0, 200); await frames(10); ok(p.leave_car(), "can get out"); await frames(10); ok(g.sim.map.building_at(p.position) < 0, "and stand beside it")
+	calm()
+
+func _nearest(alive := true) -> Npc:
+	var best: Npc; var bd := 1e9
+	for n in g.sim.people:
+		if n.minor or n.gone or n.hidden or n.alive != alive: continue
+		var d := n.pos.distance_to(g.player.position)
+		if d < bd: bd = d; best = n
+	return best
+
+func fight() -> void:
+	await fresh(); calm(); g.sim.police.units.clear(); var p := g.player; var n: Npc
+	for x in g.sim.people: if not x.minor and x.place < 0 and not x.gone and not x.hidden: n = x; break
+	p.st.items = {"rags": 3, "knife": 1, "pistol": 1}; p.st.rounds = 6; p.st.weapon = "knife"
+	var hits := 0; var t := 0; var pain := 0.0
+	await put(n.pos + Vector3(0, 0, 3.0), 0.0); Input.action_press("forward"); Input.action_press("run")
+	while not n.down() and t < 1500:  # run them down like a player would
+		var to: Vector3 = n.pos - p.position; p.yaw = atan2(-to.x, -to.z); p.st.stamina = maxf(p.st.stamina, .5); p.st.wounds.clear(); p.st.blood_level = 1.0
+		if Vector2(to.x, to.z).length() < 1.5 and t % 4 == 0: Input.action_press("attack")
+		await get_tree().process_frame; Input.action_release("attack"); t += 1
+		if n.pain() > pain: hits += 1; pain = n.pain()
+	Input.action_release("forward"); Input.action_release("run"); print("    %.0f s chase, %d hits, shock %.2f, %s" % [t / 30.0, hits, n.shock, n.alarm]); await frames(3)
+	ok(hits > 0 and n.down(), "a person can be hurt and falls (%d swings)" % hits)
+	ok(g.actors.people.has(n.id) and g.actors.people[n.id].doll != null, "the body on screen fell too")
+	for i in 240: await get_tree().process_frame
+	ok(g.sim.marks.size() > 0, "%d marks of blood" % g.sim.marks.size()); ok(g.sim.cases.incidents.size() > 0 and g.sim.traces.size() > 0, "%d traces left" % g.sim.traces.size())
+	if g.actors.people.has(n.id):
+		await put(g.actors.people[n.id].doll.p[0] + Vector3(.8, 0, 0)); p.st.weapon = "hands"; var from := n.pos
+		p.grab(n.id); print("    ", n.trauma, " ", g.state, " over=", g.sim.over, " wanted ", p.st.wanted, " t ", p.st.caught_t); await press("back", 150); ok(from.distance_to(n.pos) > 1.2, "the body can be dragged (%.1f m)" % from.distance_to(n.pos))
+		var d: Vector3 = g.sim.map.dumpsters[0]; n.pos = d; p.position = d + Vector3(1, 0, 0); g.stash("dumpster", d); await frames(20)
+		ok(n.stash == "dumpster" and not g.actors.people.has(n.id) and p.st.dragging < 0, "and hidden")
+	calm(); p.st.weapon = "pistol"; var kids := g.sim.people.filter(func(x: Npc) -> bool: return x.minor)
+	var hurt := false
+	if kids.is_empty(): var k: Npc = g.sim.people[200]; k.minor = true; kids = [k]; print('    nobody under age exists in the city; marking one to test the lock')
+	for k: Npc in kids.slice(0, 5):
+		var res := g.sim.attack(k.id, "pistol", 1.0); g.sim.run_over(k.id, 20.0)
+		if res.hit or k.pain() > 0.0 or not k.alive: hurt = true
+	ok(not hurt, "children cannot be harmed by any means (%d tried)" % mini(kids.size(), 5))
+	n = null
+	for x in g.sim.people: if not x.minor and x.alive and x.place < 0 and not x.gone and not x.hidden and x.pain() == 0.0: n = x; break
+	n.path.clear(); n.act = "bench"; await put(n.pos + Vector3(0, 0, 5.0)); var shots := 0
+	Input.action_press("aim"); await frames(20)
+	while not n.down() and p.st.rounds > 0:
+		var h := g.actors.human(n.id)
+		if h == null: break
+		for q in 4: var to := h.position + Vector3(0, 1.2, 0) - p.cam.global_position; p.yaw = atan2(-to.x, -to.z); p.pitch = atan2(to.y, Vector2(to.x, to.z).length()); await get_tree().process_frame
+		await press("attack", 1); shots += 1; await frames(18)
+	Input.action_release("aim"); ok(n.pain() > .3, "the revolver works (%d shots, pain %.2f)" % [shots, n.pain()])
+	p.st.weapon = "hands"
+
+func dolls() -> void:
+	await fresh(); var worst := 0.0; var stretch := 0.0; var awake := 0; var wild := 0; var walls := 0
+	var r := RandomNumberGenerator.new(); r.seed = 4; var pool: Array = g.sim.people.filter(func(n: Npc) -> bool: return not n.minor)
+	for i in 50:
+		var h := Human.new(); h.dress(pool[i].look); g.actors.add_child(h); var b: Dictionary = g.sim.map.buildings[i % g.sim.map.buildings.size()]
+		var spot: Vector3 = g.sim.map.spot_pos(b, i % b.plan.spots.size()) if i % 2 else b.outside + Vector3(0, 0, 0)
+		h.position = Vector3(spot.x, StreetArt.ground(spot), spot.z); h.rotation.y = r.randf() * TAU; h.animate(.1, 1.0); await get_tree().process_frame
+		var d := Ragdoll.new(); d.space = g.get_world_3d().direct_space_state; d.start(h, Vector3(r.randf_range(-3, 3), 0, r.randf_range(-3, 3)), Vector3(r.randf_range(-4, 4), r.randf_range(0, 2), r.randf_range(-4, 4)))
+		for k in 600: d.step()
+		d.pose(); worst = maxf(worst, d.sunk())
+		for s: Array in d.sticks: 
+			if not s[4] and s[3] == 1.0:
+				var e: float = d.p[s[0]].distance_to(d.p[s[1]]) - s[2]; e = maxf(e, -e * .4)  # drawn bones keep their length, so squeezing shows less than stretching
+				if e > .03: print('    fall %d bone %d-%d off %.3f of %.3f' % [i, s[0], s[1], e, s[2]])
+				stretch = maxf(stretch, e)
+		if not d.asleep: awake += 1
+		if d.p[0].distance_to(h.position) > 5.0 or not d.p[0].is_finite(): wild += 1
+		if i % 2 and g.sim.map.building_at(d.p[0]) != b.id: walls += 1
+		h.queue_free()
+	ok(worst < .02, "fifty falls: deepest joint %.1f cm under the floor" % (worst * 100)); ok(stretch < .03, "bones stretch at most %.1f cm" % (stretch * 100)); ok(awake == 0, "all come to rest (%d still moving)" % awake); ok(wild == 0, "none fly off (%d)" % wild); ok(walls == 0, "none pass through walls (%d)" % walls)
+
+func _act(text: String) -> Dictionary:
+	g._look()
+	if g.acts.is_empty() and not _told: _told = true; print("    nothing to do: state %s control %s busy %s drive %s drag %d inside %d at %s" % [g.state, g.player.control, g.hud.busy(), g.player.driving, g.sim.player.dragging, g.sim.map.building_at(g.sim.player.pos), g.player.position])
+	for a: Dictionary in g.acts: if a.text.begins_with(text): return a
+	return {}
+
+func town() -> void:
+	await fresh(); calm(); g.sim.player.money = 900.0; var missing := []; var dead := []; var opened := 0
+	for h: float in [13.0, 23.2]:
+		g.sim.clock.seconds = 86400.0 * 3 + fposmod(h - 19.6667, 24.0) * 3600.0
+		for b in g.sim.map.buildings:
+			if b.kind == "apts" or not g.sim.is_open(b): continue
+			for i in b.plan.spots.size():
+				if b.plan.spots[i].t != "queue": continue
+				await put(g.sim.map.spot_pos(b, i)); var a := _act("Counter")
+				if a.is_empty(): missing.append(b.name); break
+				(a.fn as Callable).call(); await get_tree().process_frame
+				if not g.hud.busy(): dead.append(b.name); break
+				opened += 1; g.hud.close(); await frames(2); break
+	ok(missing.is_empty(), "every counter answers (%s)" % ", ".join(missing)); ok(dead.is_empty(), "%d counters opened a menu (%s)" % [opened, ", ".join(dead)])
+	# Buy one of everything everywhere.
+	g.sim.clock.seconds = 86400.0 * 3 + fposmod(13.0 - 19.6667, 24.0) * 3600.0; var bought := 0
+	for b in g.sim.map.buildings:
+		if not g.sim.is_open(b) or b.kind == "apts": continue
+		for i in 12:
+			g.sim.player.money = 500.0; g.counter(b); await get_tree().process_frame
+			if i >= g.hud.options.size() or not g.hud.busy(): break
+			var t: String = g.hud.options[i].text
+			if "ticket" in t: g.hud.close(); continue
+			var off: bool = g.hud.options[i].get("off", false)
+			if off: g.hud.close(); continue
+			g.hud._take(i); bought += 1; await get_tree().process_frame
+			var w := 0; while g.state == "scene" and w < 400: await get_tree().process_frame; w += 1
+			if g.hud.busy(): g.hud.close()
+			g.sim.clock.seconds = 86400.0 * 3 + fposmod(13.0 - 19.6667, 24.0) * 3600.0; calm(); g.visit = {}
+	ok(bought > 60, "%d things bought or done in shops" % bought); ok(g.state == "play" and g.sim.over == "", "and still playing")
+	await put(g.sim.map.payphones[0].pos + Vector3(.5, 0, .3)); ok(not _act("Use the phone").is_empty(), "payphone")
+	var talked := 0; for k in 12: var n := _nearest(); await put(n.pos + Vector3(.9, 0, 0)); if g.actors.people.has(n.id) and n.alarm == "": g.talk(n.id); await get_tree().process_frame; for q in 3: g.hud._take(q); await get_tree().process_frame
+	g.hud.close(); await frames(3); for n in g.sim.people: if n.trust > 0.0: talked += 1
+	ok(talked > 0, "talked to %d people" % talked); ok(g.player.control and g.actors.talking < 0, "control comes back after talking")
+	for i in range(1, 12, 4):
+		var a: Dictionary = CityMap.AVENUES[1]; await put(Vector3(a.x - a.w * .5 - .9, 0, 16.0 + i * 28.6)); if _act("Buy a paper").is_empty(): ok(false, "news box %d" % i)
+	g.sim.skip(60.0 * 24); g.paper(); ok(g.hud.busy(), "a newspaper opens"); g.hud.close(); await frames(2)
+	g.notebook(); ok(g.hud.busy(), "the notebook opens"); g.hud.close(); g.hud.map_sheet(g.sim); await frames(3); g.hud.close(); g.board(); g.hud.close(); await frames(3)
+
+func home() -> void:
+	await fresh(); calm(); var b: Dictionary = g.sim.map.buildings[g.sim.player.home]; var u: Dictionary = b.plan.units[g.sim.player.unit]; var found := []
+	for i: Dictionary in b.plan.items:
+		if i.u < u.u0 or i.u > u.u1 or i.v < u.v0 or i.v > u.v1: continue
+		for o: Vector2 in [Vector2(1.1, 0), Vector2(-1.1, 0), Vector2(0, 1.1), Vector2(0, -1.1)]:
+			var q := Vector2(i.u, i.v) + o
+			if q.x < u.u0 + .3 or q.x > u.u1 - .3 or q.y < u.v0 + .3 or q.y > u.v1 - .3: continue
+			await put(CityMap.local(b, q.x, q.y)); g._look()
+			for a: Dictionary in g.acts: if not a.text in found: found.append(a.text)
+	for w: String in ["Lie down", "Change clothes", "Sink and icebox", "Turn on the television"]: ok(w in found, "at home: " + w)
+	print("    ", found)
+	g.sim.player.blood = .6; g.change("white guayabera"); ok(g.sim.player.blood == 0.0 and g.sim.player.dirty.has("work shirt"), "blood stays with the shirt")
+	g.change("work shirt"); ok(absf(g.sim.player.blood - .6) < .01, "and is still on it later"); g.sim.player.blood = 0.0
+	g.sim.player.fatigue = .9; var day := g.sim.clock.seconds; await g.sleep_until(-1.0); ok(g.sim.player.fatigue < .25 and g.sim.clock.seconds - day > 6 * 3600, "sleep rests (%.2f)" % g.sim.player.fatigue); ok(FileAccess.file_exists(Game.SAVE), "and saves")
+	g.sim.clock.seconds = 86400.0 * 4 + fposmod(22.0 - 19.6667, 24.0) * 3600.0; var m := g.sim.player.money; g.sim.player.worked_today = -1
+	var o := g._shift_option(); print("    shift: ", o.text, " weekday ", g.sim.clock.weekday()); await g.shift(); ok(g.sim.player.money - m > 20.0 and g.sim.player.shifts == 1 and g.state == "play", "a night shift pays $%.2f" % (g.sim.player.money - m)); ok(absf(g.sim.clock.hour() - 6.0) < .3, "and ends at six (%.1f)" % g.sim.clock.hour())
+	g.collapse(); await frames(60); ok(g.state == "play", "collapse passes"); g.breakdown(); await frames(60); ok(g.state == "play" and g.sim.player.stability > .1, "a lost night passes")
+
+func law() -> void:
+	await fresh(); calm(); g.visit = {"kind": "stop", "reason": "description", "since": 0.0, "case": -1}; await frames(4); ok(g.hud.busy(), "an officer stops you"); g.hud._take(0); await frames(4); ok(not g.hud.busy() and g.player.control, "and lets you go")
+	var pos: Vector3 = g.sim.map.buildings[9].outside; var i := g.sim.cases.open_incident("assault", g.sim.clock.seconds, pos, -1, 40, "knife"); g.sim.cases.new_violence(g.sim); g.sim.police.call_in(g.sim, 'assault', pos, i, {}, 'a test'); for k in 3000: g.sim.tick()
+	if g.sim.cases.cases.is_empty(): g.sim.skip(180.0)
+	print("    cases ", g.sim.cases.cases.size(), " incident ", i)
+	if g.sim.cases.cases.size() > 0:
+		for choice in 4:
+			g.visit = {"kind": "detective", "case": 0, "since": 0.0}; await put(g.sim.home_pos(-1)); g.interview(); await get_tree().process_frame; ok(g.hud.busy(), "Reyes asks (%d)" % choice); g.hud._take(choice); await get_tree().process_frame; ok(g.hud.busy(), "then the ink"); g.hud._take(choice % 2); await frames(4); ok(g.player.control, "and leaves")
+		ok(g.sim.cases.interviews.size() >= 4 and g.sim.cases.printed.has("-1"), "both are on file")
+	calm(); await put(Vector3(73, 0, 120)); g.sim.police.begin_pursuit(g.sim, "running"); var t := 0
+	while g.state == "play" and g.sim.police.pursuing and t < 3000: await get_tree().process_frame; t += 1
+	ok(g.state != "play" or not g.sim.police.pursuing, "standing still, the chase ends in %.0f s (%s)" % [t / 30.0, g.state])
+	t = 0; while g.state == "scene" and t < 600: await get_tree().process_frame; t += 1
+	ok(g.state == "play", "an innocent man is let go (%s, %s)" % [g.state, g.sim.over])
+
+func save() -> void:
+	await fresh(); calm(); g.sim.player.money = 123.45; g.sim.player.outfit = "white guayabera"; g.marks.add(1, g.player.position, 1, 1); g.hints["x"] = true
+	await put(Vector3(40, 0, 130), 1.0); ok(g.save_game(), "saves"); var h := g.sim.state_hash(); var d := g.read_save(); ok(not d.is_empty(), "reads back, %d KB" % (FileAccess.get_file_as_bytes(Game.SAVE).size() / 1024))
+	await g.load_city(d.sim); ok(g.sim.state_hash() == h, "the city is identical after loading"); ok(absf(g.sim.player.money - 123.45) < .001 and g.player.position.distance_to(Vector3(40, 0, 130)) < 1.0 and g.sim.marks.size() == 1, "so are you"); g._start(); await frames(30)
+	var bytes := FileAccess.get_file_as_bytes(Game.SAVE); var broken := 0
+	for cut: int in [0, 3, 12, 500, bytes.size() / 2]: var f := FileAccess.open(Game.SAVE, FileAccess.WRITE); f.store_buffer(bytes.slice(0, cut)); f.close(); if not g.read_save().is_empty(): broken += 1
+	ok(broken == 0, "damaged saves are refused, not loaded")
+
+func ends() -> void:
+	for how: String in ["dead", "left", "arrested"]:
+		await fresh(); calm(); var n := _nearest(); for i in 30: g.sim.attack(n.id, "knife", 1.0)
+		for i in 300: g.sim.tick()
+		g.ending(how); await frames(6); ok(g.state == "end" and g.hud.busy(), "ending: " + how); g.hud.close(); var t := 0
+		while g.state != "title" and t < 200: await get_tree().process_frame; t += 1
+		ok(g.state == "title" and g.hud.busy(), "back at the title"); await frames(4)
+
+func soak() -> void:
+	await fresh(); var r := RandomNumberGenerator.new(); r.seed = 77; var keys := ["forward", "back", "left", "right", "run", "sneak", "use", "view", "light", "attack", "aim", "scrub", "notebook", "map", "holster", "radio", "handbrake", "watch"]; var start := Time.get_ticks_msec(); var overs := 0
+	var t := 0
+	while Time.get_ticks_msec() - start < int(OS.get_environment("SOAK") if OS.has_environment("SOAK") else "40") * 1000:
+		for k: String in keys: if r.randf() < .25: (Input.action_press(k) if r.randf() < .45 else Input.action_release(k))
+		g.player.yaw += r.randf_range(-.6, .6); g.player.pitch = r.randf_range(-.6, .4); await frames(12); t += 12
+		if g.hud.busy():
+			if g.hud.options and r.randf() < .8: g.hud._take(r.randi() % g.hud.options.size())
+			elif g.hud.can_close: g.hud.close()
+		if r.randf() < .01: g.sim.player.items["knife"] = 1; g.sim.player.weapon = "knife"
+		if not g.player.position.is_finite() or absf(g.player.position.y) > 2.0: ok(false, "lost the player at %s" % g.player.position); break
+		if g.state in ["end", "title"]:
+			overs += 1; g.hud.close(); var w := 0
+			while g.state != "title" and w < 300: await get_tree().process_frame; w += 1
+			g.hud.close(); await fresh()
+	for k: String in keys: Input.action_release(k)
+	ok(true, "%d frames of random play, %d endings, day %d, state %s" % [t, overs, g.sim.clock.day_index(), g.state])

@@ -1,0 +1,273 @@
+class_name Actors
+extends Node3D
+## Puts simulated people, traffic and police on screen near the camera. The simulation never depends on this.
+
+const RANGE := 80.0
+const MAX_PEOPLE := 34
+var sim: CitySim
+var map: CityMap
+var marks: Marks
+var people := {}      ## id -> {h, pos, yaw, speed, doll, blob, talk}
+var cars := {}        ## key -> {node, brake, body, type, pos, yaw}
+var officers := {}
+var talking := -1     ## npc held in conversation with the player
+var headlights: Array[SpotLight3D] = []
+var beacons: Array[OmniLight3D] = []
+var parked: Array = []
+var steps := 0
+var _scan := 0.0
+var _t := 0.0
+var _frame := 0
+var _blob: Mesh
+
+func setup(s: CitySim, m: Marks) -> void:
+	sim = s; map = s.map; marks = m
+	var q := PlaneMesh.new(); q.size = Vector2(.95, .95)
+	var sm := ShaderMaterial.new(); var sh := Shader.new()
+	sh.code = "shader_type spatial; render_mode unshaded, depth_draw_never, shadows_disabled; void fragment(){ float d = length(UV-.5)*2.0; ALBEDO = vec3(0.0); ALPHA = pow(max(1.0-d,0.0),1.5)*.62; }"
+	sm.shader = sh; q.material = sm; _blob = q
+	for i in 6:
+		var l := SpotLight3D.new(); l.spot_range = 26.0; l.spot_angle = 34.0; l.light_color = Color(1, .87, .62); l.light_energy = 5.0; l.visible = false; l.light_cull_mask = 1; add_child(l); headlights.append(l)
+	for i in 3:
+		var l := OmniLight3D.new(); l.omni_range = 17.0; l.light_energy = 3.5; l.visible = false; l.light_cull_mask = 1; add_child(l); beacons.append(l)
+	_park()
+
+func blob() -> MeshInstance3D:
+	var b := MeshInstance3D.new(); b.mesh = _blob; b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; b.layers = 3
+	return b
+
+func _park() -> void:
+	var r := RandomNumberGenerator.new(); r.seed = 1987
+	for a: Array in [[1, -1.0, 4.85], [1, 1.0, 4.85], [2, -1.0, 4.0], [2, 1.0, 4.0]]:
+		var z := 16.0
+		while z < 322.0:
+			z += 6.4
+			var bad: bool = r.randf() > .34 or (a[0] == 1 and a[1] > 0 and absf(z - 72.0) < 9.0)
+			for s in CityMap.STREETS: if absf(z - s.z) < 14.0: bad = true
+			if bad: continue
+			parked.append([Vector3(CityMap.AVENUES[a[0]].x + a[1] * a[2], 0, z), PI if a[1] < 0 else 0.0, ["sedan", "wagon", "coupe", "compact", "pickup", "sedan", "van"][r.randi() % 7], r.randi() % 8])
+	for i in 2:
+		for k in 9:
+			if r.randf() < .6: parked.append([Vector3(CityMap.alley_x(i) + 6.3, 0, 20.0 + k * 34.0), PI * .5, ["sedan", "van", "pickup", "coupe"][r.randi() % 4], r.randi() % 8])
+	for i in parked.size(): car("p%d" % i, parked[i][2], parked[i][3], parked[i][0], parked[i][1], 0.0, false)
+
+func car(key: String, type: String, color: int, pos: Vector3, yaw: float, dt: float, brake: bool) -> Node3D:
+	var c: Dictionary
+	if not cars.has(key):
+		var m := CarArt.meshes(type, color)
+		var n := Node3D.new(); add_child(n)
+		var b := MeshInstance3D.new(); b.mesh = m.body; n.add_child(b); b.visibility_range_end = 230.0
+		var k := MeshInstance3D.new(); k.mesh = m.brake; k.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; n.add_child(k)
+		if key[0] in ["t", "u"]: var dr := MeshInstance3D.new(); dr.mesh = CarArt.driver(type, key.hash()); dr.visibility_range_end = 45.0; dr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; n.add_child(dr)
+		var s := StaticBody3D.new(); s.collision_layer = 1 | 4; var cs := CollisionShape3D.new(); var bx := BoxShape3D.new(); bx.size = m.size * Vector3(.96, .9, .97); cs.shape = bx; cs.position.y = m.roof * .5; s.add_child(cs); n.add_child(s)
+		n.position = pos; n.rotation.y = yaw
+		c = {"node": n, "brake": k, "body": s, "type": type, "seen": 0}
+		cars[key] = c
+	c = cars[key]; c.seen = _frame
+	var node: Node3D = c.node
+	var k2 := 1.0 - exp(-16.0 * dt) if dt > 0.0 and node.position.distance_to(pos) < 8.0 else 1.0
+	var g := StreetArt.ground(pos)
+	node.position = node.position.lerp(Vector3(pos.x, g, pos.z), k2); node.rotation.y = lerp_angle(node.rotation.y, yaw, k2)
+	c.brake.visible = brake
+	return node
+
+func human(id: int) -> Human:
+	return people[id].h if people.has(id) else null
+
+func update(dt: float, eye: Vector3) -> void:
+	_t += dt; _frame += 1; _scan -= dt
+	if _scan <= 0.0: _scan = .2; _pick(eye)
+	for id: int in people: _person(id, people[id], dt, eye)
+	_traffic(dt, eye)
+	_police(dt, eye)
+
+func _pick(eye: Vector3) -> void:
+	var inside := map.building_at(eye)
+	var list := []
+	for n in sim.people:
+		if n.hidden or n.gone or n.stash != "" or n.act == "away": continue
+		var d := n.pos.distance_to(eye)
+		if d > RANGE: continue
+		if n.place >= 0 and n.place != inside and d > 34.0: continue
+		list.append([d - (30.0 if n.id == talking else 0.0), n.id])
+	list.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var want := {}
+	for i in mini(list.size(), MAX_PEOPLE): want[list[i][1]] = true
+	for id: int in people.keys():
+		if not want.has(id): people[id].h.queue_free(); people[id].blob.queue_free(); people.erase(id)
+	for id: int in want:
+		if not people.has(id):
+			var n := sim.people[id]; var h := Human.new(); h.dress(n.look); add_child(h)
+			h.position = Vector3(n.pos.x, _height(n), n.pos.z); h.rotation.y = n.heading; h.animate(.01, 0.0)
+			var b := blob(); add_child(b)
+			var v := {"h": h, "pos": n.pos, "speed": 0.0, "doll": null, "blob": b, "was": n.down(), "pool": null, "murmur": randf() * 9.0, "off": Vector3.ZERO}
+			people[id] = v
+			h.stepped.connect(func(_l: bool) -> void:
+				if h.position.distance_to(_ear()) < 16.0: steps += 1; Sound.step(StreetArt.surface(map, h.position), h.position, -15.0 + minf(v.speed, 5.0) * 1.6, sim.weather.wetness))
+			if n.down(): _fall(id, v, Vector3.ZERO); for i in 260: v.doll.step(); if v.doll.asleep: break
+
+func _ear() -> Vector3:
+	var c := get_viewport().get_camera_3d(); return c.global_position if c else Vector3.ZERO
+
+func _height(n: Npc) -> float:
+	var y := StreetArt.ground(n.pos)
+	if n.place >= 0 and n.spot >= 0 and n.speed < .1:
+		var b := map.buildings[n.place]
+		if n.spot < b.plan.spots.size() and map.spot_pos(b, n.spot).distance_to(n.pos) < .3:
+			var s: Dictionary = b.plan.spots[n.spot]
+			if s.t.begins_with("bed") and n.pose == "lie": return .36
+			if s.t == "seat":
+				for i: Dictionary in b.plan.items:
+					if i.k == "stool" and absf(i.u - s.u) < .3 and absf(i.v - s.v) < .3: return .20
+	return y
+
+func shove(id: int, push: Vector3) -> void:
+	if people.has(id) and people[id].doll == null: _fall(id, people[id], push)
+
+func _fall(id: int, v: Dictionary, push: Vector3) -> void:
+	var n := sim.people[id]
+	var d := Ragdoll.new(); d.space = get_world_3d().direct_space_state
+	var f := Vector3(-sin(v.h.rotation.y), 0, -cos(v.h.rotation.y))
+	d.start(v.h, f * v.speed, push if push != Vector3.ZERO else f * .5 + Vector3(randf_range(-.4, .4), 0, randf_range(-.4, .4)))
+	v.doll = d
+	if n.bleed_rate() > .0005: marks.add(1, n.pos, .7, .7, randf() * TAU, .9)
+
+func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
+	var n := sim.people[id]; var h: Human = v.h
+	var far := h.position.distance_to(eye)
+	var inside := map.building_at(h.position) >= 0
+	var layer := 2 if inside else 1
+	if h.body_mesh.layers != layer: h.body_mesh.layers = layer; h.head_mesh.layers = layer
+	h.set_far(far > 17.0)
+	h.set_blood(clampf(n.pain() * .9 + (1.0 - n.blood) * .8, 0.0, 1.0))
+	if n.down():
+		if v.doll == null: _fall(id, v, Vector3.ZERO); Sound.at("thud", h.position, -6.0)
+		v.doll.update(dt); v.blob.visible = false
+		h.material.set_shader_parameter("pallor", clampf((1.0 - n.blood) * 1.4, 0.0, .8) if n.alive else .75)
+		if v.doll.asleep or not v.doll.pins.is_empty(): n.pos = Vector3(v.doll.p[2].x, 0, v.doll.p[2].z)
+		if n.bleed_rate() > .0005 and n.blood > .30 and v.doll.still > .2 and v.doll.pins.is_empty():  # a pool spreads while there is blood to lose
+			if v.pool == null: v.pool = marks.add(2, v.doll.p[2], .15, .13, randf() * TAU, 1.0); sim.trace("blood", n.pos, n.incident, .7, {"abo": n.blood_type, "owner": id})
+			if v.pool[2] < 1.5: v.pool[2] += dt * n.bleed_rate() * 2.6; v.pool[3] = v.pool[2] * .86
+		return
+	if v.doll != null:  # got back up
+		v.doll = null; v.pool = null; h.skeleton.reset_bone_poses(); h.position = n.pos
+	# The simulation lets people share a point; on screen they step around each other.
+	var push := Vector3.ZERO
+	if n.pose not in ["sit", "eat", "lie"]:
+		for k: int in people:
+			if k == id or people[k].doll: continue
+			var d: Vector3 = h.position - people[k].h.position; d.y = 0.0
+			var l := d.length()
+			if l < .55: push += (d / l if l > .02 else Vector3(cos(id), 0, sin(id))) * (.55 - l)
+	v.off = (v.off + push * dt * 7.0 - v.off * dt * .5).limit_length(.8)
+	if n.pose in ["sit", "eat", "lie"]: v.off = v.off.lerp(Vector3.ZERO, 1.0 - exp(-4.0 * dt))
+	var want := Vector3(n.pos.x + v.off.x, _height(n), n.pos.z + v.off.z)
+	var before := h.position
+	if before.distance_to(want) > 6.0: h.position = want; before = want
+	else:
+		var gap := Vector2(want.x - before.x, want.z - before.z).length()
+		var sp: float = 0.0 if n.speed < .02 or n.has_meta("wait") else n.speed
+		var go_ := clampf(sp + gap * 2.2 - (.25 if sp > 0.0 else 0.0), 0.0, 9.0) * dt
+		var flat := Vector3(before.x, 0, before.z).move_toward(Vector3(want.x, 0, want.z), go_)
+		h.position = Vector3(flat.x, lerpf(before.y, want.y, 1.0 - exp(-10.0 * dt)), flat.z)
+	var moved := Vector2(h.position.x - before.x, h.position.z - before.z).length() / maxf(dt, .001)
+	v.speed = lerpf(v.speed, moved, 1.0 - exp(-12.0 * dt))
+	if v.speed < .06: v.speed = 0.0
+	var yaw := n.heading
+	if id == talking: yaw = atan2(-(sim.player.pos.x - h.position.x), -(sim.player.pos.z - h.position.z)) if n.pose not in ["sit", "eat"] else yaw
+	h.rotation.y = lerp_angle(h.rotation.y, yaw, 1.0 - exp(-8.0 * dt))
+	h.scared = 1.0 if n.alarm in ["flee", "hide", "freeze", "struggle"] else n.fear * .4
+	h.elderly = 1.0 if n.age > 72 else .5 if n.age > 62 else 0.0
+	var leg := 0.0; var arm := 0.0
+	for w: Dictionary in n.wounds: if w.region == "leg": leg += w.severity
+	elif w.region == "arm": arm += w.severity
+	h.hurt_leg = minf(leg * 2.0, 1.0); h.hurt_arm = minf(arm * 2.0, 1.0); h.tired = .5 if n.trauma == "impaired" else 0.0
+	h.drunk = .6 if n.act in ["bar", "club"] and id % 3 == 0 and sim.clock.hour() < 5.0 else 0.0
+	var a: String = "talk" if id == talking and n.pose not in ["sit", "eat"] else {"phone": "phone", "sit": "sit", "eat": "eat", "work": "work", "smoke": "smoke", "lie": "lie", "freeze": "hands_up", "dead": "dead"}.get(n.pose, "")
+	if v.speed > .4 and a in ["sit", "eat", "lie", "work", "smoke"]: a = ""
+	if n.act == "club" and n.spot >= 0 and a == "" and v.speed == 0.0 and n.place >= 0 and map.buildings[n.place].plan.spots[n.spot].t == "dance":
+		h.rotation.y += sin(_t * 3.1 + id) * .5 * dt * 6.0; h.position.y += absf(sin(_t * 6.2 + id)) * .035; a = "work" if id % 3 == 0 else ""
+	h.act(a)
+	h.look_target = eye if id == talking or (far < 4.5 and n.alarm == "" and (id + int(_t * .3)) % 3 == 0) else Vector3.INF
+	if far < 40.0 or (_frame + id) % 3 == 0: h.animate(dt if far < 40.0 else dt * 3.0, v.speed)
+	v.blob.visible = far < 26.0 and h.action != "lie"
+	v.blob.position = Vector3(h.position.x, StreetArt.ground(h.position) + (.03 if inside else .015), h.position.z)
+	if h.bleeding_step(v.speed * dt) and n.bleed_rate() > .0012: marks.add(0, h.position, .5, .5, randf() * TAU, .85)
+	v.murmur -= dt
+	if v.murmur < 0.0:
+		v.murmur = randf_range(5.0, 16.0)
+		if far < 14.0 and n.act in ["bar", "club", "eat", "lobby", "work"] and n.alarm == "": Sound.voice(n.sex, h.position + Vector3(0, 1.6, 0), -14.0)
+
+func _traffic(dt: float, eye: Vector3) -> void:
+	var night := sim.clock.daylight() < .4
+	var lights := []
+	for c: Dictionary in sim.traffic.cars:
+		var key := "t%d" % c.id
+		if c.pos.distance_to(eye) > 210.0: continue
+		var n := car(key, c.type, c.color, c.pos, c.heading, dt, c.brake)
+		var f := Vector3(-sin(c.heading), 0, -cos(c.heading))
+		if night: lights.append([n.position.distance_to(eye) - (8.0 if (eye - n.position).dot(f) > 0 else 0.0), n])
+		if c.brake and c.v > 7.0 and not c.get("skid", false) and sim.weather.wetness > .5: c.skid = true; Sound.at("skid", n.position, -10.0)
+	lights.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for i in 5:
+		var on: bool = i < lights.size() and lights[i][0] < 70.0
+		headlights[i].visible = on
+		if on: headlights[i].global_transform = lights[i][1].global_transform * Transform3D(Basis(Vector3.RIGHT, -.10), Vector3(0, .75, -2.3))
+	var near := 1e9; var sp := 0.0
+	for c: Dictionary in sim.traffic.cars:
+		var d: float = c.pos.distance_to(eye)
+		if d < near: near = d; sp = c.v
+	Sound.bed("traffic", "tyres", linear_to_db(clampf(9.0 / maxf(near, 4.0), 0.0, 1.0) * clampf(sp / 12.0, .05, 1.0)) - 12.0 - (14.0 if map.building_at(eye) >= 0 else 0.0) if near < 60.0 else -80.0, .8 + sp * .03)
+	for key: String in cars.keys():
+		var c: Dictionary = cars[key]
+		if key[0] == "p":
+			c.seen = _frame; var vis: bool = c.node.position.distance_to(eye) < 200.0
+			if c.node.visible != vis: c.node.visible = vis
+	for key: String in cars.keys():
+		if cars[key].seen < _frame - 2: cars[key].node.queue_free(); cars.erase(key)
+
+func _police(dt: float, eye: Vector3) -> void:
+	var b := 0; var loud := 1e9
+	for u: Dictionary in sim.police.units:
+		if u.pos.distance_to(eye) > 260.0: continue
+		var n := car("u%d" % u.id, "police", 0, u.pos, u.get("car_heading", u.heading), dt, u.speed < 1.0)
+		if not u.get("on_foot", false): u.car_heading = u.heading
+		var hot: bool = u.state in ["enroute", "scene", "pursuit"]
+		if hot and b < 3:
+			beacons[b].visible = true; beacons[b].position = n.position + Vector3(0, 1.9, 0); beacons[b].light_color = Color(1, .08, .05) if fmod(_t * 2.6 + u.id * .3, 1.0) < .5 else Color(.12, .25, 1); b += 1
+		if u.state in ["enroute", "pursuit"]: loud = minf(loud, u.pos.distance_to(eye))
+		var afoot: bool = u.state == "scene" or u.get("on_foot", false)
+		if afoot: _officer(u, dt, eye)
+		elif officers.has(u.id): officers[u.id].queue_free(); officers.erase(u.id)
+	for i in range(b, 3): beacons[i].visible = false
+	Sound.bed("siren", "siren", clampf(-6.0 - 20.0 * log(maxf(loud, 12.0) / 12.0) / log(10.0), -60.0, -6.0) - (10.0 if map.building_at(eye) >= 0 else 0.0) if loud < 400.0 else -80.0)
+	var a: Dictionary = sim.police.ambulance
+	if a.state == "treating" or a.state == "coming" and a.t < 6.0:
+		var p := Police.snap_road(sim.people[a.patient].pos)
+		car("ambulance", "ambulance", 0, p + Vector3(0, 0, maxf(0.0, a.t) * 11.0 if a.state == "coming" else 0.0), 0.0, dt, a.state == "treating")
+
+func _officer(u: Dictionary, dt: float, eye: Vector3) -> void:
+	if not officers.has(u.id):
+		var h := Human.new(); add_child(h); h.dress({"body": "m_cop", "head": "m_cop", "skin": ["d59f7c", "7a4c32", "c48a62", "5a3522", "e0b08e"][u.id], "top": "c9c2a8", "top2": "3a3a30", "bottom": "2c3a2c", "hair": "241a14", "shoe": "0e0e0e", "height": 1.80}); h.position = u.foot; officers[u.id] = h
+		h.stepped.connect(func(_l: bool) -> void: Sound.step(StreetArt.surface(map, h.position), h.position, -10.0, sim.weather.wetness))
+	var h: Human = officers[u.id]
+	var before := h.position
+	h.position = h.position.lerp(Vector3(u.foot.x, StreetArt.ground(u.foot), u.foot.z), 1.0 - exp(-10.0 * dt))
+	var v := before.distance_to(h.position) / maxf(dt, .001)
+	h.rotation.y = lerp_angle(h.rotation.y, u.heading if v > .3 else atan2(-(eye.x - h.position.x), -(eye.z - h.position.z)), 1.0 - exp(-7.0 * dt))
+	var layer := 2 if map.building_at(h.position) >= 0 else 1
+	h.body_mesh.layers = layer; h.head_mesh.layers = layer
+	h.act("aim" if u.state == "pursuit" and v < 1.0 and u.get("sees", false) else "" if v > .3 else "work"); h.animate(dt, v if v > .06 else 0.0)
+
+## Nearest standing or fallen person along a view ray. Used for aiming.
+func hit_scan(from: Vector3, dir: Vector3, reach: float) -> Dictionary:
+	var best := {}; var bd := reach
+	for id: int in people:
+		var v: Dictionary = people[id]; var h: Human = v.h
+		var pts: Array = [[h.position + Vector3(0, .25, 0), h.position + Vector3(0, .85, 0), .17, "leg"], [h.position + Vector3(0, .95, 0), h.position + Vector3(0, 1.45, 0), .23, "torso"], [h.position + Vector3(0, 1.58, 0), h.position + Vector3(0, 1.72, 0), .13, "head"]]
+		if h.action in ["sit", "eat"]: for q: Array in pts: q[0] -= Vector3(0, .42, 0); q[1] -= Vector3(0, .42, 0)
+		if v.doll: pts = [[v.doll.p[0], v.doll.p[2], .2, "torso"], [v.doll.p[3], v.doll.p[4], .15, "head"]]
+		for q: Array in pts:
+			var c := Geometry3D.get_closest_points_between_segments(from, from + dir * reach, q[0], q[1])
+			if c[0].distance_to(c[1]) < q[2] and from.distance_to(c[0]) < bd: bd = from.distance_to(c[0]); best = {"id": id, "at": c[0], "region": q[3], "dist": bd}
+	return best

@@ -307,6 +307,7 @@ func gait_speed(n: Npc) -> float:
 	return (1.42 if n.age < 60 else .98) * (1.0 + (n.bold - .5) * .25) * (1.12 if weather.rain > .2 else 1.0)
 
 func _person(n: Npc, dt: float) -> void:
+	if n.id == held and n.alarm == "" and not n.down(): n.speed = 0.0; return
 	if not n.wounds.is_empty() and n.alive:
 		if n.suffer(dt, clock.seconds): _died(n)
 	if not n.alive or n.gone or n.down(): n.speed = 0.0; return
@@ -584,11 +585,25 @@ func attack(victim: int, weapon: String, power := 1.0, region := "") -> Dictiona
 			_go(n, _away(n, player.pos), (4.3 if n.age < 60 else 2.1) * (1.0 - .4 * minf(1.0, n.pain())))
 	else: n.alarm = ""; n.path.clear(); n.speed = 0.0; n.pose = ""; _release(n)
 	if w.type != "blunt" or sev > .3:
-		if n.pos.distance_to(player.pos) < 2.4: player.blood = minf(1.0, player.blood + sev * (.55 if w.type == "sharp" else .3))
+		if n.pos.distance_to(player.pos) < 2.4: player.blood = minf(1.0, player.blood + sev * (.38 if w.type == "sharp" else .2))
 	if weapon == "pistol": trace("casing", player.pos, inc, .7, {})
 	elif r.randf() < .06: trace("object", n.pos, inc, .5, {"what": ["a shirt button", "a matchbook", "a receipt"][r.randi() % 3]})
 	if map.building_at(n.pos) >= 0 and r.randf() < .06: trace("print", n.pos, inc, .55, {"owner": -1})
 	return {"hit": true, "severity": sev, "region": region, "trauma": n.trauma, "hurt_back": hurt_back, "type": w.type}
+
+## Struck by the player's car. Speed in m/s.
+func run_over(victim: int, speed: float) -> bool:
+	var n := people[victim]
+	if n.minor or n.gone or not n.alive or speed < 2.5: return false
+	if n.incident < 0: n.incident = cases.open_incident("assault", clock.seconds, n.pos, -1, victim, "car"); cases.new_violence(self)
+	n.wound(["leg", "torso"][rng.world.randi() % 2], "fall", clampf(speed / 13.0, .15, 1.3), clock.seconds)
+	n.wounds.append({"region": "torso", "type": "sharp", "severity": clampf((speed - 7.0) / 10.0, 0.0, .8), "time": clock.seconds})
+	n.stagger = 1.5
+	player.car_damage = minf(1.0, player.car_damage + speed * .012)
+	disturb("struggle", n.pos, 92.0, n.incident, true, victim)
+	if n.down(): n.alarm = ""; n.path.clear(); n.speed = 0.0; _release(n)
+	else: frighten(n, n.pos, 1.0, "accident", false, 3)
+	return true
 
 func scream(n: Npc) -> void:
 	emit("SCREAM", n.pos, {"who": n.id, "sex": n.sex})
@@ -599,6 +614,8 @@ func trace(type: String, pos: Vector3, incident: int, quality: float, data: Dict
 	traces.append(data)
 
 var traces: Array = []
+var held := -1           ## someone the player is talking to stands still
+var marks: Array = []   ## blood on the ground; see Marks
 
 func _died(n: Npc) -> void:
 	n.pose = "dead"; n.alarm = ""; n.path.clear(); n.speed = 0.0; n.hidden = false
@@ -620,6 +637,9 @@ func _bodies_age() -> void:
 	for t: Dictionary in traces:
 		if t.outdoors: t.quality *= 1.0 - (.010 + .16 * weather.rain)
 		else: t.quality *= .997
+	for i in range(marks.size() - 1, -1, -1):
+		if not marks[i][8]: marks[i][7] -= .02 + .5 * weather.rain
+		if marks[i][7] <= .04: marks.remove_at(i)
 	for i: int in _bodies.duplicate():
 		var v := people[i]
 		if v.gone: _bodies.erase(i); continue
@@ -736,7 +756,7 @@ func identity_pressure() -> float:
 ## --- save, load, hash ---
 const PARTS := ["clock", "weather", "police", "cases", "media", "player"]
 func save() -> Dictionary:
-	var d := {"seed": seed_value, "ticks": ticks, "carry": carry, "last_hour": last_hour, "last_media_day": last_media_day, "last_job_day": last_job_day, "over": over, "stats": stats.duplicate(), "traces": traces.duplicate(true), "bodies": _bodies.duplicate(), "occupied": _occupied.duplicate(), "log": log.duplicate(true), "version": 2}
+	var d := {"seed": seed_value, "ticks": ticks, "carry": carry, "last_hour": last_hour, "last_media_day": last_media_day, "last_job_day": last_job_day, "over": over, "stats": stats.duplicate(), "traces": traces.duplicate(true), "marks": marks.duplicate(true), "bodies": _bodies.duplicate(), "occupied": _occupied.duplicate(), "log": log.duplicate(true), "version": 2}
 	for p: String in PARTS: d[p] = Ser.dump(get(p))
 	d.people = people.map(func(n: Npc) -> Dictionary:
 		var x := Ser.dump(n)
@@ -752,7 +772,7 @@ func save() -> Dictionary:
 func load_state(d: Dictionary) -> void:
 	d = d.duplicate(true)
 	seed_value = d.seed; ticks = d.ticks; carry = d.carry; last_hour = d.last_hour; last_media_day = d.last_media_day; last_job_day = d.last_job_day; over = d.over
-	stats = d.stats; traces = d.traces; _bodies = d.bodies; _occupied = d.occupied; log = d.log
+	stats = d.stats; traces = d.traces; marks = d.marks; _bodies = d.bodies; _occupied = d.occupied; log = d.log
 	for p: String in PARTS: Ser.restore(get(p), d[p])
 	people.clear()
 	for x: Dictionary in d.people:

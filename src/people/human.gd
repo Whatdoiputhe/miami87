@@ -354,3 +354,11 @@ func _steps(before: float, duty: float, v: float) -> void:
 		var now := fposmod(_phase + (0.0 if side == 0 else .5), 1.0)
 		if now < moved:
 			stepped.emit(side == 0)
+
+
+var _trail := 0.0
+## True once per stride-length walked: where a bleeding person leaves a drop.
+func bleeding_step(moved: float) -> bool:
+	_trail += moved
+	if _trail > 1.3: _trail = 0.0; return true
+	return false

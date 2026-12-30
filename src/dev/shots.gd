@@ -1,0 +1,69 @@
+extends Node
+## Screenshots of the running game: res://src/dev/shots.tscn -- outprefix name...
+var g: Game
+var out := ""
+func _ready() -> void: go.call_deferred()
+func snap(n: String, frames := 12) -> void:
+	for i in frames: await get_tree().process_frame
+	RenderingServer.render_loop_enabled = true
+	for i in 3: await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_tree().root.get_texture().get_image().save_png("%s_%s.png" % [out, n]); print(n, " ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), " calls ", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), " tris")
+	RenderingServer.render_loop_enabled = false
+func at(h: float, p: Vector3, yaw: float, pitch := -.08) -> void:
+	if g.player.driving: g.player.car_v = 0; g.player.leave_car()
+	g.hud.close(); g.sim.clock.seconds = 86400.0 + fposmod(h - 19.6667, 24.0) * 3600.0; g.player.place(p, yaw); g.player.pitch = pitch; g.player.first = false; g.hud.hush(); g.hud.corner.text = ""; g.visit = {}; g.sim.player.stress = .1; g.sim.player.stability = .8; g.sim.player.wounds.clear()
+	for i in 6: await get_tree().process_frame
+func go() -> void:
+	var a := OS.get_cmdline_user_args(); out = a[0]; RenderingServer.render_loop_enabled = false
+	g = Game.new(); g.auto = true; add_child(g)
+	if "title" in a: await g.title(); g.hud.black = 0; await snap("title", 30)
+	await g.load_city(); g._start(); g.hud.black = 0; g.hud.black_want = 0
+	for n: String in a.slice(1): if n != "title": await call(n)
+	get_tree().quit()
+func street() -> void: await at(20.2, Vector3(73.5, 0, 110), 0.0); g.sim.skip(5); await snap("street", 60)
+func first() -> void: await at(21.0, Vector3(73.5, 0, 200), PI); g.player.first = true; await snap("first", 60)
+func talk() -> void:
+	await at(13.0, Vector3(73, 0, 110), 0.0); g.sim.skip(10); var n: Npc
+	for x in g.sim.people: if x.place < 0 and not x.hidden and x.alarm == "": n = x; break
+	var f := Vector3(-sin(n.heading), 0, -cos(n.heading)); await at(13.0, n.pos + f * 1.3, n.heading + PI); g.player.first = true; for i in 10: await get_tree().process_frame
+	g.talk(n.id); await snap("talk", 30); g.hud.close(); await get_tree().process_frame
+func shop() -> void:
+	var b: Dictionary = g.sim.map.buildings[g.sim.player.job_b]; g.sim.clock.seconds = 86400.0 + 2.5 * 3600.0; g.sim.skip(30)
+	for i in b.plan.spots.size(): if b.plan.spots[i].t == "queue":
+		var p := g.sim.map.spot_pos(b, i); await at(22.5, p, CityMap.heading(b, 0) + 0.0); g.player.first = true; await snap("shop", 40); g.counter(b); await snap("counter", 6); g.hud.close(); break
+func car() -> void:
+	await at(23.0, g.sim.player.car_pos + Vector3(-2.5, 0, 3.5), -.6); await snap("carout", 20)
+	g.player.enter_car(); g.player.car.position = Vector3(CityMap.AVENUES[1].x + 2.2, 0, 210); g.player.car.rotation.y = 0; g.player.yaw = 0; await snap("carthird", 40); g.player.first = true; g.hud.say("", "Eleven months. I would like it to stay quiet."); await snap("cockpit", 30); g.player.car_v = 0; g.player.leave_car()
+func cop() -> void:
+	await at(22.0, Vector3(73.5, 0, 150), 0.0); g.sim.police.begin_pursuit(g.sim, "running"); await snap("cop", 170); g.sim.police.pursuing = false
+func body() -> void:
+	await at(21.0, Vector3(73.5, 0, 160), 0.0); g.sim.police.units.clear(); var n := g.sim.people[3]; n.hidden = false; n.place = -1; n.spot = -1; n.pos = g.player.position + Vector3(.2, 0, -2.0); n.path.clear(); n.act = "bench"
+	for i in 14: await get_tree().process_frame
+	for i in 7: g.sim.attack(3, "knife", 1.0)
+	await snap("body", 300); n.pos = g.actors.people[3].doll.p[2] if g.actors.people.has(3) else n.pos; g.player.grab(3); Input.action_press("back"); await snap("drag", 60); Input.action_release("back"); g.player.drop()
+func papers() -> void:
+	await at(12.0, Vector3(73.5, 0, 110), 0.0); var i := g.sim.cases.open_incident("assault", g.sim.clock.seconds, Vector3(70, 0, 100), -1, 40, "knife"); g.sim.people[40].alive = false; g.sim.people[40].trauma = "dead"; g.sim.cases.new_violence(g.sim); g.sim.police.call_in(g.sim, "assault", Vector3(70, 0, 100), i, {}, "a neighbor"); g.sim.skip(60 * 26); g.paper(); await snap("paper", 5); g.hud.close(); g.notebook(); await snap("notebook", 5); g.hud.close(); g.hud.map_sheet(g.sim); await snap("map", 5); g.hud.close(); g.settings_menu(g._unpause); await snap("settings", 5); g.hud.close(); g.board(); await snap("board", 5); g.hud.close()
+	g.ending("arrested"); await snap("ending", 8)
+func look() -> void:
+	await at(15.0, Vector3(73.5, 0, 110), 0.0); var k := 0
+	for n in g.sim.people:
+		if k >= 7: break
+		if n.id % 5: continue
+		n.hidden = false; n.place = -1; n.spot = -1; n.pos = g.player.position + Vector3(-1.8 + k * .62, 0, -2.6); n.heading = PI; n.path.clear(); n.speed = 0; n.act = "bench"; k += 1
+	g.player.first = true;  await snap("people", 14); g.player.first = false; g.player.yaw = 0; g.player.human.rotation.y = PI; g.player.pose = ""; await get_tree().process_frame; g.sim.player.blood = .6; g.player.human.rotation.y = PI; await snap("blood", 1); g.sim.player.blood = 0.0
+func cab() -> void:
+	await at(23.0, g.sim.player.car_pos + Vector3(-2.5, 0, 3.5), -.6); g.player.enter_car(); g.player.car.position = Vector3(CityMap.AVENUES[1].x + 2.2, 0, 210); g.player.car.rotation.y = 0; g.player.yaw = 0; g.player.pitch = -.2; g.player.first = true; await snap("cab", 40)
+func traffic() -> void:
+	await at(16.0, Vector3(-15, 0, 120), 0.0); var c: Dictionary = g.sim.traffic.cars[0]; for x: Dictionary in g.sim.traffic.cars: if x.pos.distance_to(Vector3(-20, 0, 120)) < c.pos.distance_to(Vector3(-20, 0, 120)): c = x
+	g.player.place(c.pos + Vector3(4, 0, -3), 0); var d: Vector3 = c.pos - g.player.position; g.player.yaw = atan2(-d.x, -d.z); g.player.first = true; await snap("traffic", 3)
+func perf() -> void:
+	await at(20.5, Vector3(73.5, 0, 110), 0.0); g.sim.skip(3)
+	for w: String in ["all", "nosim", "noactors", "noworld"]:
+		var t := Time.get_ticks_usec(); for i in 90: await get_tree().process_frame
+		print("%s frame %.2f ms cpu" % [w, (Time.get_ticks_usec() - t) / 90000.0])
+		if w == "all":
+			for q: Array in [["sim", func() -> void: g.sim.step(.0333)], ["player", func() -> void: g.player.tick(.0001)], ["actors", func() -> void: g.actors.update(.0333, g.player.cam.global_position)], ["world", func() -> void: g.world.update(.0333, g.player.cam.global_position, [])], ["sound", func() -> void: g._sound(g.player.cam.global_position)], ["look", func() -> void: g._look()]]:
+				t = Time.get_ticks_usec(); for i in 60: q[1].call()
+				print("  %s %.2f ms  (%d people, %d cars)" % [q[0], (Time.get_ticks_usec() - t) / 60000.0, g.actors.people.size(), g.actors.cars.size()])
+			return

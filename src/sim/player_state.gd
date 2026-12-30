@@ -17,7 +17,7 @@ var home := -1; var unit := 2
 var job_b := -1
 var inside_car := false; var running := false; var sneaking := false
 var weapon := "hands"; var weapon_out := false; var rounds := 0; var dragging := -1
-var caught_t := 0.0; var last_stop := -1e9
+var wanted := false; var caught_t := 0.0; var last_stop := -1e9
 
 var money := 62.0
 var hunger := .25; var fatigue := .20; var stress := .25; var stability := .72; var stamina := 1.0

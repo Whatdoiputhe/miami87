@@ -51,10 +51,12 @@ void fragment() {
 		rough = .35;
 	}
 	if (blood > 0.0) {
-		float reach = smoothstep(.75, 1.35, p.y) * (p.z < .03 ? 1.0 : .45);
-		float spots = texture(noise_tex, p.xy * 3.1 + vec2(p.z * 2.0, 0.0)).r * .6 + texture(noise_tex, p.xy * 9.0).g * .4;
-		float m = smoothstep(1.0 - blood * .62, 1.0 - blood * .62 + .06, spots + reach * .30 - .10) * step(.02, blood);
-		c = mix(c, vec3(.10, .006, .005), m * .92);
+		// Front of the chest and the forearms first; the back stays mostly clean.
+		float front = smoothstep(.06, -.08, p.z); float chest = smoothstep(.80, 1.05, p.y) * (1.0 - smoothstep(1.40, 1.62, p.y));
+		float reach = max(front * chest, smoothstep(.34, .50, abs(p.x)) * .9);
+		float spots = texture(noise_tex, p.xy * 1.7 + vec2(p.z, 0.0)).r * .55 + texture(noise_tex, p.xy * 7.0).g * .45;
+		float m = smoothstep(.0, .07, spots * .55 + reach * .42 * blood + blood * .08 - .52) * step(.02, blood);
+		c = mix(c, vec3(.12, .008, .006), m * .92);
 		rough = mix(rough, .35, m);
 	}
 	c *= 1.0 - .35 * wet;
