@@ -58,6 +58,7 @@ func load_city(from := {}) -> void:
 	_settings(); hud.sub.text = ""
 
 func title() -> void:
+	if night: night.over(); night = null
 	await load_city()
 	state = "title"; sim.player_active = false; player.control = false; player.visible = false
 	sim.clock.seconds = 86400.0 * 1 + 1.6 * 3600.0
@@ -92,6 +93,7 @@ func resume() -> void:
 
 func save_game(quiet := false) -> bool:
 	if sim == null or state != "play" and state != "scene": return false
+	if night: hud.note("Not in the middle of a shift."); return false
 	var d := {"v": 2, "sim": sim.save(), "hints": hints, "visit": visit, "station": station, "paper": paper_unread}
 	var f := FileAccess.open(SAVE + ".new", FileAccess.WRITE)
 	if f == null: hud.note("Could not save: the disk refused."); return false
@@ -124,7 +126,7 @@ func _process(dt: float) -> void:
 	if state in ["loading", "end"] or sim == null or world == null or get_tree().paused: return
 	dt = minf(dt, .1)
 	var eye := get_viewport().get_camera_3d().global_position if get_viewport().get_camera_3d() else Vector3.ZERO
-	if state != "scene": sim.step(dt)
+	if state != "scene" or night and night.on: sim.step(dt)
 	if state != "title": player.tick(dt)
 	actors.update(dt, eye)
 	var walkers := [player.position] if state != "title" else []
@@ -133,6 +135,7 @@ func _process(dt: float) -> void:
 	_sound(eye)
 	if state == "title": return
 	_feel(dt)
+	if night and state == "scene": night.tick(dt)
 	if state == "play":
 		if sim.held >= 0 and (sim.people[sim.held].alarm != "" or sim.people[sim.held].down()): hud.close()
 		_look()
@@ -154,7 +157,7 @@ func _keys() -> void:
 		if int(_t * 1.4) != int((_t - get_process_delta_time()) * 1.4): Sound.at("scrub", player.position, -8.0)
 
 func _unhandled_input(e: InputEvent) -> void:
-	if e.is_action_pressed("ui_cancel") and state == "play" and not hud.busy(): pause_menu(); get_viewport().set_input_as_handled()
+	if e.is_action_pressed("ui_cancel") and (state == "play" or night and night.on) and not hud.busy(): pause_menu(); get_viewport().set_input_as_handled()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and state == "play" and not auto and not hud.busy(): pause_menu()
@@ -163,10 +166,10 @@ func _hold() -> void:
 	player.control = false; used = {}; hud.prompt.text = ""
 
 func _closed() -> void:
-	if state == "play" and not get_tree().paused: _release.call_deferred()
+	if (state == "play" or night and night.on) and not get_tree().paused: _release.call_deferred()
 
 func _release() -> void:
-	if state != "play" or hud.busy(): return
+	if state != "play" and not (night and night.on) or hud.busy(): return
 	actors.talking = -1; sim.held = -1; player.control = true; player.pose = ""
 	if not auto: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -329,7 +332,7 @@ func counter(b: Dictionary) -> void:
 	match b.kind:
 		"mart":
 			o = [_buy("coffee", c.coffee, "Coffee", b, func() -> void: p.fatigue = maxf(0.0, p.fatigue - .07); Sound.ui("eat", -12.0)), _buy("sandwich", c.sandwich, "Cuban sandwich", b, _eat(.4)), _buy("soda", c.soda, "Soda", b, _eat(.08)), _buy("rags", c.rags, "Rags", b, _item("rags", 2)), _buy("bandage", c.bandage, "Bandages", b, _item("bandage")), _buy("gas", 6.0, "Can of gas for the car", b, func() -> void: p.gas = minf(1.0, p.gas + .35), p.gas > .9)]
-			if b.id == p.job_b: o.push_front(_shift_option())
+			if b.id == p.job_b: var so := _shift_option(); o.push_front(so); o.insert(1, {"text": "Let the night go by", "off": so.off, "fn": shift.bind(true)})
 		"diner", "cafe": o = [_buy("coffee", c.coffee, "Coffee", b, func() -> void: p.fatigue = maxf(0.0, p.fatigue - .07); Sound.ui("eat", -12.0)), _buy("breakfast", c.breakfast, "Eggs and toast", b, _eat(.6, .01)), _buy("dinner", c.dinner, "Plate of the day", b, _eat(.85, .02)), {"text": "Sit for an hour", "fn": pass_time.bind(60.0, "The ceiling fan turns.")}]
 		"bar", "club": o = [_buy("beer", c.beer, "Beer", b, func() -> void: p.stress = maxf(0.0, p.stress - .14); p.fatigue = minf(1.0, p.fatigue + .04); p.stability = minf(1.0, p.stability + .008); Sound.ui("eat", -12.0)), {"text": "Listen to the room for an hour", "fn": func() -> void: p.stability = minf(1.0, p.stability + .03); pass_time(60.0, "Voices. Glass. Nobody asks me anything.")}]
 		"pharmacy": o = [_buy("bandage", c.bandage, "Bandages", b, _item("bandage")), _buy("bleach", c.bleach, "Bleach", b, _item("bleach")), _buy("dye", c.dye, "Hair dye, brown", b, func() -> void: p.hair = 1; _dress()), _buy("dye", c.dye, "Hair dye, black", b, func() -> void: p.hair = 0; _dress()), _buy("glasses", c.glasses, "Reading glasses", b, func() -> void: p.glasses = true; _dress(), p.glasses)]
@@ -466,24 +469,36 @@ func sleep_until(h: float) -> void:
 func _shift_option() -> Dictionary:
 	var p := sim.player; var h := sim.clock.hour(); var day := sim.clock.weekday() if h > 12.0 else posmod(sim.clock.weekday() - 1, 7)
 	var early := h < 21.0 and h > 3.0
-	return {"text": "Start the shift" + ("   (you were fired)" if p.fired else "   (off tonight)" if day in [0, 3] else "   (starts at ten)" if early else "   (done)" if p.worked_today == sim.clock.day_index() else ""), "off": p.fired or day in [0, 3] or early or p.worked_today == sim.clock.day_index(), "fn": shift}
+	return {"text": "Start the shift" + ("   (you were fired)" if p.fired else "   (off tonight)" if day in [0, 3] else "   (starts at ten)" if early else "   (done)" if p.worked_today == sim.clock.day_index() else ""), "off": p.fired or day in [0, 3] or early or p.worked_today == sim.clock.day_index(), "fn": shift.bind(false)}
 
 const NIGHTS := [["A man buys one egg.", [["Ring it up", .0, "Ten cents. He thanks me twice."], ["Ask why one", .02, "\"Because I only need one,\" he says. I think about that until two."]]], ["A woman stands in aisle two for eleven minutes.", [["Leave her", .0, "She buys nothing. She says goodnight like she means it."], ["Ask if she's all right", .03, "\"I just like the light in here,\" she says. Me too."]]],
 	["The cooler hum stops. Then it starts again.", [["Check the back room", .01, "Boxes. A mop. The door is locked, like it was."], ["Stay at the register", -.01, "I watch the back room door for an hour. It's a door."]]], ["Someone calls the store and doesn't speak.", [["Hang up", .0, "It rings once more. Then it doesn't."], ["Say something", -.01, "\"Night Owl,\" I say. Breathing. Then a woman laughs and says wrong number."]]],
 	["A boy's father is asleep in the car outside, engine running.", [["Knock on the window", .03, "He says thank you and drives home slowly."], ["Mind the store", -.02, "The car is gone when I look again."]]], ["A customer counts out four dollars in nickels.", [["Count them with him", .02, "We lose our place. He laughs. I hear myself laugh."], ["Take his word", .01, "He's eleven cents over. I put it in the dish."]]],
 	["A drunk leans on the glass and looks at me.", [["Look back", -.02, "I look back a long time. He goes away sober."], ["Mop the floor", .01, "When I'm done he's on the curb, singing."]]]]
 
-func shift() -> void:
+
+## quick: let the night go by instead of working it on your feet.
+func shift(quick := false) -> void:
 	var p := sim.player
+	if p.blood > .2: hud.say("Manager", "What's on your shirt? Go change. Now."); p.stress = minf(1.0, p.stress + .1); return
 	p.worked_today = sim.clock.day_index(); p.on_shift = true; p.shift_start = sim.clock.seconds
 	p.weapon = "hands"; p.weapon_out = false
-	if p.blood > .2: hud.say("Manager", "What's on your shirt? Go change. Now."); p.on_shift = false; p.worked_today = -1; p.stress += .1; return
-	state = "scene"; player.control = false; hud.black_want = 1.0
+	state = "scene"; player.control = false; used = {}; hud.prompt.text = ""; hud.black_want = 1.0
 	await wait(1.0)
-	var hours := fposmod(6.0 - sim.clock.hour(), 24.0); var total := hours
-	var order := range(NIGHTS.size()); order.shuffle()
+	var total := fposmod(6.0 - sim.clock.hour(), 24.0); var worked := total
+	if quick: await _night_passes(total)
+	else: worked = await _night(total)
+	if state != "scene": return
+	var pay := snappedf(worked * PlayerState.WAGE * .82, .01); p.money += pay; p.on_shift = false
+	if worked >= total - .1: p.shifts += 1; p.missed = maxi(0, p.missed - 1) if p.shifts % 5 == 0 else p.missed
+	else: p.missed += 1; p.notes.append("I walked out of the store in the middle of the night.")
+	p.records.append({"what": "shift", "cost": 0.0, "time": p.shift_start, "end": sim.clock.seconds, "by": "time card"})
+	Sound.ui("register", -8.0); _back(); hud.say("", "%s. $%.2f in an envelope. The sky is going grey." % [sim.clock.time_text(), pay] if worked >= total - .1 else "I left the lights on and the door open. $%.2f for the hours I stood there." % pay)
+
+func _night_passes(total: float) -> void:
+	var p := sim.player; var order := range(NIGHTS.size()); order.shuffle()
 	for k in 3:
-		sim.skip(hours / 3.0 * 60.0); await get_tree().process_frame
+		sim.skip(total / 3.0 * 60.0); await get_tree().process_frame
 		if state != "scene": return
 		hud.black_want = .55; var q: Array = NIGHTS[order[k]]; var picked := [-1]; var o := []
 		for i in 2: o.append({"text": q[1][i][0], "fn": func() -> void: picked[0] = i})
@@ -492,9 +507,37 @@ func shift() -> void:
 		while picked[0] < 0 and state == "scene": await get_tree().process_frame
 		if state != "scene": return
 		var r: Array = q[1][picked[0]]; p.stability = clampf(p.stability + r[1], 0.0, 1.0); hud.black_want = 1.0; hud.say("", r[2], 3.0); await wait(3.0)
-	var pay := snappedf(total * PlayerState.WAGE * .82, .01); p.money += pay; p.shifts += 1; p.on_shift = false; p.missed = maxi(0, p.missed - 1) if p.shifts % 5 == 0 else p.missed
-	p.records.append({"what": "shift", "cost": 0.0, "time": p.shift_start, "end": sim.clock.seconds, "by": "time card"})
-	Sound.ui("register", -8.0); _back(); hud.say("", "%s. $%.2f in an envelope. The sky is going grey." % [sim.clock.time_text(), pay])
+
+var night: NightShift
+## Four stretches of the night, each lived for a few minutes. Returns hours worked.
+func _night(total: float) -> float:
+	var n := NightShift.new(); night = n; add_child(n); n.begin(self); actors.skip_place = sim.player.job_b
+	var order := range(NightShift.PEOPLE.size()); order.shuffle(); var chores := range(NightShift.CHORES.size()); chores.shuffle(); var gone := 0.0; var parts := 4; var start := sim.clock.seconds
+	player.place(n.at(1.35, 4.2), CityMap.heading(n.b, 1.0)); player.pitch = -.05; player.first = true
+	for k in parts:
+		sim.skip(maxf(0.0, start + total * [.04, .32, .60, .86][k] * 3600.0 - sim.clock.seconds) / 60.0); await get_tree().process_frame
+		if not _working(n): break
+		hud.note(sim.clock.time_text(), 4.0); hud.black_want = 0.0; n.on = true; player.control = true
+		if not auto: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		if k == 0: hint("shift", "Stay behind the counter. Ring people up when they come to it.", 8.0)
+		n.chore(chores[k])
+		while _working(n) and n._chore != "" and n.idle < 60.0: await get_tree().process_frame
+		for i in 2 if k in [1, 2] else 1:
+			if not _working(n): break
+			n.visit(k * 2 + i, order)
+			while _working(n) and n.waiting(): await get_tree().process_frame
+		if not _working(n): break
+		await wait(1.2)
+		if not _working(n): break
+		n.on = false; player.control = false; player.pose = ""; hud.close(false); hud.prompt.text = ""; hud.black_want = 1.0; await wait(1.0)
+	if state != "scene" or not is_instance_valid(n): return 0.0
+	gone = minf(total, (sim.clock.seconds - start) / 3600.0)
+	if not n.walked_out: sim.skip(maxf(0.0, total - gone) * 60.0); gone = total; player.place(n.b.outside, player.yaw)
+	hud.close(false); night = null; n.over(); hud.prompt.text = ""
+	return gone
+
+func _working(n: NightShift) -> bool:
+	return state == "scene" and is_instance_valid(n) and not n.walked_out
 
 func labor() -> void:
 	var h := sim.clock.hour(); var p := sim.player; p.worked_today = sim.clock.day_index()
@@ -625,6 +668,7 @@ func leave_town() -> void: sim.player.pay(PlayerState.PRICES.ticket); ending("le
 
 func ending(how: String) -> void:
 	if state == "end": return
+	if night: night.over(); night = null
 	state = "end"; sim.over = how; player.control = false; used = {}; hud.prompt.text = ""; Sound.quiet(); hud.hush(); hud.black_want = 1.0
 	var p := sim.player; var days := sim.clock.day_index()
 	Sound.bed("music", "music_dread", -10.0, 1.0, "Music")
@@ -651,7 +695,7 @@ func ending(how: String) -> void:
 ## --- menus ---
 func pause_menu() -> void:
 	get_tree().paused = true; _hold()
-	hud.choose("Paused", [{"text": "Back", "fn": _unpause}, {"text": "Save", "fn": func() -> void: save_game(); pause_menu()}, {"text": "Settings", "fn": func() -> void: settings_menu(pause_menu)}, {"text": "Controls", "fn": func() -> void: controls_menu(pause_menu)}, {"text": "Save and return to title", "fn": func() -> void: save_game(true); get_tree().paused = false; Sound.quiet(); title()}], "", false)
+	hud.choose("Paused", [{"text": "Back", "fn": _unpause}, {"text": "Save", "fn": func() -> void: save_game(); pause_menu()}, {"text": "Settings", "fn": func() -> void: settings_menu(pause_menu)}, {"text": "Controls", "fn": func() -> void: controls_menu(pause_menu)}, {"text": "Return to title   (tonight is lost)" if night else "Save and return to title", "fn": func() -> void: save_game(true); get_tree().paused = false; Sound.quiet(); title()}], "", false)
 
 func _unpause() -> void:
 	get_tree().paused = false; _release()

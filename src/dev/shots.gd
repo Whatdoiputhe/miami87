@@ -128,3 +128,9 @@ func fxs() -> void:
 func gun() -> void:
 	await at(23.0, Vector3(73.5, 0, 160), 0.0); g.player.first = true; g.sim.player.items["pistol"] = 1; g.sim.player.rounds = 9; g.sim.player.weapon = "pistol"; for i in 20: await get_tree().process_frame
 	Input.action_press("attack"); await get_tree().process_frame; Input.action_release("attack"); await snap("gun", 0)
+func shift() -> void:
+	await at(22.0, Vector3(73.5, 0, 160), 0.0); g.sim.clock.seconds = 86400.0 * 4 + 2.4 * 3600.0; g.auto = false; g.shift(); for i in 60: await get_tree().process_frame
+	g.night.robot = false; g.night._chore = ""; await snap("shift0", 40)
+	for i in 900: if g.night._step != "pay": await get_tree().process_frame
+	g.player.yaw = CityMap.heading(g.night.b, 1.0); await snap("shift1", 25); g.night.ring_up(); await snap("shift2", 4); g.hud._take(0); g.night.chore(0); g.night._chore = ""
+	for k in 2: g.night.chore(k); g.player.place(g.night._chore_at + Vector3(.9, 0, .6), PI * .3); g.player.pitch = -.7; await snap("chore%d" % k, 20); g.night._chore = ""

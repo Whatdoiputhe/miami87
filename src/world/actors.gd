@@ -15,6 +15,7 @@ var headlights: Array[SpotLight3D] = []
 var beacons: Array[OmniLight3D] = []
 var parked: Array = []
 var fx: Fx
+var skip_place := -1    ## the player is the one working here tonight
 var steps := 0
 var _scan := 0.0
 var _t := 0.0
@@ -99,7 +100,7 @@ func _pick(eye: Vector3) -> void:
 	var inside := map.building_at(eye)
 	var list := []
 	for n in sim.people:
-		if n.hidden or n.gone or n.stash != "" or n.act == "away": continue
+		if n.hidden or n.gone or n.stash != "" or n.act == "away" or skip_place >= 0 and n.place == skip_place: continue
 		var d := n.pos.distance_to(eye)
 		if d > RANGE: continue
 		if n.place >= 0 and n.place != inside and d > 34.0: continue

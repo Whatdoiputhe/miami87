@@ -347,3 +347,37 @@ func clear() -> void:
 					if h.collider.collision_layer & 4: continue  # cars are allowed to be crossed in front of
 					var o_: int = h.collider.shape_find_owner(h.shape); found["%.1f,%.1f" % [p.x, p.y]] = "%s %s" % [h.collider.shape_owner_get_owner(o_).position, h.collider.shape_owner_get_shape(o_, 0).size]
 	print("    ", str(found)); ok(found.is_empty(), "nothing blocks the %d walking lines (%d spots)" % [m.graph.get_point_count(), found.size()])
+
+## A night on foot: real keys, every customer, every chore, and walking out.
+func night() -> void:
+	var sim := g.sim; sim.skip(fposmod(22.2 - sim.clock.hour(), 24.0) * 60.0); while sim.clock.weekday() in [0, 3]: sim.skip(1440.0)
+	calm(); await put(sim.map.buildings[sim.player.job_b].outside); var m := sim.player.money; var over := [false]; var h0 := sim.clock.seconds
+	var run := func() -> void: await g.shift(); over[0] = true
+	run.call(); await frames(3); g.night.robot = false; var rang := 0; var chores := {}; var lines := {}; var guard := 0; var most := 0.0
+	while not over[0] and guard < 24000:
+		guard += 1; var n := g.night
+		if n == null or not n.on: await get_tree().process_frame; continue
+		if g.hud.busy(): g.hud._take(rang % 2); rang += 1; await frames(3); continue
+		if n.line != "": lines[n.line] = true
+		if n._chore != "" and not n._h:
+			chores[n._chore] = true; var to: Vector3 = n.at(1.35, 4.2) if n._carry else n._chore_at; var q := sim.map.inside_route(n.b, g.player.position, Vector3(to.x, 0, to.z)); var goal := to
+			for w: Vector3 in q: if Vector2(w.x - g.player.position.x, w.z - g.player.position.z).length() > .3: goal = w; break
+			var d := goal - g.player.position; g.player.yaw = atan2(-d.x, -d.z)
+			if n.line == "": Input.action_press("forward"); await frames(4); Input.action_release("forward")
+			elif "hold" in n.line: await press("use", 20)
+			else: await press("use", 2); await frames(3)
+			most = maxf(most, n.idle); continue
+		if n._step == "pay" and n.line == "":
+			var q := sim.map.inside_route(n.b, g.player.position, n.at(1.35, 4.2)); var goal: Vector3 = n.at(1.35, 4.2)
+			for w: Vector3 in q: if Vector2(w.x - g.player.position.x, w.z - g.player.position.z).length() > .3: goal = w; break
+			var d := goal - g.player.position; g.player.yaw = atan2(-d.x, -d.z); Input.action_press("forward"); await frames(4); Input.action_release("forward"); continue
+		if n._step == "pay": await press("use", 2)
+		await get_tree().process_frame
+	ok(over[0] and g.state == "play" and g.player.control, "the night ends and hands control back (%d frames)" % guard); ok(rang == 6, "six people rung up (%d)" % rang)
+	ok(sim.player.money - m > 20.0 and absf(fposmod(sim.clock.hour() - 6.0 + 12.0, 24.0) - 12.0) < .6, "paid $%.2f at %s" % [sim.player.money - m, sim.clock.time_text()]); ok(most < 50.0, "every chore can be reached and done: %s (longest %.0f s)" % [chores.keys(), most]); print("    ", lines.keys())
+	sim.skip(1440.0); while sim.clock.weekday() in [0, 3]: sim.skip(1440.0)
+	sim.skip(fposmod(22.2 - sim.clock.hour(), 24.0) * 60.0); calm(); over[0] = false; m = sim.player.money; run.call(); await frames(3); g.night.robot = false; guard = 0
+	while not g.night.on: await get_tree().process_frame
+	g.player.place(g.night.b.outside + Vector3(0, 0, 0), 0.0); while not over[0] and guard < 900: guard += 1; await get_tree().process_frame
+	ok(over[0] and g.state == "play" and sim.player.missed > 0 and sim.player.money - m < 12.0, "walking out ends the shift, short pay ($%.2f)" % (sim.player.money - m)); ok(g.actors.skip_place == -1 and g.night == null, "the shop is itself again")
+	g.shift(true); await frames(60); ok(g.state == "play", "the night can also just go by")

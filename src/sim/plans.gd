@@ -42,8 +42,8 @@ static func _back(p: Dictionary, w: float, v := 11.5) -> void:
 static func _mart(p: Dictionary, w: float) -> void:
 	p.lit = "fluoro"
 	for i in 3:
-		_it(p, "gondola", w * .5 - 3.6 + i * 2.9, 6.2, .9, 5.0, 1, {"goods": true})
-		_sp(p, "browse", w * .5 - 2.1 + i * 2.9, 4.8, 1); _sp(p, "browse", w * .5 - 2.1 + i * 2.9, 7.6, 3)
+		_it(p, "gondola", w * .5 - 2.3 + i * 2.8, 6.2, .9, 5.0, 1, {"goods": true})
+		_sp(p, "browse", w * .5 - .9 + i * 2.8, 4.8, 1); _sp(p, "browse", w * .5 - .9 + i * 2.8, 7.6, 3)
 	_it(p, "cooler", w * .5, 11.1, minf(w - 5.0, 12.0), .7, 0)
 	_sp(p, "browse", w * .5 - 2, 9.9, 2); _sp(p, "browse", w * .5 + 3, 9.9, 2)
 	_it(p, "counter", 2.3, 4.0, .8, 3.4, 1, {"register": true})
