@@ -38,3 +38,11 @@ All keys can be changed; a gamepad works too. Sleeping saves. So does the pause 
 - `tests/run.gd` tests the simulation: `godot --headless --path . --script tests/run.gd -- units map people`
 - `tests/play.tscn` plays the real game: `godot --headless --fixed-fps 30 --path . res://tests/play.tscn -- walk drive fight night story`
 - `tools/campaigns.sh` runs month-long careless and careful crime sprees and checks how they end.
+
+## Movement
+
+How people walk, stand, sit, talk and lie down is fitted from recordings of real people in the CMU Graphics Lab Motion Capture
+Database (mocap.cs.cmu.edu, created with funding from NSF EIA-0196217), which is free to use, in Bruce Hahne's BVH conversion.
+`tools/bake/motion.py` picks the pieces and writes `assets/people/motion.bin`; `src/people/motion.gd` plays them. Hands that do
+something (hold, reach, drive, strike) are still worked out on the spot. `tests/feet.gd` checks that feet do not slide or sink,
+`tests/fall.gd` that bodies fall and bend the way bodies do.

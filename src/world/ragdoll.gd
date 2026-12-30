@@ -13,6 +13,7 @@ var asleep := false
 var space: PhysicsDirectSpaceState3D
 var _carry := 0.0
 var age := 0.0
+var _hold: Array = []      ## legs and back that still have some strength for a moment
 
 func start(h: Human, velocity: Vector3, push: Vector3) -> void:
 	human = h
@@ -30,6 +31,28 @@ func start(h: Human, velocity: Vector3, push: Vector3) -> void:
 		var arm := Human.ARM_L if s == 0 else Human.ARM_R; var leg := Human.LEG_L if s == 0 else Human.LEG_R
 		sticks.append([arm, arm + 2, .30, .5, true]); sticks.append([leg, leg + 2, .50, .6, true]); sticks.append([Human.CHEST, leg + 1, .42, .4, true]); sticks.append([arm + 2, Human.SPINE, .20, .3, true])
 	sticks.append([Human.SHIN_L, Human.SHIN_R, .17, .5, true]); sticks.append([Human.FOOT_L, Human.FOOT_R, .15, .5, true])
+	for q: Array in [[Human.HIPS, Human.FOOT_L, .20], [Human.HIPS, Human.FOOT_R, .14], [Human.CHEST, Human.SHIN_L, .10], [Human.CHEST, Human.SHIN_R, .10], [Human.HEAD, Human.HIPS, .16]]: _hold.append([q[0], q[1], p[q[0]].distance_to(p[q[1]]), q[2]])
+
+## Knees and elbows fold one way, hips and necks only so far.
+func _limits() -> void:
+	var up := (p[Human.CHEST] - p[Human.HIPS]).normalized()
+	for s in 2:
+		var leg := Human.LEG_L if s == 0 else Human.LEG_R; var arm := Human.ARM_L if s == 0 else Human.ARM_R
+		var fore := up.cross(p[Human.LEG_R] - p[Human.LEG_L]).normalized(); _hinge(leg, fore, .5)
+		var t := (p[leg + 1] - p[leg]).normalized(); var back := -t.dot(fore) - .34  # a thigh goes about twenty degrees behind the body
+		if back > 0.0 and not pins.has(leg + 1): p[leg + 1] += fore * back * .10; p[Human.HIPS] -= fore * back * .02
+		var front := up.cross(p[Human.ARM_R] - p[Human.ARM_L]).normalized(); _hinge(arm, -front, .35)
+	var nod := p[Human.HEAD] - p[Human.NECK]; var tilt := .55 - nod.normalized().dot((p[Human.NECK] - p[Human.CHEST]).normalized())
+	if tilt > 0.0: p[Human.HEAD] += (p[Human.NECK] - p[Human.CHEST]).normalized() * tilt * .03
+
+func _hinge(a: int, way: Vector3, k: float) -> void:
+	var line := (p[a + 2] - p[a]).normalized(); var off := p[a + 1] - p[a]; off -= line * off.dot(line); var w := way - line * way.dot(line)
+	if w.length() < .35: return  # looking along the limb: no telling which way it bends
+	w = w.normalized(); var wrong := -off.dot(w)
+	if wrong <= 0.0: return
+	if not pins.has(a + 1): p[a + 1] += w * wrong * k
+	if not pins.has(a): p[a] -= w * wrong * k * .3
+	if not pins.has(a + 2): p[a + 2] -= w * wrong * k * .5
 
 func _stick(a: int, b: int, k: float) -> void:
 	sticks.append([a, b, p[a].distance_to(p[b]), k, false])
@@ -48,7 +71,11 @@ func step() -> void:
 		var v := (p[i] - o[i]) * .985
 		if v.length() > .25: v = v.normalized() * .25
 		o[i] = p[i]; p[i] += v + Vector3(0, -9.8 / 3600.0, 0)
+	if age < .8 and pins.is_empty():  # going down: the legs give way, they do not vanish
+		for s: Array in _hold:
+			var d := p[s[1]] - p[s[0]]; var l := maxf(d.length(), .01); var c: Vector3 = d * ((l - s[2]) / l * s[3] * (1.0 - age / .8)); p[s[0]] += c; if s[1] not in [Human.FOOT_L, Human.FOOT_R]: p[s[1]] -= c
 	for it in 8:
+		if it % 2 == 0: _limits()
 		for s: Array in sticks:
 			var d := p[s[1]] - p[s[0]]; var l := d.length()
 			if l < 1e-5 or s[4] and l > s[2]: continue
@@ -98,8 +125,11 @@ func pose() -> void:
 	for b: int in [Human.ARM_L, Human.ARM_R, Human.LEG_L, Human.LEG_R]:
 		var base := top if b in [Human.ARM_L, Human.ARM_R] else g[0]
 		g[b] = _arc(base, (Human.JOINT[b + 1] - Human.JOINT[b]).normalized(), l[b + 1] - l[b])
+		if b in [Human.LEG_L, Human.LEG_R]:  # the kneecap faces the way the knee is bent
+			var line := (l[b + 2] - l[b]).normalized(); var off := l[b + 1] - l[b]; off -= line * off.dot(line)
+			g[b] = Human._aim_bone(Human.JOINT[b + 1] - Human.JOINT[b], l[b + 1] - l[b], (g[b] * Vector3.FORWARD).lerp(off.normalized(), smoothstep(.02, .10, off.length())))
 		g[b + 1] = _arc(g[b], (Human.JOINT[b + 2] - Human.JOINT[b + 1]).normalized(), l[b + 2] - l[b + 1])
-		g[b + 2] = g[b + 1]
+		g[b + 2] = g[b + 1] * (Quaternion(Vector3.UP, (.35 if b == Human.LEG_L else -.35)) * Quaternion(Vector3.RIGHT, -.5) if b in [Human.LEG_L, Human.LEG_R] else Quaternion.IDENTITY)  # feet go slack
 	sk.set_bone_pose_position(0, l[0])
 	for i in 17:
 		var q: int = Human.PARENT[i]

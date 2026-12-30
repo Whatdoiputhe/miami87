@@ -79,7 +79,7 @@ def arm(p, k, sex, fat):
     m = (1.0 if sex == "m" else .82) + fat
     a, b, c = J["arm_" + k], J["fore_" + k], J["hand_" + k]
     d = smin(cone(p, a, b, .056 * m, .041 * m), cone(p, b, c, .042 * m, .026 * m), .02)
-    return smin(d, ell(p, a + [0, -.005, 0], np.array([.062, .066, .062]) * m), .03)
+    return smin(d, ell(p, a + [0, -.005, 0], np.array([.058, .058, .060]) * m), .03)
 
 
 def hand(p, k):
@@ -135,7 +135,7 @@ def body_parts(o):
     top = o["top"]
     sleeve = {"tee": .72, "guayabera": .80, "suit": 1.0, "jacket": 1.0, "tank": 0, "dress": .55, "blouse": 1.0, "cop": .78, "track": 1.0, "coat": 1.0}[top]
     loose = {"tee": .012, "guayabera": .020, "suit": .024, "jacket": .028, "tank": .007, "dress": .009, "blouse": .012, "cop": .013, "track": .020, "coat": .026}[top]
-    hem = {"tee": .86, "guayabera": .78, "suit": .76, "jacket": .90, "tank": .90, "dress": .52, "blouse": .93, "cop": .94, "track": .88, "coat": .55}[top]
+    hem = {"tee": .89, "guayabera": .78, "suit": .76, "jacket": .90, "tank": .96, "dress": .52, "blouse": .93, "cop": .94, "track": .88, "coat": .55}[top]
     if hem < .75:  # skirts and long coats flare out instead of following each leg
         flare = [(hem, .215 + fat, .175, .175), (.70, .195 + fat, .145, .155), (.90, .180 + fat * .5, .115 + fat * .5, .135), (1.0, .150, .095, .10)]
     elif hem < .92:
@@ -159,15 +159,17 @@ def body_parts(o):
         d = d - loose + folds(p, .0022)
         neck = np.maximum(ell(p, (0, 1.515, -.045), (.066, .070 if top not in ("suit", "tank", "jacket") else .115, .10)), -10)
         d = np.maximum(d, -neck)
+        if top in ("suit", "jacket"):  # open at the front, down to the first button
+            d = np.maximum(d, -np.maximum(np.maximum(np.abs(p[..., 0]) - .072 * np.clip((p[..., 1] - 1.13) / .27, 0, 1), p[..., 2] + .02), 1.13 - p[..., 1]))
         if top == "tank":
             for k in "lr":
                 d = np.maximum(d, -ell(p, J["arm_" + k] + [0, -.02, 0], (.060, .085, .15)))
         return np.maximum(d, hem - p[..., 1])
     parts.append((TOP, 1.0, garment, ((-.64, hem - .02, -.32), (.64, 1.54, .30)), .012, o.get("tris", 950)))
     if top in ("suit", "jacket"):  # shirt front, and lapels as a darker rim
-        parts.append((RAW, (.86, .85, .80), lambda p: np.maximum(T(p) - .012, np.maximum(np.abs(p[..., 0]) - .060 * np.clip((p[..., 1] - 1.10) / .3, 0, 1), np.maximum(p[..., 2], 1.12 - p[..., 1]))) , ((-.09, 1.08, -.25), (.09, 1.52, .02)), .010, 90))
+        parts.append((RAW, (.86, .85, .80), lambda p: np.maximum(T(p) - .012, np.maximum(np.abs(p[..., 0]) - .085 * np.clip((p[..., 1] - 1.10) / .3, 0, 1), np.maximum(p[..., 2], 1.12 - p[..., 1]))) , ((-.11, 1.08, -.25), (.11, 1.52, .02)), .010, 110))
     if top == "suit" and o.get("tie"):
-        parts.append((RAW, o["tie"], lambda p: cone(p, (0, 1.435, -.098), (0, 1.13, -.145 - fat * .6), .010, .020), ((-.05, 1.08, -.26), (.05, 1.47, -.05)), .008, 50))
+        parts.append((RAW, o["tie"], lambda p: np.maximum(np.maximum(T(p) - .021, .006 - T(p)), np.maximum(np.maximum(np.abs(p[..., 0]) - np.interp(p[..., 1], [1.10, 1.16, 1.41, 1.42, 1.45], [.012, .024, .012, .017, .017]), p[..., 2] + .03), np.maximum(1.10 - p[..., 1], p[..., 1] - 1.45))), ((-.05, 1.08, -.26), (.05, 1.47, -.05)), .008, 50))
     if top == "cop":
         parts.append((RAW, (.80, .66, .28), lambda p: ell(p, (-.075, 1.32, -.140), (.020, .026, .010)), ((-.11, 1.28, -.17), (-.04, 1.36, -.12)), .006, 30))
     if top == "cop" or o.get("belt"):
@@ -199,7 +201,7 @@ def body_parts(o):
             parts.append((SKIN, 1.0, lambda p, k=k, lo=lo: np.maximum(arm(p, k, sex, fat), (lo - along(p, J["arm_" + k], J["fore_" + k])) * .28), box, .011, 230))
         parts.append((SKIN, 1.0, lambda p, k=k: hand(p, k), ((min(hx, hx + sg * .15) - .04, .86, -.09), (max(hx, hx + sg * .15) + .04, 1.07, .07)), .0055, 190))
     neck_box = ((-.17, 1.28, -.16), (.17, 1.56, .13))
-    chest_skin = lambda p: np.maximum(smin(T(p), cone(p, J["neck"] + [0, -.03, 0], J["head"] + [0, .01, 0], .054 if sex == "m" else .045, .050 if sex == "m" else .043), .03), 1.30 - p[..., 1])
+    chest_skin = lambda p: np.maximum(smin(T(p), cone(p, J["neck"] + [0, -.03, 0], J["head"] + [0, .01, 0], .054 if sex == "m" else .045, .050 if sex == "m" else .043), .03), np.maximum(1.30 - p[..., 1], np.abs(p[..., 0]) - np.interp(p[..., 1], [1.30, 1.40, 1.44], [.075, .085, .12])))
     if top == "tank":
         neck_box = ((-.25, 1.10, -.20), (.25, 1.56, .16))
         chest_skin = lambda p: np.maximum(smin(T(p), cone(p, J["neck"] + [0, -.03, 0], J["head"] + [0, .01, 0], .054 if sex == "m" else .045, .050 if sex == "m" else .043), .03), 1.12 - p[..., 1])
@@ -348,7 +350,7 @@ def weights(p, is_head):
     share = {k: np.exp(-np.maximum(v, -.03) / .016) for k, v in d.items()}
     for k, s in (("l", -1), ("r", 1)):
         share["g" + k] *= st(.97, .84, y) * (st(-.05, .03, p[:, 0] * s) if True else 1)
-        share["a" + k] *= st(.09, .20, p[:, 0] * s + (1.40 - y) * .15)
+        share["a" + k] *= st(.075, .235, p[:, 0] * s + (1.40 - y) * .15)
     share["t"] *= st(.76, .90, y) + 1e-6
     tot = sum(share.values())
     w = np.zeros((len(p), 17))
@@ -400,6 +402,8 @@ def paint(region, tint, p, n, spec, is_head):
             st = np.clip((-.040 - q[:, 1]) / .03, 0, 1) * (q[:, 2] < .0) * (q[:, 1] > -.11)
             c *= 1 - st[:, None] * np.array([.20, .17, .13])
         c *= (1 - .35 * np.clip((-.090 - q[:, 1]) / .05, 0, 1))[:, None]
+    if region == SKIN and not is_head:  # the neck darkens towards the jaw by as much as the head's own neck does
+        c *= (1 - .35 * np.clip((p[:, 1] - 1.44) / .07, 0, 1) * (np.abs(p[:, 0]) < .09))[:, None]
     if region in (TOP, BOTTOM):
         c *= (.90 + .10 * np.clip(n[:, 1] * 1.5 + .5, 0, 1))[:, None]
         under = np.exp(-((np.abs(p[:, 0]) - .19) / .035) ** 2 - ((p[:, 1] - 1.30) / .07) ** 2)
@@ -436,10 +440,10 @@ def bake(path, parts, spec, is_head, scale=1.0):
 
 BODIES = {
     "m_guayabera": dict(sex="m", fat=.02, top="guayabera", bottom="trousers", placket=1),
-    "m_tee": dict(sex="m", fat=0, top="tee", bottom="trousers", belt=1),
+    "m_tee": dict(sex="m", fat=0, top="tee", bottom="trousers"),
     "m_tank": dict(sex="m", fat=0, top="tank", bottom="shorts"),
     "m_suit": dict(sex="m", fat=.01, top="suit", bottom="trousers", tie=(.36, .10, .12)),
-    "m_jacket": dict(sex="m", fat=0, top="jacket", bottom="trousers", belt=1),
+    "m_jacket": dict(sex="m", fat=0, top="jacket", bottom="trousers"),
     "m_heavy": dict(sex="m", fat=.075, top="guayabera", bottom="trousers", placket=1),
     "m_track": dict(sex="m", fat=.02, top="track", bottom="flare"),
     "m_cop": dict(sex="m", fat=.03, top="cop", bottom="trousers"),

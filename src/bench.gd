@@ -40,7 +40,9 @@ func _look(what: String, hour: float, at: Vector3, yaw: float, rain: float) -> v
 		else: p.yaw += get_process_delta_time() * .5
 		var now := Time.get_ticks_usec(); var run_ := (now - t0) / 1e6
 		seen += 1
-		if from == 0.0: first = maxf(first, (now - last) / 1000.0); if run_ > warm and seen > 12: from = run_
+		if from == 0.0:
+			first = maxf(first, (now - last) / 1000.0)
+			if run_ > warm and seen > 12: from = run_
 		else: times.append((now - last) / 1000.0); calls = maxf(calls, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)); loud = maxf(loud, maxf(AudioServer.get_bus_peak_volume_left_db(0, 0), AudioServer.get_bus_peak_volume_right_db(0, 0)))
 		last = now
 		if from > 0.0 and run_ - from > HOLD - warm and times.size() > 3: break

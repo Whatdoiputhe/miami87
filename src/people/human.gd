@@ -1,6 +1,6 @@
 class_name Human
 extends Node3D
-## A person on screen: generated mesh, shared skeleton and procedural movement.
+## A person on screen: generated mesh, shared skeleton, recorded movement (motion.gd) and hands that do things.
 ## Legs are solved from where the feet are planted, so feet cannot slide on straight walks.
 
 const BONES := ["hips", "spine", "chest", "neck", "head", "arm_l", "fore_l", "hand_l", "arm_r", "fore_r", "hand_r",
@@ -52,6 +52,12 @@ var foot_world: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var foot_planted: Array[bool] = [true, true]
 signal stepped(left: bool)
 
+var motion := Motion.new()
+var gait := ""            ## this person's own walk; empty picks one by habit
+var anchored := false      ## seen through these eyes: the neck stays under the camera however the body moves
+var _shift := Vector3.ZERO
+var _run := 0.0; var _running := false; var _rest: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+var _real := 0.0           ## how much of the pose is recorded rather than worked out
 var _phase := 0.0
 var _time := 0.0
 var _global: Array[Quaternion] = []
@@ -124,7 +130,7 @@ func _init() -> void:
 	# Arms hang from slightly lower than they were sculpted, which keeps shoulders sloped.
 	for bone: int in [ARM_L, ARM_R]:
 		var side := -1.0 if bone == ARM_L else 1.0
-		skeleton.set_bone_pose_position(bone, JOINT[bone] - JOINT[CHEST] + Vector3(-side * .016, -.030, 0))
+		skeleton.set_bone_pose_position(bone, JOINT[bone] - JOINT[CHEST] + Vector3(-side * .021, -.044, 0))
 	if _skin == null:
 		_skin = Skin.new()
 		for i in BONES.size():
@@ -149,7 +155,7 @@ func _init() -> void:
 
 ## look: {body, head, skin, top, top2, bottom, hair, shoe, pattern, height}
 func dress(look: Dictionary) -> void:
-	_look_data = look
+	_look_data = look; _skirt = str(look.body) in ["f_dress", "f_heavy"]
 	_apply_meshes()
 	for key: String in ["skin", "top", "top2", "bottom", "hair", "shoe"]:
 		if look.has(key):
@@ -161,6 +167,7 @@ func dress(look: Dictionary) -> void:
 	skeleton.scale = Vector3.ONE * height
 
 var _look_data := {}
+var _skirt := false
 
 func set_far(far: bool) -> void:
 	if far != _far:
@@ -198,7 +205,9 @@ func animate(delta: float, velocity: float) -> void:
 	var v := maxf(velocity, 0.0) / height
 	var sv := maxf(_smooth_speed, 0.0) / height
 	var moving := smoothstep(0.05, 0.6, sv)
-	var run := smoothstep(2.4, 3.8, sv)
+	# Nobody half runs: past a certain speed the body changes over, and changes back a little lower.
+	_running = sv > (2.2 if _running else 2.6); _run = move_toward(_run, 1.0 if _running else 0.0, delta * 4.5) if _time > delta * 1.5 else 1.0 if _running else 0.0
+	var run := _run * _run * (3.0 - 2.0 * _run)
 	var yaw_now := global_rotation.y if is_inside_tree() else 0.0
 	var turn := clampf(wrapf(yaw_now - _yaw, -PI, PI) / maxf(delta, .001), -6.0, 6.0); _yaw = yaw_now
 	_turn = lerpf(_turn, turn, 1.0 - exp(-8.0 * delta))
@@ -206,7 +215,8 @@ func animate(delta: float, velocity: float) -> void:
 	_march = move_toward(_march, 1.0 if v < .1 and absf(_turn) > .7 else 0.0, delta * 5.0)
 	_still = 0.0 if v > .05 or action != "" else _still + delta
 	_flinch = maxf(0.0, _flinch - delta * 2.4); kick = maxf(0.0, kick - delta * 6.0); _use = maxf(0.0, _use - delta * 1.7)
-	var stride := (0.80 + 0.45 * v) * (1.0 - .22 * elderly - .15 * tired * (1.0 - run) - .12 * hurt_leg)
+	var walk := _walk_clip(); var wc: Motion.Clip = Motion.clips[walk]; var rc: Motion.Clip = Motion.clips["run_a" if habit % 2 == 0 else "run_b"]
+	var stride := lerpf(wc.stride * clampf(pow(maxf(v, .05) / wc.pace, .5), .35, 1.45), rc.stride * clampf(pow(maxf(v, .05) / rc.pace, .6), .5, 1.6), run)
 	var duty := lerpf(0.62, 0.36, run) + .05 * elderly
 	var before := _phase
 	if v > 0.03:
@@ -229,6 +239,13 @@ func animate(delta: float, velocity: float) -> void:
 	var kneel := _weight("scrub", action == "scrub", delta, 4.0)
 	var lie := _weight("lie", action == "lie" or action == "dead", delta, 2.2)
 	var drag := _weight("drag", action == "drag", delta, 4.0)
+	_real = move_toward(_real, 0.0 if action in ["scrub", "drag", "sit_car"] or sneaking > .5 else 1.0, delta * 4.0) if _time > delta * 1.5 else 1.0
+	var real := _real * _real * (3.0 - 2.0 * _real)
+	var seated := action == "sit" or action == "eat"
+	if seated and _time <= delta * 1.5: _blend["sit"] = 1.0; sit = 1.0
+	if real > 0.0:
+		motion.stay(_stay_clip(seated), habit % 2 == 1 and action not in ["eat", "lie"], delta, habit * .37, moving > .995, _far)
+		motion.go(walk, _phase, moving * (1.0 - run), stride / wc.stride, travel); motion.go(rc.name, _phase, moving * run, stride / rc.stride, travel)
 	hips_pos.y = lerpf(hips_pos.y, .52, sit)
 	hips_pos.y = lerpf(hips_pos.y, .38, kneel)
 	var hit := _attack(delta)
@@ -247,6 +264,18 @@ func animate(delta: float, velocity: float) -> void:
 	_pose(SPINE, _global[HIPS] * Quaternion(Vector3.RIGHT, -lean * .4) * Quaternion(Vector3.BACK, -hip_roll * .9) * Quaternion(Vector3.UP, -twist * .5))
 	_pose(CHEST, _global[SPINE] * Quaternion(Vector3.RIGHT, -lean * .45 - breath) * Quaternion(Vector3.BACK, -hip_roll * .7) * Quaternion(Vector3.UP, -twist * .9))
 
+	var jolt := -(_flinch * .5 + clampf(_push * .02, -.10, .12) * (1.0 - sit) + .34 * sin(motion.fade * PI) * motion.rise + .10 * scared * moving) - hit.y * .22
+	var add := Quaternion(Vector3.RIGHT, jolt) * Quaternion(Vector3.BACK, bank + drunk * sin(_time * 1.3) * .09) * Quaternion(Vector3.UP, -hit.x * .8 - _flinch * .3)
+	if real > 0.0:
+		var hp := motion.hips + Vector3(drunk * sin(_time * 1.7) * .06, -.05 * _flinch - .05 * _stance - .03 * absf(hit.y), -.10 * maxf(hit.y, 0.0) + .05 * maxf(-hit.y, 0.0))
+		for i in 2:  # never let a leg run out of length
+			var d := hp + motion.bones[HIPS] * (JOINT[LEG_L + i * 3] - JOINT[HIPS]) - motion.feet[i]; var flat := d.x * d.x + d.z * d.z
+			hp.y -= maxf(0.0, d.y - sqrt(maxf(.6948 - flat, .01)))
+		hips_pos = hips_pos.lerp(hp, real)
+		_pose(HIPS, _global[HIPS].slerp(Quaternion.IDENTITY.slerp(add, .25) * motion.bones[HIPS], real))
+		_pose(SPINE, _global[SPINE].slerp(Quaternion.IDENTITY.slerp(add, .6) * motion.bones[SPINE], real))
+		_pose(CHEST, _global[CHEST].slerp(add * Quaternion(Vector3.RIGHT, -breath) * motion.bones[CHEST], real))
+
 	# Head keeps level and tracks what matters.
 	var want := Vector2.ZERO
 	if look_target != Vector3.INF and is_inside_tree():
@@ -262,6 +291,13 @@ func animate(delta: float, velocity: float) -> void:
 	_pose(NECK, upright * Quaternion(Vector3.UP, _look.x * .45) * Quaternion(Vector3.RIGHT, _look.y * .4))
 	_pose(HEAD, upright * Quaternion(Vector3.UP, _look.x) * Quaternion(Vector3.RIGHT, _look.y - .10 * tired - .12 * scared))
 
+	if real > 0.0:  # with nothing to look at, the head does what the recorded one did
+		var free_ := real * (1.0 - _weight("watch", look_target != Vector3.INF or scared > .5, delta, 3.0))
+		var half := Quaternion.IDENTITY.slerp(add, .4)
+		_pose(NECK, _global[NECK].slerp(half * motion.bones[NECK], maxf(free_, real * .5))); _pose(HEAD, _global[HEAD].slerp(half * motion.bones[HEAD], free_))
+
+	_shift = Vector3.ZERO
+	if anchored: var n := _chest(hips_pos) + _global[CHEST] * (JOINT[NECK] - JOINT[CHEST]); _shift = Vector3(-n.x, 0, .045 - n.z)
 	_arms(delta, hips_pos, moving, run, crouch, sit, kneel, drag, hit, aim_w)
 
 	for side in 2:
@@ -274,7 +310,7 @@ func animate(delta: float, velocity: float) -> void:
 		var p: int = PARENT[i]
 		skeleton.set_bone_pose_rotation(i, _global[i] if p < 0 else _global[p].inverse() * _global[i])
 	skeleton.rotation.x = lie * PI * .5
-	skeleton.position = Vector3(0, .13 * lie, -.85 * lie * height)
+	skeleton.position = Vector3(0, .13 * lie, -.85 * lie * height) + _shift * height
 
 
 func _pose(bone: int, q: Quaternion) -> void:
@@ -317,7 +353,7 @@ func _attack(delta: float) -> Vector2:
 func _reach(side: int, hips_pos: Vector3, to: Vector3, w: float, pole: Vector3, fingers := Vector3.ZERO, palm := Vector3.ZERO, wrist := 0.0) -> void:
 	if w <= .001: return
 	var s := -1.0 if side == 0 else 1.0; var arm := ARM_L if side == 0 else ARM_R
-	var from := _chest(hips_pos) + _global[CHEST] * (JOINT[arm] - JOINT[CHEST] + Vector3(-s * .016, -.030, 0))
+	var from := _chest(hips_pos) + _global[CHEST] * (JOINT[arm] - JOINT[CHEST] + Vector3(-s * .021, -.044, 0))
 	var d := to - from; var l := clampf(d.length(), .16, .528); var dir := d.normalized()
 	var p := (pole - dir * pole.dot(dir)).normalized(); var along := (UPPER * UPPER - LOWER * LOWER + l * l) / (2.0 * l)
 	var elbow := dir * along + p * sqrt(maxf(UPPER * UPPER - along * along, 0.0)); var axis := p.cross(dir).normalized()
@@ -367,20 +403,34 @@ func _arms(delta: float, hips_pos: Vector3, moving: float, run: float, crouch: f
 		var down := Quaternion(Vector3.BACK, -s * PI * .25)  # the mesh is sculpted with arms 45 degrees out
 		var fore := q * Quaternion(Vector3.UP, s * .25) * Quaternion(Vector3.RIGHT, bend)
 		_pose(arm, q * down); _pose(arm + 1, fore * down); _pose(arm + 2, fore * Quaternion(Vector3.RIGHT, .06 + .08 * sin(_phase * TAU + (0.0 if side == 0 else PI) - 1.1) * moving) * down)
+		var real := _real * (1.0 - hurt_arm * .9 if side == 0 else 1.0 - .5 * moving if hold else 1.0) * (1.0 - .28 * talk)
+		if real > 0.0:
+			var turn_ := c * (motion.bones[CHEST] as Quaternion).inverse()
+			for i in 3: _pose(arm + i, _global[arm + i].slerp(turn_ * motion.bones[arm + i], real))
 		var out_dir := Vector3(s, 0, 0)
 		if idle > 0.0:
 			match habit % 4:
 				1: _reach(side, hips_pos, chest + c * (Vector3(.115, .00, -.185) if side == 0 else Vector3(-.12, .035, -.215)), idle, Vector3(s * .8, -1, .1), c * Vector3(-s, .12, .1), c * Vector3(0, 0, 1))  # folded arms
-				2: if side == 1: _reach(side, hips_pos, hips_pos + _global[HIPS] * Vector3(.20, .075, .02), idle, Vector3(1, 0, .7), Vector3(-.5, -.5, -.8), Vector3(-1, 0, .3))  # hand on hip
+				2: if side == 1 and _real < .5: _reach(side, hips_pos, hips_pos + _global[HIPS] * Vector3(.20, .075, .02), idle, Vector3(1, 0, .7), Vector3(-.5, -.5, -.8), Vector3(-1, 0, .3))  # hand on hip
 				3: _reach(side, hips_pos, hips_pos + _global[HIPS] * Vector3(s * .185, -.01, -.05), idle, Vector3(s * .7, 0, 1), Vector3(-s * .25, -1, -.25), Vector3(-s, 0, 0))  # pockets
-		if talk > 0.0:
+		if talk * (1.0 - _real) > 0.0:
 			var a := maxf(0.0, sin(_time * 1.9 + s * .8) * sin(_time * .7 + habit)) * (1.0 if side == 1 else .75)
 			_reach(side, hips_pos, chest + level * Vector3(s * (.15 + .06 * a), -.13 + .17 * a + .02 * sin(_time * 7.0), -.24 - .07 * a), talk * smoothstep(.05, .35, a), Vector3(s * .5, -1, .5), level * Vector3(-s * .25, .35, -1), level * Vector3(-s * .6, .8, 0)); curl[side] = lerpf(curl[side], .15, talk)
+		curl[side] = lerpf(curl[side], .22, talk * _real)
 		if work > 0.0:
 			var t := _time * 2.3 + (0.0 if side == 0 else 2.2)
 			_reach(side, hips_pos, chest + level * Vector3(s * .13 + .05 * sin(t), -.17 + .035 * maxf(0.0, sin(t * 1.7)), -.36 + .05 * cos(t)), work, Vector3(s, -.6, .4), level * Vector3(-s * .3, -.25, -1), Vector3.DOWN); curl[side] = lerpf(curl[side], .45, work)
-		if sit > 0.0 and drive < 1.0:
-			_reach(side, hips_pos, hips_pos + Vector3(s * .115, .105, -.27), sit * (1.0 - drive), Vector3(s, -.2, .5), Vector3(-s * .25, -.18, -1), Vector3.DOWN)
+		if sit * (1.0 - _real) > 0.0 and drive < 1.0:
+			_reach(side, hips_pos, hips_pos + Vector3(s * .115, .105, -.27), sit * (1.0 - drive) * (1.0 - _real), Vector3(s, -.2, .5), Vector3(-s * .25, -.18, -1), Vector3.DOWN)
+		if sit > 0.0 and real > 0.0:  # hands rest on the legs, not in them
+			var wrist := chest + c * (JOINT[arm] - JOINT[CHEST] + Vector3(-s * .021, -.044, 0)) + _global[arm] * (JOINT[arm + 1] - JOINT[arm]) + _global[arm + 1] * (JOINT[arm + 2] - JOINT[arm + 1]); var push := Vector3.ZERO
+			for k: int in [LEG_L, LEG_R]:
+				var a := hips_pos + _global[HIPS] * (JOINT[k] - JOINT[HIPS]); var b := a + (motion.bones[k] as Quaternion) * (JOINT[k + 1] - JOINT[k]); var u := clampf((wrist - a).dot(b - a) / (b - a).length_squared(), 0.0, 1.05)
+				var d := wrist - a.lerp(b, u); var room := lerpf(.135, .098, u) + (.055 if _skirt else 0.0) - d.length()
+				if room > 0.0 and d.y > -.09: push += (d.normalized() + Vector3(0, 1.2, 0)).normalized() * room
+			_rest[side] = _rest[side].lerp(push.limit_length(.16), 1.0 - exp(-7.0 * delta)) if _time > delta * 1.5 else push.limit_length(.16)
+			var touch := smoothstep(.0, .05, _rest[side].length())
+			if touch > .01: _reach(side, hips_pos, wrist + _rest[side], sit * real * touch, _global[arm] * Vector3(s * .5, 0, 1) + Vector3(s * .4, -.2, .2), _global[arm + 2] * down.inverse() * Vector3(0, -1, 0), _global[arm + 2] * down.inverse() * Vector3(-s, 0, 0))
 		if side == 1 and eat > 0.0:
 			var bite := smoothstep(.1, .8, sin(_time * 1.1 + habit))
 			_reach(side, hips_pos, (chest + Vector3(.10, -.10, -.36)).lerp(head + hq * Vector3(.05, -.02, -.20), bite), eat, Vector3(1, -.8, .2), Vector3(-.45, .2 + .4 * bite, -.8 + .7 * bite), Vector3(-.4, -.6 + .5 * bite, bite * .8)); curl[1] = lerpf(curl[1], .9, eat)
@@ -403,7 +453,7 @@ func _arms(delta: float, hips_pos: Vector3, moving: float, run: float, crouch: f
 			if weapon == "pistol": at = chest + level * (Vector3(.10, .175, -.40) if side == 1 else Vector3(.02, .13, -.37))
 			_reach(side, hips_pos, at + Vector3(0, sin(_time * 1.6) * .006, 0), ready, Vector3(s * .7, -1, .3), level * (Vector3(0, .05, -1) if side == 1 else Vector3(.5, .1, -.85)) if weapon == "pistol" else Vector3.ZERO, level * Vector3(-s, 0, 0))
 		if aim > 0.0:
-			var tilt := Quaternion(Vector3.RIGHT, aim_pitch + kick * .16); var hold_at := Vector3(.055, 1.555, 0) + Vector3(0, 0, .02)
+			var tilt := Quaternion(Vector3.RIGHT, aim_pitch + kick * .16); var hold_at := Vector3(.055, 1.555, .02) - _shift
 			_reach(side, hips_pos, hold_at + tilt * (Vector3(0, -.03, -.46 + kick * .05) if side == 1 else Vector3(-.065, -.055, -.43 + kick * .05)), aim, Vector3(s * .7, -1, .2), tilt * (Vector3(0, 0, -1) if side == 1 else Vector3(.5, .1, -.85)), tilt * Vector3(-s, 0, 0)); curl[side] = lerpf(curl[side], 1.35, aim)
 		if swing > 0.0:
 			_reach(side, hips_pos, chest + level * ((_right + (Vector3(.05, .15, 0) if ready_hand else Vector3.ZERO)) if side == 1 else _left), swing, Vector3(s * .8, -.8, .4), Vector3.ZERO, Vector3.ZERO, -.35 if armed and side == 1 else 0.0); curl[side] = lerpf(curl[side], 1.4, swing)
@@ -450,9 +500,11 @@ func _leg(side: int, hips_pos: Vector3, v: float, stride: float, duty: float, ru
 	target = idle.lerp(target, moving)
 	pitch *= moving
 	planted = planted or moving < .5
+	var real := _real * _real * (3.0 - 2.0 * _real)
+	target = target.lerp(motion.feet[side].lerp(Vector3(rest.x * 1.45, rest.y, rest.z + s * .17), _stance * .8), real)
 	foot_planted[side] = planted
 	if sit > 0.0:
-		target = target.lerp(Vector3(rest.x * 1.1, rest.y, -.42 if action != "sit_car" else -.62), sit); pitch *= 1.0 - sit
+		target = target.lerp(Vector3(rest.x * 1.1, rest.y, -.42 if action != "sit_car" else -.62), sit * (1.0 - real)); pitch *= 1.0 - sit
 	if kneel > 0.0:
 		target = target.lerp(Vector3(rest.x * 1.4, .10, .40), kneel)
 		pitch = lerpf(pitch, 1.1, kneel)
@@ -463,6 +515,7 @@ func _leg(side: int, hips_pos: Vector3, v: float, stride: float, duty: float, ru
 	var d := clampf(to.length(), .12, (a + b) * .9995)
 	var dir := to.normalized()
 	var pole := Vector3(s * .06, 0, -1)
+	if real > 0.0: pole = pole.lerp(motion.bones[leg] * Vector3(0, 0, -1), real)
 	var side_axis := (pole - dir * pole.dot(dir)).normalized()
 	var along := (a * a - b * b + d * d) / (2.0 * d)
 	var knee := hip + dir * along + side_axis * sqrt(maxf(a * a - along * along, 0.0))
@@ -470,6 +523,7 @@ func _leg(side: int, hips_pos: Vector3, v: float, stride: float, duty: float, ru
 	_pose(leg, _aim_bone(JOINT[leg + 1] - JOINT[leg], knee - hip, side_axis))
 	_pose(leg + 1, _aim_bone(JOINT[leg + 2] - JOINT[leg + 1], ankle - knee, side_axis))
 	_pose(leg + 2, Quaternion(Vector3.UP, -s * (.12 + .15 * _stance)) * Quaternion(Vector3.RIGHT, -pitch))
+	if real > 0.0: _pose(leg + 2, _global[leg + 2].slerp(motion.bones[leg + 2], real * (1.0 - _stance * .6)))
 	foot_world[side] = ankle
 
 
@@ -499,3 +553,21 @@ func bleeding_step(moved: float) -> bool:
 	_trail += moved
 	if _trail > 1.3: _trail = 0.0; return true
 	return false
+
+## Which recording suits this body right now.
+func _walk_clip() -> String:
+	if hurt_leg > .25: return "walk_limp"
+	if scared > .6: return "walk_scared"
+	if elderly > .7: return "walk_old"
+	if drunk > .3 or tired > .55 or elderly > .3: return "walk_low"
+	return gait if gait != "" else Motion.WALK[habit % Motion.WALK.size()]
+
+func _stay_clip(seated: bool) -> String:
+	if action == "lie" or action == "dead": return "lie_knees" if habit % 2 == 0 and action == "lie" else "lie_back"
+	var shift := int(_time / (24.0 + habit % 13) + habit * .61)  # people do not hold one pose all evening
+	if action == "eat": return Motion.EAT[(habit + shift) % Motion.EAT.size()]
+	if seated: return Motion.SIT_SKIRT[(habit + shift) % Motion.SIT_SKIRT.size()] if _skirt else Motion.SIT[(habit + shift) % Motion.SIT.size()]
+	if action == "talk": return "talk_a" if (habit + shift) % 2 == 0 else "talk_b"
+	if weapon != "hands": return "stand_rest"
+	if scared > .5: return "stand_scared"
+	return Motion.STAND[(habit + shift) % Motion.STAND.size()]

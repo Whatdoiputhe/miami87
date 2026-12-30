@@ -381,7 +381,7 @@ func _body(dt: float) -> void:
 	for w: Dictionary in st.wounds: if w.region == "leg": leg += w.severity
 	human.hurt_leg = minf(leg * 2.0, 1.0)
 	human.set_blood(st.blood * (1.0 if Settings.v.gore == 1 else .4))
-	human.look_target = Vector3.INF
+	human.look_target = Vector3.INF; human.anchored = first and st.dragging < 0 and not scrubbing
 	human.weapon = st.weapon if st.dragging < 0 and not scrubbing and pose == "" else "hands"; human.aim_pitch = pitch
 	human.ready_hand = control and st.weapon != "hands" and st.dragging < 0 and (first and not st.running or Input.is_action_pressed("aim"))
 	var go := human.global_transform.basis.orthonormalized().inverse() * velocity

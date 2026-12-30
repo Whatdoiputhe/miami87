@@ -162,3 +162,17 @@ func wet() -> void:
 	RenderingServer.render_loop_enabled = true
 	for i in 25: g.sim.weather.rain = .9; await get_tree().process_frame
 	await snap("wet", 0)
+func people() -> void:  # who is around, seen close: seats, booths, benches, beds
+	for q: Array in [["diner", "seat", 12.5], ["bar", "seat", 22.0], ["hotel", "seat", 15.0], ["laundry", "seat", 14.0], ["club", "seat", 23.5]]:
+		g.sim.clock.seconds = 86400.0 + q[2] * 3600.0; g.sim.skip(20)
+		for b: Dictionary in g.sim.map.buildings:
+			if b.kind != q[0]: continue
+			var hit: Npc = null
+			for n in g.sim.people: if n.alive and b.plan.has("spots") and n.place == g.sim.map.buildings.find(b) and n.pose in ["sit", "eat"] and n.speed < .1: hit = n; break
+			if hit == null: continue
+			var f := Vector3(-sin(hit.heading), 0, -cos(hit.heading)); var side := Vector3(f.z, 0, -f.x); g.player.first = true; g.player.pitch = -.35
+			g.player.place(hit.pos + f * .9 + side * 1.5, 0.0); var d := hit.pos - g.player.position; g.player.yaw = atan2(-d.x, -d.z); await snap("people_" + q[0], 45); break
+func down() -> void:  # looking down at yourself, standing, walking and armed
+	await at(13.0, Vector3(73.5, 0, 160), 0.0); g.player.first = true
+	for q: Array in [["hands", -1.1, 40], ["hands", -.5, 400], ["knife", -.6, 40], ["pistol", -.2, 40]]: g.sim.player.weapon = q[0]; g.player.pitch = q[1]; await snap("down%d" % absi(int(q[1] * 10)), q[2])
+	Input.action_press("aim"); await snap("aim", 40); Input.action_release("aim"); g.sim.player.weapon = "hands"; g.player.pitch = -.8; Input.action_press("forward"); await snap("downwalk", 45); Input.action_release("forward")
