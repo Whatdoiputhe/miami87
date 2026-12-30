@@ -415,3 +415,26 @@ func _until(h: float) -> void:
 	# The days between are not what is tested here, so the clock is moved and only the last minutes are lived.
 	g.sim.clock.seconds += fposmod(h - g.sim.clock.hour(), 24.0) * 3600.0; if g.hints.get("beat_day", -1) == g.sim.clock.day_index(): g.sim.clock.seconds += 86400.0
 	g.sim.skip(1.0); await frames(2)
+
+## The awkward moments: pausing and quitting mid-shift, evidence in the hand, notices, wall marks through a save, a wrecked car.
+func edges() -> void:
+	var sim := g.sim; calm(); await put(Vector3(73, 0, 150), 0.0); sim.player.items["pistol"] = 1; sim.player.rounds = 6; sim.player.weapon = "pistol"; g.player.first = true
+	var had := sim.traces.size(); await press("attack", 2); await frames(4); ok(sim.traces.size() >= had, "a shot fired at nothing"); sim.trace("casing", sim.player.pos, 0, .7, {}); await frames(20)
+	var a := _act("Pick it up"); ok(not a.is_empty(), "a casing can be found"); if a: had = sim.traces.size(); (a.fn as Callable).call(); ok(sim.traces.size() == had - 1, "and taken away")
+	sim.player.weapon = "hands"; ok(g.fx.notice.is_empty() and _act("Read the notice").is_empty(), "no notice before there is a sketch")
+	sim.media.editions.append({"day": 1, "date": "x", "headline": "x", "stories": [], "weather": "clear", "temp": 88, "sketch": {"face": [.6, .4, .5, .7], "beliefs": {"hair": [0, 1, 0, 0], "beard": [0, 1], "glasses": [1, 0]}}}); g.fx.refresh_notices(); var reach := 0
+	for q: Vector3 in g.fx.notices:
+		for b in sim.map.buildings:
+			if CityMap.local(b, b.plan.door + 1.55, -.05, 1.62).distance_to(q) < .01: await put(q + Vector3(b.face, 0, 0) * .9 - Vector3(0, q.y, 0)); if not _act("Read the notice").is_empty(): reach += 1
+	ok(reach == g.fx.notices.size(), "every notice can be read (%d of %d)" % [reach, g.fx.notices.size()]); g.notice(); await frames(3); ok(g.hud.busy(), "it opens"); g.hud.close(); await frames(3); ok(g.player.control, "and closes")
+	g.marks.wall(6, Vector3(60, 1.4, 150), Vector3(1, 0, 0), .8); g.marks.wall(7, Vector3(60, 1.6, 150), Vector3(1, 0, 0), .05); sim.player.car_damage = .8; ok(g.save_game(true), "saves"); var k := sim.marks.size(); await g.resume(); sim = g.sim; ok(sim.marks.size() == k and not g.fx.notice.is_empty() and sim.player.car_damage > .79, "wall marks, notices and dents survive a save")
+	sim.player.car_damage = 0.0; sim.skip(fposmod(22.2 - sim.clock.hour(), 24.0) * 60.0); while sim.clock.weekday() in [0, 3]: sim.skip(1440.0)
+	calm(); g.shift(); await frames(3); g.night.robot = false
+	while not g.night.on: await get_tree().process_frame
+	await frames(20); g.pause_menu(); await frames(2); ok(get_tree().paused and g.hud.busy() and not g.save_game(true), "a shift can be paused, not saved"); g.hud._take(0); await frames(4); ok(not get_tree().paused and g.player.control and g.night != null, "and gone back to")
+	g.pause_menu(); await frames(2); g.hud._take(4); await frames(60); ok(g.state == "title" and g.night == null, "leaving for the title drops the shift (%s)" % g.state)
+	await fresh(); ok(g.state == "play" and g.player.control and g.actors.skip_place == -1, "and a new life starts clean")
+	sim = g.sim; calm(); sim.skip(fposmod(22.2 - sim.clock.hour(), 24.0) * 60.0); while sim.clock.weekday() in [0, 3]: sim.skip(1440.0)
+	g.shift(); await frames(3)
+	while not g.night.on: await get_tree().process_frame
+	await frames(30); g.ending("arrested"); await frames(30); ok(g.state == "end" and g.night == null, "an ending in the middle of a shift is still an ending")

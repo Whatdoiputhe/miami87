@@ -490,7 +490,7 @@ func shift(quick := false) -> void:
 	var total := fposmod(6.0 - sim.clock.hour(), 24.0); var worked := total
 	if quick: await _night_passes(total)
 	else: worked = await _night(total)
-	if state != "scene": return
+	if state != "scene" or worked < 0.0: return
 	var pay := snappedf(worked * PlayerState.WAGE * .82, .01); p.money += pay; p.on_shift = false
 	if worked >= total - .1: p.shifts += 1; p.missed = maxi(0, p.missed - 1) if p.shifts % 5 == 0 else p.missed
 	else: p.missed += 1; p.notes.append("I walked out of the store in the middle of the night.")
@@ -555,13 +555,14 @@ func _night(total: float) -> float:
 		await wait(1.2)
 		if not _working(n): break
 		n.on = false; player.control = false; player.pose = ""; hud.close(false); hud.prompt.text = ""; hud.black_want = 1.0; await wait(1.0)
-	if state != "scene" or not is_instance_valid(n): return 0.0
+	if state != "scene" or not is_instance_valid(n): return -1.0
 	gone = minf(total, (sim.clock.seconds - start) / 3600.0)
 	if not n.walked_out: sim.skip(maxf(0.0, total - gone) * 60.0); gone = total; player.place(n.b.outside, player.yaw)
 	hud.close(false); night = null; n.over(); hud.prompt.text = ""
 	return gone
 
-func _working(n: NightShift) -> bool:
+## n is untyped on purpose: leaving for the title frees the night while this is still waiting on it.
+func _working(n: Variant) -> bool:
 	return state == "scene" and is_instance_valid(n) and not n.walked_out
 
 func labor() -> void:

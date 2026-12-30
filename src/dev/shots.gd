@@ -140,3 +140,25 @@ func guests() -> void:
 	g._hold(); g.guest_in(Game.REYES, 45, true); g.hud.say("Det. Reyes", "Alan Reyes, Beach Police. We're talking to everybody. You're part of everybody."); await snap("reyes", 30); g.guest_out()
 	await at(23.0, Vector3(73.5, 0, 160), 0.0); g.player.first = true; for i in 20: await get_tree().process_frame
 	g.visit = {"kind": "stop", "reason": "description", "since": 0.0, "case": -1}; g.stopped(); await snap("officer", 20)
+func deeds() -> void:
+	await at(20.0, Vector3(73.5, 0, 160), 0.0); g.sim.police.units.clear(); var n := g.sim.people[3]; n.hidden = false; n.place = -1; n.spot = -1; n.pos = g.player.position + Vector3(0, 0, -1.25); n.heading = PI; n.path.clear(); n.act = "bench"; n.until = 1e12; g.player.first = true; g.sim.player.items["knife"] = 1; g.sim.player.weapon = "knife"
+	for i in 30: await get_tree().process_frame
+	Input.action_press("attack"); await get_tree().process_frame; Input.action_release("attack"); await snap("stab", 7)
+	n.alarm = "struggle"; n.pos = g.player.position + Vector3(0, 0, -1.2); n.path.clear(); await snap("struggle", 14)
+	n.pos = g.player.position + Vector3(.3, 0, -1.6)
+	for i in 7: g.sim.attack(3, "knife", 1.0)
+	g.sim.player.weapon = "hands"; g.player.first = false
+	for i in 150: await get_tree().process_frame
+	g.marks.add(2, g.player.position + Vector3(0, 0, -.6), 1.0, .9); Input.action_press("scrub"); await snap("scrub", 40); Input.action_release("scrub")
+	if g.actors.people.has(3): g.player.place(g.actors.people[3].doll.p[2] + Vector3(0, 0, .8), 0.0); g.player.grab(3); Input.action_press("back"); await snap("drag2", 50); Input.action_release("back"); g.player.drop()
+func seated() -> void:
+	var b: Dictionary = g.sim.map.buildings.filter(func(x: Dictionary) -> bool: return x.kind == "diner")[0]; g.sim.clock.seconds = 86400.0 + 17.0 * 3600.0; g.sim.skip(20); var q := CityMap.local(b, b.plan.door, 3.0); var k := 0
+	for i in b.plan.spots.size():
+		if b.plan.spots[i].t == "seat" and k < 4: var n := g.sim.people[20 + k]; n.hidden = false; n.place = b.id; n.spot = i; n.pos = g.sim.map.spot_pos(b, i); n.heading = CityMap.heading(b, b.plan.spots[i].f); n.pose = ["eat", "sit"][k % 2]; n.path.clear(); n.until = 1e12; k += 1
+	g.player.place(q, CityMap.heading(b, 2.0)); g.player.first = true; g.player.pitch = -.1; await snap("seated", 40); g.player.yaw += .9; await snap("seated2", 10)
+func wet() -> void:
+	await at(21.0, Vector3(73.5, 0, 160), 0.0); g.player.first = true
+	for i in 60: g.sim.weather.rain = .9; g.sim.weather.wetness = 1.0; await get_tree().process_frame
+	RenderingServer.render_loop_enabled = true
+	for i in 25: g.sim.weather.rain = .9; await get_tree().process_frame
+	await snap("wet", 0)

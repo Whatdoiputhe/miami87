@@ -24,9 +24,15 @@ Run `Miami87.exe` (Windows 10/11, 64-bit). To build it: open the project in Godo
 
 All keys can be changed; a gamepad works too. Sleeping saves. So does the pause menu.
 
+## Things to know
+- The Night Owl needs you Monday, Tuesday, Thursday, Friday and Saturday at ten. Ask at the counter. Work the night on your feet, or let it go by.
+- Someone lives across the hall, and someone calls. Be home in the day. Being liked has its uses.
+- Small things get left behind. They can be picked up, if you look down.
+- There are four ways it ends. One of them is quiet.
+
 ## How it is built
 - `src/sim` is the city: clock, sun, weather, 260 residents with schedules, senses and fading memory, traffic, police, a detective who reasons from evidence, a newspaper. Fixed 30 Hz, seeded, no drawing code, exact saves.
 - `src/world` draws it. `src/player`, `src/ui`, `src/audio` and `src/game.gd` are what you do in it.
 - `tests/run.gd` tests the simulation: `godot --headless --path . --script tests/run.gd -- units map people`
-- `tests/play.tscn` plays the real game: `godot --headless --fixed-fps 30 --path . res://tests/play.tscn -- walk drive fight`
+- `tests/play.tscn` plays the real game: `godot --headless --fixed-fps 30 --path . res://tests/play.tscn -- walk drive fight night story`
 - `tools/campaigns.sh` runs month-long careless and careful crime sprees and checks how they end.
