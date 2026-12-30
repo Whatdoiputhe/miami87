@@ -33,7 +33,7 @@ func _ready() -> void:
 	talk_r.randomize(); add_child(hud); hud.closed.connect(_closed)
 	hud.black = 1.0; hud.black_want = 1.0
 	Settings.changed.connect(_settings)
-	if not auto: title.call_deferred()
+	if not auto: (test_pc if "bench" in OS.get_cmdline_user_args() else title).call_deferred()
 
 func _settings() -> void:
 	hud.film.set_shader_parameter("grain", .06 * float(Settings.v.grain)); hud.film.set_shader_parameter("bright", Settings.v.bright)
@@ -66,8 +66,11 @@ func title() -> void:
 	hud.black_want = 0.0; Sound.bed("music", "music_lounge", -9.0, 1.0, "Music")
 	title_menu()
 
+func test_pc() -> void:
+	var b := Bench.new(); add_child(b); b.run(self)
+
 func title_menu() -> void:
-	var o := [{"text": "New life", "fn": begin}, {"text": "Continue", "off": not FileAccess.file_exists(SAVE), "fn": resume}, {"text": "Settings", "fn": func() -> void: settings_menu(title_menu)}, {"text": "Controls", "fn": func() -> void: controls_menu(title_menu)}, {"text": "Quit", "fn": func() -> void: get_tree().quit()}]
+	var o := [{"text": "New life", "fn": begin}, {"text": "Continue", "off": not FileAccess.file_exists(SAVE), "fn": resume}, {"text": "Settings", "fn": func() -> void: settings_menu(title_menu)}, {"text": "Controls", "fn": func() -> void: controls_menu(title_menu)}, {"text": "Test this PC   (about a minute)", "fn": test_pc}, {"text": "Quit", "fn": func() -> void: get_tree().quit()}]
 	hud.choose("MIAMI 87", o, "A work of fiction about consequence. For adults.\nViolence, blood, fear. No real people or crimes are shown.", false)
 
 func begin() -> void:

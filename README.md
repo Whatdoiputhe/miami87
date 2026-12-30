@@ -24,6 +24,8 @@ Run `Miami87.exe` (Windows 10/11, 64-bit). To build it: open the project in Godo
 
 All keys can be changed; a gamepad works too. Sleeping saves. So does the pause menu.
 
+"Test this PC" on the title screen plays six scenes and leaves a speed report and pictures on your desktop. It sends nothing.
+
 ## Things to know
 - The Night Owl needs you Monday, Tuesday, Thursday, Friday and Saturday at ten. Ask at the counter. Work the night on your feet, or let it go by.
 - Someone lives across the hall, and someone calls. Be home in the day. Being liked has its uses.
