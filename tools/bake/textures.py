@@ -1,0 +1,178 @@
+"""Bakes small tiling surface textures (256 px). Albedo RGB + roughness in A, and a normal map.
+
+Albedo is near-neutral: the game multiplies it by a colour stored on each vertex.
+Run: python3 tools/bake/textures.py assets/textures
+"""
+import sys
+from pathlib import Path
+import numpy as np
+from PIL import Image
+from scipy.ndimage import gaussian_filter, map_coordinates
+
+N = 256
+Y, X = np.mgrid[0:N, 0:N] / N
+
+
+def noise(seed, beta=1.6, lo=1, hi=90):
+    r = np.random.default_rng(seed)
+    f = np.hypot(np.fft.fftfreq(N)[:, None], np.fft.fftfreq(N)[None]) * N
+    s = np.fft.fft2(r.normal(size=(N, N))) * np.where((f >= lo) & (f <= hi), 1 / np.maximum(f, 1) ** beta, 0)
+    a = np.real(np.fft.ifft2(s))
+    return a / a.std()
+
+
+def grid(nx, ny, w, shift=False):
+    y = Y * ny
+    x = X * nx + (np.floor(y) % 2 * .5 if shift else 0)
+    d = np.minimum(np.minimum(x % 1, 1 - x % 1) / nx, np.minimum(y % 1, 1 - y % 1) / ny) * N
+    cell = (np.floor(x) % nx * 31 + np.floor(y) * 17).astype(int)
+    return np.clip(1 - d / w, 0, 1), cell
+
+
+def per_cell(cell, seed, amount):
+    return np.random.default_rng(seed).normal(0, amount, 4096)[cell % 4096]
+
+
+def cracks(seed, width=.05):
+    return np.clip(1 - np.abs(noise(seed, 1.9, 1, 40)) / width, 0, 1) * (noise(seed + 1, 2, 1, 4) > .5)
+
+
+def asphalt():
+    n = noise(1, .3, 30, 120)
+    a = .52 + .07 * n + .035 * noise(2, 2)
+    c = cracks(3)
+    return a - .22 * c, n * .5 - c * 2, .86 - .05 * noise(4, 2)
+
+def concrete():
+    g, cell = grid(2, 2, 2.2)
+    a = .74 + .035 * noise(5, 2) + .03 * noise(6, .4, 30) + per_cell(cell, 7, .025)
+    c = cracks(8, .04)
+    stain = np.clip(noise(9, 2.4, 1, 8) - .7, 0, 2) * .07
+    return a - .25 * g - .2 * c - stain, -g * 3 - c * 1.5 + noise(6, .4, 30) * .2, .85 + 0 * a
+
+def plaster():
+    n = noise(10, .9, 6, 100)
+    stain = np.clip(noise(11, 2.2, 1, 10) - .6, 0, 2)
+    return .84 + .025 * n - .07 * stain, n * .7, .9 + 0 * n
+
+def tile():
+    g, cell = grid(4, 4, 1.8)
+    dirt = np.clip(noise(12, 2.2, 1, 12), 0, 3) * .035
+    return .80 + per_cell(cell, 13, .03) - .34 * g - dirt, -g * 3, .28 + .5 * g + dirt * 3
+
+def wood():
+    g, cell = grid(2, 6, 1.2, True)
+    grain = noise(14, 1.0, 2, 100)
+    y = (Y * N + 3 * noise(15, 2.2, 1, 6) + per_cell(cell, 16, 40)) % N
+    s = map_coordinates(gaussian_filter(np.random.default_rng(17).normal(size=(N, N)), (0.8, 26), mode="wrap") * 11, [y, X * N], order=1, mode="grid-wrap")
+    return .62 + .09 * s + per_cell(cell, 18, .055) - .3 * g + .01 * grain, s * .5 - g * 2.5, .55 - .05 * s
+
+def carpet():
+    n = noise(19, .1, 40, 128)
+    p = np.sin(X * np.pi * 16) * np.sin(Y * np.pi * 16)
+    return .62 + .09 * n + .06 * (np.abs(p) > .55) - .05 * np.clip(noise(20, 2.4, 1, 6), 0, 3), n * .8, .97 + 0 * n
+
+def grass():
+    n = noise(21, .2, 25, 128)
+    return .55 + .13 * n + .07 * noise(22, 1.8, 1, 20), n * 1.3, .95 + 0 * n
+
+def sand():
+    n = noise(23, .3, 30, 128)
+    dune = noise(24, 1.6, 3, 18)
+    return .80 + .04 * n + .04 * dune, dune * 1.8 + n * .3, .95 + 0 * n
+
+def brick():
+    g, cell = grid(4, 12, 1.7, True)
+    n = noise(25, .8, 10)
+    return (.62 + per_cell(cell, 26, .07) + .03 * n) * (1 - g) + .66 * g, -g * 3 + n * .3, .9 + 0 * n
+
+def metal():
+    n = gaussian_filter(np.random.default_rng(27).normal(size=(N, N)), (18, .5), mode="wrap") * 7
+    rust = np.clip(noise(28, 2, 2, 30) - 1.5, 0, 1)
+    return .72 + .03 * n - .3 * rust, n * .15 - rust, .42 + .4 * rust
+
+def ceiling():
+    g, _ = grid(2, 2, 2.6)
+    holes = (noise(29, .1, 50, 128) > 1.6) * 1.0
+    stain = np.clip(noise(30, 2.3, 1, 6) - 1.1, 0, 2)
+    return .84 - .16 * holes - .12 * stain - .2 * g * (g < .5) + .04 * g, g * 2 - holes, .95 + 0 * g
+
+def terrazzo():
+    a = np.full((N, N), .78)
+    r = np.random.default_rng(31)
+    for i in range(420):
+        x, y, s, t = r.random(), r.random(), r.uniform(.004, .012), r.uniform(0, 3)
+        dx, dy = (X - x + .5) % 1 - .5, (Y - y + .5) % 1 - .5
+        a[(np.abs(dx * np.cos(t) + dy * np.sin(t)) < s) & (np.abs(dy * np.cos(t) - dx * np.sin(t)) < s * .6)] = r.choice([.45, .60, .95, .35])
+    g, _ = grid(1, 1, 1.5)
+    return a - .2 * g + .015 * noise(32), -g, .22 + .03 * np.abs(noise(33, 2))
+
+def siding():
+    y = Y * 16 % 1
+    e = np.clip(1 - np.minimum(y, 1 - y) * 16 / 2, 0, 1)
+    return .82 - .28 * e + .02 * noise(34, 1.5) - .05 * np.clip(noise(35, 2.2, 1, 9), 0, 3), y * 2 - e * 3, .7 + 0 * y
+
+def bark():
+    y = Y * 14 % 1
+    n = noise(36, .6, 10)
+    return .60 - .2 * (y < .16) + .05 * n, y * 2 + n * .4, .95 + 0 * y
+
+def fabric():
+    n = np.sin(X * N * np.pi / 2) * np.sin(Y * N * np.pi / 2)
+    w = noise(37, 1.6, 2, 30)
+    return .80 + .05 * n + .035 * w, n * .6 + w * .5, .95 + 0 * n
+
+def goods():
+    """Shelf stock: rows of generic cans, boxes and bottles, coloured. Tiles sideways."""
+    r = np.random.default_rng(38)
+    img = np.zeros((N, N, 3)) + .06
+    for row in range(4):
+        y1 = (row + 1) * 64
+        x = 0
+        while x < N:
+            kind = r.integers(3); w = int(r.choice([12, 16, 20, 26])); n = int(r.integers(2, 5))
+            col = np.array([[.72, .14, .10], [.12, .30, .60], [.86, .70, .18], [.16, .46, .26], [.84, .80, .72], [.50, .22, .12], [.80, .42, .55], [.10, .45, .50]][r.integers(8)])
+            h = int(r.integers(30, 56))
+            for i in range(n):
+                if x + w > N: break
+                u = np.linspace(-1, 1, w - 1)
+                shade = (1 - .55 * u ** 2) if kind != 1 else np.where(np.abs(u) > .85, .7, 1)
+                b = np.repeat((col * .95)[None, None], h, 0) * shade[None, :, None]
+                b[int(h * .30):int(h * .62)] = (np.array([.92, .89, .80]) if col.mean() < .6 else col * .35) * shade[None, :, None]
+                b[int(h * .42):int(h * .50), 2:-2] = col * .5
+                if kind == 2: b[:int(h * .28), :int(w * .3)] = .06; b[:int(h * .28), int(w * .66):] = .06
+                img[y1 - h - 2:y1 - 2, x:x + w - 1] = b
+                x += w
+            x += 1
+            if x > N - 13: break
+    return img * (1 + .06 * noise(39, .8)[..., None]), noise(40) * .0, .5 + 0 * X
+
+def window():
+    """Dark glass with blinds and frame; the shader lights the glass from behind."""
+    a = np.full((N, N, 3), .10)
+    b = Y * 20 % 1
+    a += np.where((Y < .55), .30 * np.clip(b * 1.5, .3, 1), .02)[..., None]
+    f = np.maximum(np.maximum(np.abs(X - .5) > .465, np.abs(Y - .5) > .47), np.maximum(np.abs(X - .5) < .012, np.abs(Y - .55) < .012))
+    a[f] = .85
+    return a, f * 3.0, np.where(f, .6, .12)
+
+def label():
+    n = noise(41, 1.5)
+    return .95 + .015 * n, n * .1, .7 + 0 * n
+
+
+if __name__ == "__main__":
+    out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
+    for fn in (asphalt, concrete, plaster, tile, wood, carpet, grass, sand, brick, metal, ceiling, terrazzo, siding, bark, fabric, goods, window, label):
+        a, h, r = fn()
+        if a.ndim == 2: a = np.repeat(a[..., None], 3, 2)
+        img = np.clip(np.dstack([a, np.broadcast_to(r, (N, N))]), 0, 1)
+        img[..., 3] = np.maximum(img[..., 3], .02)
+        Image.fromarray((img * 255).astype("u1"), "RGBA").save(out / f"{fn.__name__}.png")
+        h = gaussian_filter(np.broadcast_to(h, (N, N)).astype(float), .7, mode="wrap")
+        dx, dy = (np.roll(h, 1, 1) - np.roll(h, -1, 1)) * .35, (np.roll(h, 1, 0) - np.roll(h, -1, 0)) * .35
+        n = np.dstack([dx, -dy, np.ones((N, N))]); n /= np.linalg.norm(n, axis=2, keepdims=True)
+        Image.fromarray(((n * .5 + .5) * 255).astype("u1")).save(out / f"{fn.__name__}_n.png")
+    n = np.dstack([noise(50, 1.5, 1, 60), noise(51, 1.0, 4, 100), noise(52, .2, 20, 128)]) * .17 + .5
+    Image.fromarray((np.clip(n, 0, 1) * 255).astype("u1")).save(out / "noise.png")
+    print("textures ok")

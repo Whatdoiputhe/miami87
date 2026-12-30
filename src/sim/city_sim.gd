@@ -1,0 +1,775 @@
+class_name CitySim
+extends RefCounted
+## Owns everything that must stay true whether or not it is on screen.
+## Fixed 30 Hz tick, one seeded random stream per subsystem, and one typed event stream.
+
+const TICK := 1.0 / 30.0
+const SCALE := 20.0        ## game seconds per real second
+const RESIDENTS := 260
+const STREAMS := ["people", "weather", "police", "traffic", "witness", "case", "media", "world"]
+
+signal event(kind: String, pos: Vector3, data: Dictionary)
+
+var seed_value := 87
+var clock := SimClock.new()
+var weather := Weather.new()
+var map := CityMap.new()
+var people: Array[Npc] = []
+var police := Police.new()
+var cases := CaseFile.new()
+var media := Media.new()
+var traffic := Traffic.new()
+var player := PlayerState.new()
+var rng := {}
+var ticks := 0
+var carry := 0.0
+var last_hour := -1
+var last_media_day := 0
+var last_job_day := -1
+var log: Array = []
+var stats := {"calls": 0, "witnessed": 0}
+var over := ""           ## "", arrested, dead, left
+var coarse := false
+var player_active := true
+var _occupied := {}
+
+func _init(seed_ := 87) -> void:
+	seed_value = seed_
+	for i in STREAMS.size():
+		var r := RandomNumberGenerator.new()
+		r.seed = hash("%d/%s" % [seed_, STREAMS[i]])
+		rng[STREAMS[i]] = r
+	player.home = map.named("Seabreeze Apartments").id
+	player.job_b = map.named("Night Owl Mart").id
+	player.pos = home_pos(-1)
+	player.car_pos = Vector3(-15.2, 0, 72.0)
+	people = Population.generate(map, rng.people, RESIDENTS, {"home": player.home, "unit": player.unit})
+	for n in people:
+		n.knows_player = n.home == player.home or n.work == player.job_b
+	police.setup(rng.police)
+	traffic.setup()
+	weather.step(clock, rng.weather, 0.0)
+	for n in people: _settle(n)
+	for i in 60: traffic.spawn(rng.traffic, rng.traffic.randi() % traffic.lanes.size(), rng.traffic.randf_range(5, 60))
+	traffic.cars.resize(mini(traffic.cars.size(), 24))
+	for l in traffic.lanes: l.cars = l.cars.filter(func(c: Dictionary) -> bool: return c in traffic.cars)
+	_density()
+
+func emit(kind: String, pos: Vector3, data: Dictionary) -> void:
+	log.append([snappedf(clock.seconds, .1), kind, data.duplicate()])
+	if log.size() > 500: log.pop_front()
+	match kind:
+		"ARREST": media.report("arrest", {"name": people[data.who].name})
+		"RELEASED": media.report("release", {"name": people[data.who].name})
+		"SERIAL": media.report("serial", {})
+	event.emit(kind, pos, data)
+
+func home_pos(who: int) -> Vector3:
+	var b: int = player.home if who < 0 else people[who].home
+	var u: int = player.unit if who < 0 else people[who].unit
+	if b < 0: return Vector3(CityMap.alley_x(who % 2), 0, 40.0 + who % 280)
+	var bd := map.buildings[b]
+	if u >= 0:
+		for i in bd.plan.spots.size(): if bd.plan.spots[i].t == "home%d" % u: return map.spot_pos(bd, i)
+	return bd.door
+
+func is_open(b: Dictionary) -> bool:
+	var h := clock.hour()
+	match b.kind:
+		"mart", "hotel", "apts", "police", "clinic": return true
+		"diner": return h >= 6.0 or h < 1.0
+		"cafe": return h >= 7.0 and h < 22.5
+		"bar": return h >= 15.0 or h < 3.5
+		"club": return h >= 20.0 or h < 4.5
+		"laundry": return h >= 6.0 and h < 23.0
+		"office": return h >= 8.0 and h < 18.0 and not clock.is_weekend()
+	return h >= 9.0 and h < 20.0 and clock.holiday() == ""
+
+func lit(b: int) -> bool:
+	return is_open(map.buildings[b])
+
+func light(p: Vector3) -> float:
+	return map.light_at(p, clock.daylight() * (1.0 - .5 * weather.cloud), lit)
+
+func ambient(p: Vector3) -> float:
+	var b := map.building_at(p)
+	var loud := 0.0
+	if b >= 0 and lit(b): loud = {"club": 92.0, "bar": 72.0, "diner": 60.0, "laundry": 62.0}.get(map.buildings[b].kind, 40.0)
+	return Senses.ambient_db(clock.hour(), weather.rain * (.35 if b >= 0 else 1.0), loud)
+
+## --- time ---
+func step(dt: float) -> void:
+	carry += dt
+	while carry >= TICK - 1e-9:
+		carry -= TICK
+		tick()
+
+func tick() -> void:
+	if over != "": return
+	ticks += 1
+	var gs := TICK * SCALE
+	clock.seconds += gs
+	weather.step(clock, rng.weather, gs)
+	for i in range(ticks % 3, people.size(), 3): _person(people[i], TICK * 3.0)
+	traffic.wet = weather.wetness
+	if ticks % 6 == 0: _road_users()
+	traffic.step(TICK, rng.traffic)
+	police.step(self, TICK, rng.police)
+	if player_active: player.live(TICK, gs, weather.temp_c)
+	_hourly()
+
+## Skip ahead (sleep, a shift). Same schedules, injuries, police and detective, minus the walking.
+func skip(game_minutes: float, sleeping := false) -> void:
+	coarse = true
+	var left := game_minutes
+	while left > 0.0 and over == "":
+		var m := minf(left, 5.0)
+		left -= m
+		clock.seconds += m * 60.0
+		weather.step(clock, rng.weather, m * 60.0)
+		var real := m * 60.0 / SCALE
+		for n in people:
+			if n.alarm != "":
+				if n.alarm in ["call", "get_help"]: _phone_in(n)
+				n.alarm = ""
+			if not n.wounds.is_empty() and n.suffer(real, clock.seconds): _died(n)
+			if clock.seconds > n.until and n.alive and not n.gone: _settle(n)
+		var at := 0.0
+		while at < real:  # fine steps only while police have something to do
+			var ds := .5 if police.busy() else 15.0
+			police.step(self, ds, rng.police); at += ds
+		player.live(real, m * 60.0, weather.temp_c, sleeping)
+		player.running = false
+		_hourly()
+	coarse = false
+	for n in people:
+		if n.alive and not n.gone and n.alarm == "": _settle(n)
+
+func _hourly() -> void:
+	var h := int(clock.unix() / 3600)
+	if h == last_hour: return
+	last_hour = h
+	var hr := int(clock.hour())
+	cases.hour(self, rng.case)
+	cases.run_orders(self, rng.case)
+	_density()
+	_bodies_age()
+	if hr == 5 and clock.day_index() != last_media_day:
+		last_media_day = clock.day_index()
+		_sketches()
+		media.step_day(self, rng.media)
+		emit("PAPER", Vector3.ZERO, {"day": last_media_day})
+	if hr == 23 and last_job_day != clock.day_index():
+		last_job_day = clock.day_index()
+		_job_day()
+	if hr == 12 and clock.day_index() >= player.rent_due_day and player.rent_late < 9:
+		player.rent_late += 1
+		emit("RENT", home_pos(-1), {"late": player.rent_late})
+		if player.rent_late >= 4 and not player.evicted: player.evicted = true; emit("EVICTED", home_pos(-1), {})
+	for n in people:
+		if not n.alive or n.gone: continue
+		n.fear = maxf(media.fear * (1.1 - n.bold * .5), n.fear * .97)
+		n.trust *= .998
+		if rng.people.randf() < .05 * n.social: _gossip(n)
+
+func _density() -> void:
+	var h := clock.hour()
+	var rush := exp(-pow((h - 8.2) / 1.2, 2)) + exp(-pow((h - 17.6) / 1.6, 2)) + .5 * exp(-pow((h - 12.4) / 1.2, 2))
+	var night := .55 * exp(-pow((fposmod(h + 12.0, 24.0) - 11.0) / 2.4, 2)) * (1.0 if clock.weekday() >= 5 or clock.weekday() == 0 else .35)
+	traffic.target = int(8 + 26 * clampf(rush + night + .35 * smoothstep(6, 9, h) * (1.0 - smoothstep(20, 23, h)), 0, 1.15))
+
+func _road_users() -> void:
+	var o := []
+	if player_active and map.building_at(player.pos) < 0: o.append(player.pos)
+	if not player.inside_car: o.append(player.car_pos)
+	for n in people:
+		if n.place < 0 and not n.hidden and not n.gone and n.speed > .1:
+			for a in CityMap.AVENUES:
+				if absf(n.pos.x - a.x) < a.w * .5: o.append(n.pos)
+			for s in CityMap.STREETS:
+				if absf(n.pos.z - s.z) < CityMap.STREET_W * .5: o.append(n.pos)
+	for u in police.units: if u.state in ["scene", "pursuit"]: o.append(u.pos)
+	traffic.obstacles = o
+
+## --- everyday life ---
+func _choose(n: Npc) -> Dictionary:
+	if n.gone or n.in_custody: return {"act": "gone", "place": n.home, "types": [], "hours": 6.0}
+	var p := Population.plan(n, clock.hour(), clock.is_weekend() or clock.holiday() != "", rng.people, weather.rain < .15, n.fear)
+	var act: String = p[0]
+	# Free time bends toward whatever is most lacking.
+	if act in ["home", "stroll", "shop"] and n.needs.hunger > .8: act = "eat"
+	var b := -1; var types := []
+	var r: RandomNumberGenerator = rng.people
+	match act:
+		"home", "sleep":
+			b = n.home
+			types = ["bed%d" % n.unit] if act == "sleep" and n.unit >= 0 else ["home%d" % n.unit] if n.unit >= 0 else ["upstairs"]
+			if b < 0: act = "alley"
+		"lobby": b = n.home if n.home >= 0 and map.buildings[n.home].kind == "hotel" else _some(["hotel"], n); types = ["seat"]
+		"work":
+			b = n.work; types = ["work", "staff"]
+			if b < 0 or not is_open(map.buildings[b]): act = "stroll"; b = -1
+		"eat": b = _some(["diner", "cafe"], n); types = ["seat", "queue"]
+		"bar": b = _some(["bar"], n); types = ["seat", "wander"]
+		"club": b = _some(["club"], n); types = ["dance", "seat"]
+		"shop": b = _some(["mart", "thrift", "pharmacy", "hardware", "laundry", "records", "barber", "pawn"], n); types = ["browse", "queue", "seat"]
+		"records": b = _some(["records"], n); types = ["browse"]
+	if act in ["eat", "bar", "club", "shop", "records", "lobby"] and b < 0:
+		act = "stroll" if weather.rain < .15 else "home"
+		if act == "home": b = n.home; types = ["home%d" % n.unit] if n.unit >= 0 else ["upstairs"]
+	if act == "eat": n.needs.hunger = 0.0
+	n.needs.hunger = minf(1.0, n.needs.hunger + .1 * p[1])
+	return {"act": act, "place": b, "types": types, "hours": p[1]}
+
+func _some(kinds: Array, n: Npc) -> int:
+	var best := -1; var score := -1e9
+	for k: String in kinds:
+		for b: int in map.by_kind.get(k, []):
+			if not is_open(map.buildings[b]): continue
+			var s: float = rng.people.randf() * 120.0 - n.pos.distance_to(map.buildings[b].door) * .5
+			if s > score: score = s; best = b
+	return best
+
+func _free_spot(n: Npc, b: int, types: Array) -> int:
+	var plan: Dictionary = map.buildings[b].plan
+	for t: String in types:
+		var o := []
+		for i in plan.spots.size():
+			if plan.spots[i].t == t and not _occupied.has(b * 1000 + i): o.append(i)
+		if not o.is_empty(): return o[rng.people.randi() % o.size()]
+		if t.begins_with("bed") or t.begins_with("home") or t == "upstairs":
+			for i in plan.spots.size(): if plan.spots[i].t == t: return i
+	return -1
+
+func _release(n: Npc) -> void:
+	if n.spot >= 0 and n.place >= 0 and _occupied.get(n.place * 1000 + n.spot, -1) == n.id: _occupied.erase(n.place * 1000 + n.spot)
+	n.spot = -1
+
+func _target(n: Npc, c: Dictionary) -> Vector3:
+	var r: RandomNumberGenerator = rng.people
+	n.act = c.act
+	n.until = clock.seconds + c.hours * 3600.0
+	if c.act in ["gone", "away"]: n.set_meta("aim", [-1, -1]); return n.pos
+	if c.place >= 0:
+		var s := _free_spot(n, c.place, c.types)
+		if s < 0:
+			n.act = "stroll"; n.until = clock.seconds + 1500.0
+			n.set_meta("aim", [-1, -1])
+			return map.buildings[c.place].outside
+		_occupied[c.place * 1000 + s] = n.id
+		n.set_meta("aim", [c.place, s])
+		return map.spot_pos(map.buildings[c.place], s)
+	n.set_meta("aim", [-1, -1])
+	match c.act:
+		"beach": return map.beach_spots[r.randi() % map.beach_spots.size()] + Vector3(r.randf_range(-2, 2), 0, r.randf_range(-2, 2))
+		"bench": return map.benches[r.randi() % map.benches.size()].pos + Vector3(0, 0, r.randf_range(-.5, .5))
+		"alley": return Vector3(CityMap.alley_x(n.id % 2) + (2.0 if n.id % 4 < 2 else -2.0), 0, 28.0 + (n.id * 37) % 280)
+	n.until = clock.seconds + 1200.0
+	return _on_walk(r)
+
+func _on_walk(r: RandomNumberGenerator) -> Vector3:
+	var a: Dictionary = CityMap.AVENUES[r.randi() % 3]
+	return Vector3(a.x + (1 if r.randf() < .5 else -1) * (a.w * .5 + CityMap.WALK * .5 + r.randf_range(-.8, .8)), 0, r.randf_range(6, 324))
+
+## Put someone where their schedule says they are, without a journey.
+func _settle(n: Npc) -> void:
+	_release(n)
+	var c := _choose(n)
+	n.pos = _target(n, c)
+	n.path.clear(); n.speed = 0.0
+	_arrive(n)
+
+func _arrive(n: Npc) -> void:
+	var aim: Array = n.get_meta("aim", [-1, -1])
+	n.place = aim[0]; n.spot = aim[1]
+	n.speed = 0.0
+	n.hidden = n.act in ["gone", "away"]
+	n.pose = ""
+	if n.place >= 0:
+		var b := map.buildings[n.place]; var s: Dictionary = b.plan.spots[n.spot]
+		n.heading = CityMap.heading(b, s.f)
+		if s.t in ["upstairs", "staff"]: n.hidden = true
+		elif s.t.begins_with("bed"): n.pose = "lie"
+		elif s.t == "seat": n.pose = "eat" if n.act == "eat" and n.id % 2 == 0 else "sit"
+		elif s.t.begins_with("home"): n.pose = "sit" if n.id % 2 == 0 and n.spot % 3 == 1 else ""
+		elif s.t == "work": n.pose = "work" if n.id % 2 == 0 else ""
+	else:
+		n.place = map.building_at(n.pos)
+		if n.act == "bench": n.pose = "sit"; n.heading = -PI * .5
+		elif n.act == "alley": n.pose = "sit"
+		elif n.act == "beach": n.pose = "lie" if n.id % 3 == 0 and clock.daylight() > .4 else ""; n.heading = -PI * .5
+		elif n.id % 3 == 0: n.pose = "smoke"
+
+func _go(n: Npc, to: Vector3, speed: float) -> void:
+	n.path = map.route(n.pos, to); n.path_i = 0; n.speed = speed; n.pose = ""; n.hidden = false
+
+func gait_speed(n: Npc) -> float:
+	return (1.42 if n.age < 60 else .98) * (1.0 + (n.bold - .5) * .25) * (1.12 if weather.rain > .2 else 1.0)
+
+func _person(n: Npc, dt: float) -> void:
+	if not n.wounds.is_empty() and n.alive:
+		if n.suffer(dt, clock.seconds): _died(n)
+	if not n.alive or n.gone or n.down(): n.speed = 0.0; return
+	n.stagger = maxf(0.0, n.stagger - dt)
+	if n.alarm != "": _alarmed(n, dt)
+	elif n.in_custody: return
+	elif n.path_i >= n.path.size() and clock.seconds > n.until:
+		_release(n)
+		var c := _choose(n)
+		var to := _target(n, c)
+		n.note(clock, "%s%s" % [n.act, " at " + map.buildings[c.place].name if c.place >= 0 else ""])
+		if n.act in ["gone", "away"] or n.pos.distance_to(to) < .4: _arrive(n)
+		else: _go(n, to, gait_speed(n))
+	if n.path_i < n.path.size(): _walk(n, dt)
+	if (n.id + ticks / 3) % 5 == 0 and not n.hidden: _notice(n)
+
+func _walk(n: Npc, dt: float) -> void:
+	if n.stagger > 0.0: return
+	var left := n.speed * dt * (1.0 if n.trauma != "impaired" else .45)
+	# Waiting at the curb: people cross avenues when no car is close, unless bold or panicking.
+	while left > 0.0 and n.path_i < n.path.size():
+		var g := n.path[n.path_i]
+		var to := g - n.pos; to.y = 0.0
+		var d := to.length()
+		if d > .02: n.heading = lerp_angle(n.heading, atan2(-to.x, -to.z), 1.0 - exp(-9.0 * dt))
+		if n.alarm == "" and _at_curb(n, to):
+			n.speed = maxf(n.speed, .01); n.set_meta("wait", true); return
+		n.remove_meta("wait")
+		if d <= left: n.pos = g; left -= d; n.path_i += 1
+		else: n.pos += to / d * left; left = 0.0
+	if n.path_i >= n.path.size():
+		if n.alarm == "": _arrive(n)
+		else: n.speed = 0.0; n.place = map.building_at(n.pos)
+	else: n.place = -2 if n.hidden else map.building_at(n.pos) if ticks % 9 < 3 else n.place
+
+func _at_curb(n: Npc, to: Vector3) -> bool:
+	for a in CityMap.AVENUES:
+		var dx: float = n.pos.x - a.x
+		if absf(dx) < a.w * .5 + 1.9 and absf(dx) > a.w * .5 and to.x * dx < -1.0:
+			for c: Dictionary in traffic.cars:
+				if absf(c.pos.x - a.x) < a.w * .5 and c.v > 1.0 and absf(c.pos.z - n.pos.z) < 24.0 and (n.pos.z - c.pos.z) * -cos(c.heading) > -2.0: return true
+	return false
+
+## --- noticing the player and the dead ---
+func _notice(n: Npc) -> void:
+	if player_active and not player.inside_car:
+		var d := n.pos.distance_to(player.pos)
+		if d < 48.0:
+			var angle := absf(angle_difference(n.heading, atan2(-(player.pos.x - n.pos.x), -(player.pos.z - n.pos.z))))
+			var lum := light(player.pos)
+			var q := Senses.view_quality(d, lum, weather.rain, angle, .5 if n.pose in ["sit", "eat", "work"] else .85) if n.pose != "lie" or n.act != "sleep" else 0.0
+			if player.sneaking: q *= .6
+			if q > .05 and map.barrier(n.pos, player.pos).clear: _sees_player(n, q, lum, d)
+	for i: int in _bodies:
+		var v := people[i]
+		if v.stash != "" or v.gone or v == n: continue
+		if n.pos.distance_to(v.pos) < 34.0 and not (n.alarm in ["get_help", "call", "flee"]):
+			var a := absf(angle_difference(n.heading, atan2(-(v.pos.x - n.pos.x), -(v.pos.z - n.pos.z))))
+			if n.act != "sleep" and rng.witness.randf() < Senses.view_quality(n.pos.distance_to(v.pos), light(v.pos), weather.rain, a, .8) * .6 and map.barrier(n.pos, v.pos).clear:
+				find_body(n, v)
+
+func _sees_player(n: Npc, q: float, lum: float, d: float) -> void:
+	var p := player
+	if n.knows_player and rng.witness.randf() < q * .25:  # ordinary recognition: the raw stuff of alibis
+		var last: Dictionary = n.memories[-1] if n.memories and n.memories[-1].kind == "sighting" else {}
+		if last.is_empty() or clock.seconds - last.time > 2400.0:
+			remember(n, "sighting", p.pos, {}, .9, 0.0, -1)
+	var alarm := 0.0; var why := ""
+	if p.dragging >= 0: alarm = 1.0; why = "body"
+	elif p.weapon_out and p.weapon != "hands": alarm = .85; why = "weapon"
+	elif p.blood > .25: alarm = p.blood * .8; why = "blood"
+	elif p.shows("hammer") or p.shows("knife") or p.shows("pistol"): alarm = .25; why = "weapon"
+	if alarm <= 0.0 or q < .15 or n.alarm != "" or rng.witness.randf() > q * alarm: return
+	var inc := people[p.dragging].incident if p.dragging >= 0 else _recent_incident(p.pos)
+	remember(n, "blood_person" if why == "blood" else "armed_person" if why == "weapon" else "body_person", p.pos, Senses.observe(rng.witness, p.attrs(), q, .5, why == "weapon", lum), q, .5, inc)
+	n.threat = true
+	n.note(clock, "saw player at %.0f m: %s, quality %.2f" % [d, why, q])
+	if alarm > .5: frighten(n, p.pos, alarm, "suspicious" if why != "body" else "body", why == "weapon")
+
+func _recent_incident(near: Vector3) -> int:
+	for i in range(cases.incidents.size() - 1, -1, -1):
+		var c: Dictionary = cases.incidents[i]
+		if clock.seconds - c.time < 7200.0 and c.pos.distance_to(near) < 160.0: return c.id
+	return -1
+
+func remember(n: Npc, kind: String, pos: Vector3, attrs_: Dictionary, conf: float, stress: float, incident: int) -> void:
+	n.memories.append({"kind": kind, "time": clock.seconds, "pos": pos, "attrs": attrs_, "conf": conf, "stress": stress, "incident": incident, "told": false, "plate": conf > .85 and stress < .4})
+	if n.memories.size() > 14: n.memories.pop_front()
+
+func recall(m: Dictionary) -> float:
+	return m.conf * Senses.retention((clock.seconds - m.time) / 3600.0)
+
+## A loud or violent thing happened. Everyone in range hears, sees, interprets, reacts.
+func disturb(kind: String, pos: Vector3, db: float, incident: int, by_player: bool, victim: int) -> int:
+	var witnesses := 0
+	var crowd: Array = []
+	var lum := light(pos)
+	for n in people:
+		if not n.alive or n.gone or n.down() or n.id == victim or n.in_custody or n.act == "away": continue
+		var d := n.pos.distance_to(pos)
+		if d > 420.0: continue
+		var bar: Dictionary = map.barrier(n.pos, pos) if d < 160.0 else {"walls": 1 if n.place >= 0 else 0, "clear": false}
+		var heard: bool = rng.witness.randf() < Senses.p_hear(Senses.heard_db(db, d, bar.walls + (1 if n.hidden else 0)), ambient(n.pos) + (14.0 if n.act == "sleep" else 0.0))
+		var q := 0.0
+		if bar.clear and not n.hidden and not (n.act == "sleep" and not heard):
+			var angle := absf(angle_difference(n.heading, atan2(-(pos.x - n.pos.x), -(pos.z - n.pos.z))))
+			if heard: angle *= .35  # people turn toward a noise
+			q = Senses.view_quality(d, lum, weather.rain, angle, .8)
+		if q > .08 or heard: crowd.append([n, d, q, heard])
+	for c: Array in crowd:
+		var n: Npc = c[0]
+		if c[2] > .08 and kind != "noise":
+			witnesses += 1
+			var at := Senses.observe(rng.witness, player.attrs(), c[2], .75, player.weapon != "hands", lum) if by_player else {}
+			remember(n, kind, pos, at, c[2], .75, incident)
+			n.threat = by_player
+			if by_player and n.knows_player and c[2] > .45: n.memories[-1].named = true
+			n.note(clock, "saw %s at %.0f m, quality %.2f" % [kind, c[1], c[2]])
+			frighten(n, pos, 1.0, "shooting" if kind == "gunshot" else "assault", player.weapon == "pistol", crowd.size(), victim)
+		else:
+			var sure := _interpret(n, kind, c[1])
+			n.note(clock, "heard %s at %.0f m, took it for %s" % [kind, c[1], "trouble" if sure > .5 else "nothing much"])
+			if sure > .5:
+				remember(n, "heard_" + kind, pos, {}, .5, .3, incident)
+				var sev := .55 if kind == "gunshot" else .32
+				if rng.witness.randf() < Senses.p_call(n.civic, n.empathy, crowd.size(), sev): _start_call(n, "shooting" if kind == "gunshot" else "noise", pos)
+				elif n.place < 0 and n.alarm == "" and c[1] < 70.0: frighten(n, pos, .5, "noise", false, crowd.size())
+	stats.witnessed += witnesses
+	return witnesses
+
+## Hearing a bang is not knowing it was a shot. Returns confidence that it meant trouble.
+func _interpret(n: Npc, kind: String, d: float) -> float:
+	var s: float = {"gunshot": .46, "scream": .50, "struggle": .34, "noise": .15}.get(kind, .2)
+	s += .30 * media.fear + .22 * (n.suspicion - .5) + .22 * (1.0 - smoothstep(10.0, 120.0, d))
+	if clock.date().month == 7 and clock.date().day <= 5 and kind == "gunshot": s -= .25  # fireworks week
+	return s + rng.witness.randf_range(-.18, .18)
+
+func frighten(n: Npc, pos: Vector3, severity: float, call_kind: String, armed: bool, crowd := 1, victim := -1) -> void:
+	if n.alarm in ["call", "get_help"] or n.down(): return
+	var d := n.pos.distance_to(pos)
+	var who := {"bold": n.bold, "empathy": n.empathy, "civic": n.civic}
+	var r := Senses.reaction(rng.witness, who, d, armed, crowd < 3, victim >= 0)
+	n.fear = minf(1.0, n.fear + .5 * severity)
+	n.alarm_pos = pos; n.alarm_t = 0.0
+	n.call_kind = call_kind; n.call_pos = pos
+	_release(n)
+	if r != "get_help" and r != "freeze" and rng.witness.randf() < Senses.p_call(n.civic, n.empathy, crowd, severity) * .6: r = "get_help"
+	if r == "get_help": _start_call(n, call_kind, pos); return
+	n.alarm = r
+	n.hidden = false
+	match r:
+		"flee": _go(n, _away(n, pos), 4.4 if n.age < 60 else 2.3)
+		"hide": _go(n, _shelter(n, pos), 3.4 if n.age < 60 else 1.8)
+		"help": _go(n, pos, 3.0)
+		"fight": _go(n, pos, 3.6)
+		"freeze": n.path.clear(); n.speed = 0.0
+	n.note(clock, "chose %s" % r)
+
+func _away(n: Npc, pos: Vector3) -> Vector3:
+	var best := n.pos; var s := -1e9
+	for i in 7:
+		var p := _on_walk(rng.witness)
+		var v := p.distance_to(pos) - p.distance_to(n.pos) * .55
+		if v > s: s = v; best = p
+	return best
+
+func _shelter(n: Npc, pos: Vector3) -> Vector3:
+	var best := -1; var s := 1e9
+	for b in map.buildings:
+		if b.kind != "apts" and not is_open(b): continue
+		var d: float = b.door.distance_to(n.pos) + maxf(0.0, 25.0 - b.door.distance_to(pos)) * 3.0
+		if d < s: s = d; best = b.id
+	return CityMap.local(map.buildings[best], map.buildings[best].plan.door, 2.0)
+
+func _start_call(n: Npc, kind: String, pos: Vector3) -> void:
+	if n.called or n.alarm == "call": return
+	_release(n)
+	n.alarm = "get_help"; n.alarm_t = 0.0; n.alarm_pos = pos; n.call_kind = kind; n.call_pos = pos
+	var best := {}; var s := 1e9
+	for p: Dictionary in map.payphones:
+		if p.b >= 0 and not is_open(map.buildings[p.b]): continue
+		var d: float = p.pos.distance_to(n.pos) + maxf(0.0, 16.0 - p.pos.distance_to(pos)) * 4.0
+		if d < s: s = d; best = p
+	if n.place >= 0 and n.place == n.home: n.path.clear(); n.speed = 0.0; n.alarm = "call"  # own telephone
+	else: _go(n, best.pos, 3.9 if n.age < 60 else 1.9)
+	n.note(clock, "went to phone about %s" % kind)
+
+func _phone_in(n: Npc) -> void:
+	if n.called: return
+	n.called = true; stats.calls += 1
+	var desc := {}; var inc := -1
+	for m: Dictionary in n.memories:
+		if m.kind != "sighting" and m.pos.distance_to(n.call_pos) < 60.0:
+			if not m.attrs.is_empty(): desc = m.attrs
+			inc = maxi(inc, m.incident)
+	police.call_in(self, n.call_kind, n.call_pos, inc, desc, n.name)
+
+func _alarmed(n: Npc, dt: float) -> void:
+	n.alarm_t += dt
+	match n.alarm:
+		"get_help":
+			if n.path_i >= n.path.size(): n.alarm = "call"; n.alarm_t = 0.0; n.pose = "phone"; n.speed = 0.0
+		"call":
+			n.pose = "phone"; n.hidden = false
+			if n.alarm_t > 7.0:
+				_phone_in(n); n.pose = ""; n.alarm = "wait"; n.alarm_t = 0.0
+		"flee", "hide":
+			if n.path_i >= n.path.size() and n.alarm_t > 25.0: _calm(n)
+		"freeze":
+			n.pose = "freeze"
+			if n.alarm_t > 5.0: n.alarm = "flee"; n.pose = ""; _go(n, _away(n, n.alarm_pos), 4.0 if n.age < 60 else 2.1)
+		"fight":
+			if player.pos.distance_to(n.pos) > 1.2 and n.alarm_t < 14.0 and int(n.alarm_t * 2.0) != int((n.alarm_t - dt) * 2.0): _go(n, player.pos, 3.7)
+			elif n.alarm_t >= 14.0: _calm(n)
+		"help":
+			if n.alarm_t > 16.0: _start_call(n, "assault", n.alarm_pos)
+		"struggle":
+			n.speed = 0.0
+			if n.alarm_t > 2.5: n.alarm = "flee"; _go(n, _away(n, n.alarm_pos), 4.2 if n.age < 60 else 2.2)
+		"follow":
+			pass
+		"wait":
+			if n.alarm_t > 45.0: _calm(n)
+
+func _calm(n: Npc) -> void:
+	n.alarm = ""; n.pose = ""; n.until = clock.seconds; n.path.clear(); n.path_i = 0
+	n.called = false
+
+func _gossip(n: Npc) -> void:
+	if n.friends.is_empty(): return
+	var f := people[n.friends[rng.people.randi() % n.friends.size()]]
+	if not f.alive or f.gone: return
+	f.fear = lerpf(f.fear, maxf(f.fear, n.fear), .4)
+	for m: Dictionary in n.memories:  # witnesses who compare notes drift toward each other
+		if m.kind == "sighting": continue
+		for o: Dictionary in f.memories:
+			if o.incident == m.incident and m.incident >= 0:
+				for a: String in o.attrs:
+					if a != "face" and m.attrs.has(a) and m.attrs[a][1] > o.attrs[a][1] and rng.people.randf() < .4: o.attrs[a] = [m.attrs[a][0], minf(.8, o.attrs[a][1] + .12)]
+
+## --- violence and what it leaves ---
+var _bodies: Array = []
+
+## The one door through which the player can hurt anyone. Returns what happened.
+func attack(victim: int, weapon: String, power := 1.0, region := "") -> Dictionary:
+	var n := people[victim]
+	if n.minor or n.gone: return {"hit": false}
+	var w: Dictionary = PlayerState.WEAPONS[weapon]
+	var r: RandomNumberGenerator = rng.world
+	if region == "": region = ["torso", "torso", "torso", "arm", "arm", "head", "leg"][r.randi() % 7]
+	var was_alive := n.alive
+	var sev: float = w.power * power * r.randf_range(.7, 1.3) * lerpf(1.0, .75, player.fatigue)
+	if n.incident < 0 or clock.seconds - cases.incidents[n.incident].time > 14400.0:
+		n.incident = cases.open_incident("assault", clock.seconds, n.pos, map.building_at(n.pos), victim, weapon)
+		cases.new_violence(self)
+	if not was_alive: return {"hit": true, "dead": true, "region": region}
+	n.wound(region, w.type, sev, clock.seconds)
+	n.threat = true; n.stagger = .8
+	var inc: int = n.incident
+	remember(n, "attack", n.pos, Senses.observe(rng.witness, player.attrs(), .85, .9, weapon != "hands", light(n.pos)), .85, .9, inc)
+	if n.knows_player: n.memories[-1].named = true
+	var hurt_back := {}
+	if weapon == "pistol": disturb("gunshot", player.pos, w.db, inc, true, victim)
+	else: disturb("struggle", n.pos, w.db + 8.0, inc, true, victim)
+	if not n.down():
+		if r.randf() < .75: scream(n)
+		var close := n.pos.distance_to(player.pos) < 2.2
+		if close and r.randf() < .18 + .45 * n.bold * (1.3 if n.age < 60 else .5):
+			hurt_back = {"severity": r.randf_range(.04, .14), "type": "blunt"}
+			player.hurt(["arm", "head", "torso"][r.randi() % 3], "blunt", hurt_back.severity, clock.seconds)
+			if r.randf() < .14: trace("blood", n.pos, inc, .5, {"abo": player.blood_type, "owner": -1})
+			n.alarm = "struggle"; n.alarm_t = 0.0; n.alarm_pos = player.pos; n.path.clear()
+		else:
+			n.alarm = "flee"; n.alarm_t = 0.0; n.alarm_pos = player.pos; n.call_kind = "assault"; n.call_pos = n.pos; _release(n); n.hidden = false
+			_go(n, _away(n, player.pos), (4.3 if n.age < 60 else 2.1) * (1.0 - .4 * minf(1.0, n.pain())))
+	else: n.alarm = ""; n.path.clear(); n.speed = 0.0; n.pose = ""; _release(n)
+	if w.type != "blunt" or sev > .3:
+		if n.pos.distance_to(player.pos) < 2.4: player.blood = minf(1.0, player.blood + sev * (.55 if w.type == "sharp" else .3))
+	if weapon == "pistol": trace("casing", player.pos, inc, .7, {})
+	elif r.randf() < .06: trace("object", n.pos, inc, .5, {"what": ["a shirt button", "a matchbook", "a receipt"][r.randi() % 3]})
+	if map.building_at(n.pos) >= 0 and r.randf() < .06: trace("print", n.pos, inc, .55, {"owner": -1})
+	return {"hit": true, "severity": sev, "region": region, "trauma": n.trauma, "hurt_back": hurt_back, "type": w.type}
+
+func scream(n: Npc) -> void:
+	emit("SCREAM", n.pos, {"who": n.id, "sex": n.sex})
+	disturb("scream", n.pos, Senses.SCREAM_DB, n.incident, true, n.id)
+
+func trace(type: String, pos: Vector3, incident: int, quality: float, data: Dictionary) -> void:
+	data.found = false; data.quality = quality; data.type = type; data.pos = pos; data.incident = incident; data.time = clock.seconds; data.outdoors = map.building_at(pos) < 0
+	traces.append(data)
+
+var traces: Array = []
+
+func _died(n: Npc) -> void:
+	n.pose = "dead"; n.alarm = ""; n.path.clear(); n.speed = 0.0; n.hidden = false
+	_bodies.append(n.id)
+	if n.incident >= 0: cases.incidents[n.incident].kind = "homicide"
+	player.after_killing()
+	emit("DEATH", n.pos, {"who": n.id})
+
+func find_body(finder: Npc, v: Npc) -> void:
+	if v.gone: return
+	finder.fear = 1.0
+	remember(finder, "body", v.pos, {}, .8, .8, v.incident)
+	finder.note(clock, "found the body of %s" % v.name)
+	if not v.found: v.found = true; emit("BODY_FOUND", v.pos, {"who": v.id, "by": finder.id})
+	_start_call(finder, "body", v.pos)
+
+func _bodies_age() -> void:
+	var r: RandomNumberGenerator = rng.world
+	for t: Dictionary in traces:
+		if t.outdoors: t.quality *= 1.0 - (.010 + .16 * weather.rain)
+		else: t.quality *= .997
+	for i: int in _bodies.duplicate():
+		var v := people[i]
+		if v.gone: _bodies.erase(i); continue
+		var hours := (clock.seconds - v.died) / 3600.0
+		# Someone is missed before anyone finds them.
+		if hours > 30.0 and not v.has_meta("missing") and not v.found and r.randf() < .10 + .02 * v.friends.size():
+			v.set_meta("missing", true)
+			media.report("missing", {"name": v.name, "age": v.age, "sex": v.sex, "when": "earlier this week"})
+			if v.incident >= 0 and cases.incidents[v.incident].reported < 0.0: cases.incidents[v.incident].reported = clock.seconds
+		var odds := 0.0
+		var smell := maxf(0.0, hours - 14.0) * maxf(.3, (weather.temp_c - 16.0) / 12.0)  # grows with heat
+		match v.stash:
+			"": odds = clampf(smell * .006, 0.0, .5)
+			"dumpster": odds = .02 + clampf(smell * .004, 0.0, .3) + (.35 if int(clock.hour()) == 7 and clock.weekday() in [1, 4] else 0.0)
+			"trunk": odds = clampf((smell - 24.0) * .006, 0.0, .4) * (0.0 if player.inside_car else 1.0)
+			"ocean": odds = 0.0 if hours < 20.0 else .02
+		if r.randf() < odds:
+			var near: Npc = null; var bd := 1e9
+			for n in people:
+				if n.alive and not n.gone and not n.in_custody and n.alarm == "" and n.act != "sleep" and n.pos.distance_to(v.pos) < bd: bd = n.pos.distance_to(v.pos); near = n
+			if v.stash == "ocean": v.pos = Vector3(CityMap.WATER_X - 3.0, 0, clampf(v.pos.z + r.randf_range(-60, 60), 0, 330))
+			if v.stash == "trunk":
+				cases.add_evidence("named", .95, clock.seconds, v.pos, v.incident, "the trunk of the player's car", {"who": -1})
+				player.trunk.erase(i)
+			v.stash = ""
+			if near: find_body(near, v)
+
+## First officers and the examiner. Careless officers lose things; time and weather already have.
+func work_scene(incident: int, careful: float) -> void:
+	var inc: Dictionary = cases.incidents[incident]
+	var r: RandomNumberGenerator = rng.police
+	inc.scene_done = true
+	for t: Dictionary in traces:
+		if t.incident != incident or t.found or t.pos.distance_to(inc.pos) > 60.0 and t.type != "blood": continue
+		if r.randf() < careful * (.35 + .65 * t.quality):
+			t.found = true
+			var span: Array = CaseFile.LAB_DAYS.get(t.type, [1.0, 3.0])
+			cases.add_evidence(t.type, t.quality * lerpf(.7, 1.0, careful), clock.seconds, t.pos, incident, {"blood": "blood at the scene", "print": "a latent print", "casing": "a shell casing", "object": "an object left behind", "footprint": "a bloody shoe print"}.get(t.type, t.type), t.duplicate(), r.randf_range(span[0], span[1]) * 86400.0)
+	for n in people:
+		if n.alive and not n.gone and n.pos.distance_to(inc.pos) < 60.0: take_statement(n, incident, "scene")
+		elif n.called and n.alive: take_statement(n, incident, "caller")
+	# Whoever else happened to be around gets a name in a notebook, guilty or not.
+	var around := people.filter(func(n: Npc) -> bool: return n.alive and not n.gone and n.id != inc.victim and n.pos.distance_to(inc.pos) < 90.0)
+	for i in mini(around.size(), r.randi_range(0, 3)):
+		var n: Npc = around[r.randi() % around.size()]
+		cases.add_evidence("field", r.randf_range(.35, 1.0), clock.seconds, inc.pos, incident, "a patrol notebook: %s was nearby" % n.name, {"who": n.id})
+	var v: Npc = people[inc.victim] if inc.victim >= 0 else null
+	if v and not v.alive and v.stash == "" and not v.gone:
+		v.found = true; v.gone = true; v.hidden = true
+		media.report("homicide", {"name": v.name, "age": v.age, "sex": v.sex, "where": map.street_name_at(inc.pos), "when": "in the early hours" if clock.hour() < 6 else "last night" if clock.hour() > 19 or clock.hour() < 9 else "in broad daylight", "pos": inc.pos})
+		emit("BODY_REMOVED", v.pos, {"who": v.id})
+	elif v and v.alive: media.report("assault", {"age": v.age, "where": map.street_name_at(inc.pos), "pos": inc.pos})
+
+func survivor(n: Npc) -> void:
+	emit("SURVIVED", n.pos, {"who": n.id})
+	take_statement(n, n.incident, "survivor", 36.0 * 3600.0)
+
+## A statement is exactly what this person still remembers, no more.
+func take_statement(n: Npc, incident: int, how: String, delay := 0.0) -> void:
+	for m: Dictionary in n.memories:
+		if m.told or m.kind.begins_with("heard"): continue
+		if m.kind == "sighting":
+			var inc: Dictionary = cases.incidents[incident]
+			if absf(m.time - inc.time) < 3600.0 and m.pos.distance_to(inc.pos) < 60.0:
+				m.told = true
+				cases.add_evidence("field", .35 * recall(m), clock.seconds, m.pos, incident, "%s, who saw the player nearby" % n.name, {"who": -1})
+			continue
+		if m.incident != incident: continue
+		m.told = true
+		var q := recall(m) * (1.15 if how == "survivor" else 1.0)
+		if m.get("named", false): cases.add_evidence("named", clampf(q + .25, 0, .95), clock.seconds, m.pos, incident, "%s, who knows the player" % n.name, {"who": -1}, delay)
+		if not m.attrs.is_empty(): cases.add_evidence("witness", q, clock.seconds, m.pos, incident, n.name, {"attrs": m.attrs.duplicate(true), "how": how}, delay)
+
+func match_desc(desc: Dictionary, at: Dictionary) -> float:
+	var s := 0.0; var t := 0.0
+	for a: String in desc:
+		if a == "face" or not at.has(a): continue
+		t += desc[a][1]
+		if desc[a][0] == at[a]: s += desc[a][1]
+		elif Senses.BINS.has(a) and absi(desc[a][0] - at[a]) == 1: s += desc[a][1] * .5
+	return s / t if t > .5 else 0.0
+
+func _sketches() -> void:
+	for c: Dictionary in cases.cases:
+		if c.status == "open" and not c.sketch.is_empty() and not c.sketch.get("run", false) and (c.serial or media.pressure > .25):
+			c.sketch.run = true
+			media.report("sketch", {"sketch": {"face": c.sketch.face, "beliefs": c.beliefs.duplicate(true)}, "text": cases.describe(c), "beliefs": c.beliefs})
+
+## --- the player's obligations ---
+func _job_day() -> void:
+	var p := player
+	if p.fired or clock.weekday() in [0, 3] or clock.day_index() == 0: return
+	if p.worked_today == clock.day_index(): return
+	p.missed += 1
+	emit("MISSED_SHIFT", map.buildings[p.job_b].door, {"count": p.missed})
+	for i: Dictionary in cases.incidents:  # an absence that lines up with an incident gets noticed
+		if absf(i.time - clock.seconds) < 43200.0: cases.add_evidence("record", .4, clock.seconds, i.pos, i.id, "a time card at Night Owl Mart", {"who": -1})
+	if p.missed >= 4: p.fired = true; emit("FIRED", Vector3.ZERO, {})
+
+## What the detective can check about where the player was. Truth comes from neighbours' memories.
+func alibi_check(time: float) -> Dictionary:
+	for n in people:
+		for m: Dictionary in n.memories:
+			if m.kind == "sighting" and absf(m.time - time) < 2700.0: return {"by": n.name, "pos": m.pos, "conf": recall(m)}
+	return {}
+
+func identity_pressure() -> float:
+	var worst := 0.0
+	for c: Dictionary in cases.cases:
+		if c.status == "open":
+			for s: Array in c.suspects: if s[0] == -1: worst = maxf(worst, s[2])
+	return worst
+
+## --- save, load, hash ---
+const PARTS := ["clock", "weather", "police", "cases", "media", "player"]
+func save() -> Dictionary:
+	var d := {"seed": seed_value, "ticks": ticks, "carry": carry, "last_hour": last_hour, "last_media_day": last_media_day, "last_job_day": last_job_day, "over": over, "stats": stats.duplicate(), "traces": traces.duplicate(true), "bodies": _bodies.duplicate(), "occupied": _occupied.duplicate(), "log": log.duplicate(true), "version": 2}
+	for p: String in PARTS: d[p] = Ser.dump(get(p))
+	d.people = people.map(func(n: Npc) -> Dictionary:
+		var x := Ser.dump(n)
+		x["_meta"] = {}
+		for k in n.get_meta_list(): x._meta[k] = n.get_meta(k)
+		return x)
+	d.rng = {}
+	for s: String in STREAMS: d.rng[s] = [rng[s].seed, rng[s].state]
+	d.cars = traffic.cars.duplicate(true)
+	d.traffic = [traffic.time, traffic.wet, traffic.target, traffic.next_id, traffic.obstacles.duplicate()]
+	return d
+
+func load_state(d: Dictionary) -> void:
+	d = d.duplicate(true)
+	seed_value = d.seed; ticks = d.ticks; carry = d.carry; last_hour = d.last_hour; last_media_day = d.last_media_day; last_job_day = d.last_job_day; over = d.over
+	stats = d.stats; traces = d.traces; _bodies = d.bodies; _occupied = d.occupied; log = d.log
+	for p: String in PARTS: Ser.restore(get(p), d[p])
+	people.clear()
+	for x: Dictionary in d.people:
+		var n := Npc.new()
+		var meta: Dictionary = x._meta
+		x.erase("_meta")
+		Ser.restore(n, x)
+		for k: String in meta: n.set_meta(k, meta[k])
+		people.append(n)
+	for s: String in STREAMS: rng[s].seed = d.rng[s][0]; rng[s].state = d.rng[s][1]
+	traffic.time = d.traffic[0]; traffic.wet = d.traffic[1]; traffic.target = d.traffic[2]; traffic.next_id = d.traffic[3]; traffic.obstacles = d.traffic[4]
+	traffic.cars = d.cars
+	for l in traffic.lanes: l.cars = []
+	for l in traffic.links: l.cars = []
+	for c in traffic.cars: (traffic.lanes[c.lane] if c.link < 0 else traffic.links[c.link]).cars.append(c)
+	for l in traffic.lanes: traffic._sort(l.cars)
+	for l in traffic.links: traffic._sort(l.cars)
+
+func state_hash() -> int:
+	return hash(var_to_bytes(save()))

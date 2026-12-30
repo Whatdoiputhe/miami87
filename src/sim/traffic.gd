@@ -1,0 +1,220 @@
+class_name Traffic
+extends RefCounted
+## Cars on a lane graph. Following uses the Intelligent Driver Model, lane choice uses MOBIL,
+## and signals run on fixed timing. Nobody enters a junction they cannot clear.
+
+const CYCLE := 38.0
+var lanes: Array = []       ## {a, b, len, node, from, axis, dir, speed, sib, next: [connector index], cars: []}
+var links: Array = []       ## {p0, p1, p2, len, to, kind, node, from, cars: []}
+var cars: Array = []
+var time := 0.0
+var wet := 0.0
+var target := 26
+var obstacles: Array = []   ## positions of people and cars standing in the road
+var entries: Array = []
+var next_id := 0
+var worst_wait := 0.0
+const TYPES := ["sedan", "sedan", "wagon", "coupe", "pickup", "taxi", "van", "compact"]
+
+func setup() -> void:
+	var by_from := {}
+	var add := func(a: Vector3, b: Vector3, from: int, to: int, axis: int, dir: int, v: float) -> int:
+		var id := lanes.size()
+		lanes.append({"a": a, "b": b, "len": a.distance_to(b), "node": to, "from": from, "axis": axis, "dir": dir, "speed": v, "sib": -1, "next": [], "cars": []})
+		if from >= 0:
+			if not by_from.has(from): by_from[from] = []
+			by_from[from].append(id)
+		else: entries.append(id)
+		return id
+	var stop_s := 4.5 + 4.6
+	for a in 3:
+		var av: Dictionary = CityMap.AVENUES[a]
+		for lane: int in av.lanes:
+			var off := 1.9 + lane * 3.3
+			for i in 5:  # gaps between streets, including both map edges
+				var z0: float = CityMap.NORTH - 24.0 if i == 0 else CityMap.STREETS[i - 1].z + stop_s
+				var z1: float = CityMap.SOUTH + 24.0 if i == 4 else CityMap.STREETS[i].z - stop_s
+				add.call(Vector3(av.x - off, 0, z0), Vector3(av.x - off, 0, z1), -1 if i == 0 else a * 4 + i - 1, -1 if i == 4 else a * 4 + i, 0, 1, av.speed)
+				add.call(Vector3(av.x + off, 0, z1), Vector3(av.x + off, 0, z0), -1 if i == 4 else a * 4 + i, -1 if i == 0 else a * 4 + i - 1, 0, -1, av.speed)
+	for s in 4:
+		var z: float = CityMap.STREETS[s].z
+		for i in 3:
+			var x0: float = CityMap.WEST - 20.0 if i == 0 else CityMap.AVENUES[i - 1].x + CityMap.AVENUES[i - 1].w * .5 + 4.6
+			var x1: float = CityMap.AVENUES[i].x - CityMap.AVENUES[i].w * .5 - 4.6
+			add.call(Vector3(x0, 0, z + 2.2), Vector3(x1, 0, z + 2.2), -1 if i == 0 else (i - 1) * 4 + s, i * 4 + s, 1, 1, 9.0)
+			add.call(Vector3(x1, 0, z - 2.2), Vector3(x0, 0, z - 2.2), i * 4 + s, -1 if i == 0 else (i - 1) * 4 + s, 1, -1, 9.0)
+	for i in lanes.size():
+		var l: Dictionary = lanes[i]
+		for j in lanes.size():
+			var m: Dictionary = lanes[j]
+			if i != j and l.axis == m.axis and l.dir == m.dir and l.from == m.from and l.node == m.node and absf(l.a.x - m.a.x) + absf(l.a.z - m.a.z) < 4.0: l.sib = j
+		if l.node < 0: continue
+		for j: int in by_from[l.node]:
+			var m: Dictionary = lanes[j]
+			var d0: Vector3 = (l.b - l.a).normalized(); var d1: Vector3 = (m.b - m.a).normalized()
+			var dot := d0.dot(d1)
+			if dot < -.5: continue
+			var kind := "straight"
+			if dot < .5: kind = "right" if d0.cross(d1).y < 0.0 else "left"
+			var lateral: Vector3 = m.a - l.b
+			if kind == "straight" and absf(lateral.dot(Vector3(d0.z, 0, -d0.x))) > 1.0: continue
+			if l.sib >= 0:  # inner lane turns left, outer lane turns right
+				var outer: bool = absf(l.a.x - CityMap.AVENUES[l.node / 4].x) > 3.5
+				if (kind == "left" and outer) or (kind == "right" and not outer): continue
+			if kind != "straight" and m.sib >= 0:
+				var m_outer: bool = absf(m.a.x - CityMap.AVENUES[l.node / 4].x) > 3.5
+				if (kind == "left") == m_outer: continue
+			var mid: Vector3 = l.b + d0 * absf(lateral.dot(d0)) if kind != "straight" else (l.b + m.a) * .5
+			var length := 0.0; var prev: Vector3 = l.b
+			for t in 10:
+				var q := _bez(l.b, mid, m.a, (t + 1) / 10.0); length += prev.distance_to(q); prev = q
+			l.next.append(links.size())
+			links.append({"p0": l.b, "p1": mid, "p2": m.a, "len": length, "to": j, "kind": kind, "node": l.node, "from": i, "cars": []})
+
+static func _bez(a: Vector3, b: Vector3, c: Vector3, t: float) -> Vector3:
+	return a.lerp(b, t).lerp(b.lerp(c, t), t)
+
+func green(node: int, axis: int) -> int:
+	## 2 green, 1 yellow, 0 red
+	var t := fposmod(time + (node % 4) * 9.0 + (node / 4) * 5.0, CYCLE)
+	if axis == 0: return 2 if t < 17.0 else 1 if t < 20.0 else 0
+	return 2 if t >= 21.5 and t < 33.0 else 1 if t >= 33.0 and t < 36.0 else 0
+
+static func idm(v: float, v0: float, gap: float, dv: float, headway: float, a := 1.6, b := 2.2, s0 := 2.0) -> float:
+	var s := s0 + maxf(0.0, v * headway + v * dv / (2.0 * sqrt(a * b)))
+	return a * (1.0 - pow(v / maxf(v0, .1), 4.0) - pow(s / maxf(gap, .1), 2.0))
+
+func place(c: Dictionary) -> void:
+	if c.link < 0:
+		var l: Dictionary = lanes[c.lane]
+		c.pos = l.a.lerp(l.b, c.s / l.len)
+		if c.shift > 0.0: c.pos = c.pos.lerp(c.from_pos + (l.b - l.a).normalized() * c.shift_s, c.shift)
+		var d: Vector3 = l.b - l.a
+		c.heading = lerp_angle(c.heading, atan2(-d.x, -d.z), .3)
+	else:
+		var k: Dictionary = links[c.link]
+		var t: float = clampf(c.s / k.len, 0.0, 1.0)
+		c.pos = _bez(k.p0, k.p1, k.p2, t)
+		var d := _bez(k.p0, k.p1, k.p2, minf(t + .05, 1.0)) - _bez(k.p0, k.p1, k.p2, maxf(t - .05, 0.0))
+		c.heading = lerp_angle(c.heading, atan2(-d.x, -d.z), .4)
+
+func spawn(rng: RandomNumberGenerator, lane := -1, s := 0.0, drunk_odds := 0.0) -> bool:
+	if lane < 0: lane = entries[rng.randi() % entries.size()]
+	var l: Dictionary = lanes[lane]
+	for o: Dictionary in l.cars: if absf(o.s - s) < 11.0: return false
+	var mood: String = ["normal", "normal", "normal", "aggressive", "timid", "elderly"][rng.randi() % 6]
+	if rng.randf() < drunk_odds: mood = "drunk"
+	var c := {"id": next_id, "lane": lane, "link": -1, "s": s, "v": l.speed * .6, "type": TYPES[rng.randi() % TYPES.size()], "color": rng.randi() % 8, "mood": mood,
+		"v0": {"normal": 1.0, "aggressive": 1.18, "timid": .85, "elderly": .72, "drunk": .95}[mood] * rng.randf_range(.94, 1.06), "headway": {"normal": 1.5, "aggressive": 1.0, "timid": 1.9, "elderly": 2.0, "drunk": 1.3}[mood],
+		"polite": {"normal": .4, "aggressive": .1, "timid": .7, "elderly": .6, "drunk": .1}[mood], "choice": -1, "wait": 0.0, "pos": l.a, "heading": 0.0, "shift": 0.0, "shift_s": 0.0, "from_pos": l.a, "brake": false, "blink": 0, "len": 5.2}
+	next_id += 1
+	var d: Vector3 = l.b - l.a
+	c.heading = atan2(-d.x, -d.z)
+	_choose(c, rng)
+	cars.append(c); l.cars.append(c); _sort(l.cars)
+	return true
+
+func _sort(a: Array) -> void:
+	a.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return x.s > y.s)
+
+func _choose(c: Dictionary, rng: RandomNumberGenerator) -> void:
+	var l: Dictionary = lanes[c.lane]
+	c.choice = -1 if l.next.is_empty() else l.next[rng.randi() % l.next.size()]
+	for k: int in l.next: if links[k].kind == "straight" and rng.randf() < .5: c.choice = k
+	c.blink = 0 if c.choice < 0 else {"straight": 0, "left": -1, "right": 1}[links[c.choice].kind]
+
+func may_enter(c: Dictionary) -> bool:
+	var k: Dictionary = links[c.choice]; var l: Dictionary = lanes[c.lane]
+	var g := green(k.node, l.axis)
+	var to: Dictionary = lanes[k.to]
+	if not to.cars.is_empty() and to.cars[-1].s < 8.0: return false
+	if k.cars.size() * 7.0 + 7.0 > k.len + 7.0: return false
+	for j in links.size():  # cars already crossing our path
+		var o: Dictionary = links[j]
+		if o.node != k.node or j == c.choice or o.from == c.lane or o.cars.is_empty(): continue
+		if o.to == k.to: return false
+		if lanes[o.from].axis != l.axis: return false
+		if k.kind == "left" and lanes[o.from].dir != l.dir and o.kind != "left": return false
+		if o.kind == "left" and lanes[o.from].dir != l.dir and k.kind != "left": return false
+	if g == 0:
+		if k.kind != "right" or c.v > 1.2 or c.wait < 1.5: return false
+		for m: Dictionary in lanes:  # right on red, after stopping, into a real gap
+			if m.node == k.node and m.axis != l.axis:
+				for o: Dictionary in m.cars: if m.len - o.s < 30.0 and o.v > 1.0: return false
+		return true
+	if g == 1 and l.len - c.s > c.v * c.v / 5.0 + .5: return false
+	if k.kind == "left":
+		for m: Dictionary in lanes:
+			if m.node == k.node and m.axis == l.axis and m.dir != l.dir:
+				for o: Dictionary in m.cars:
+					var away: float = m.len - o.s
+					if o.choice >= 0 and links[o.choice].kind != "left" and away < maxf(9.0, o.v * 3.6) and (o.v > .5 or g == 2 and away < 3.0 and o.wait < 1.0): return false
+	return true
+
+func step(dt: float, rng: RandomNumberGenerator) -> void:
+	time += dt
+	if cars.size() < target and rng.randf() < dt * 1.6: spawn(rng)
+	var grip := lerpf(1.0, .7, wet)
+	for c: Dictionary in cars.duplicate():
+		var seg: Dictionary = lanes[c.lane] if c.link < 0 else links[c.link]
+		var i: int = seg.cars.find(c)
+		var speed_limit: float = lanes[c.lane].speed * c.v0 * (1.0 - .18 * wet)
+		if c.link >= 0 and seg.kind != "straight": speed_limit = 5.0
+		var gap := 1e3; var dv := 0.0
+		if i > 0: gap = seg.cars[i - 1].s - c.s - c.len; dv = c.v - seg.cars[i - 1].v
+		else:
+			var ahead: Dictionary = {}; var left: float = seg.len - c.s
+			if c.link < 0:
+				if c.choice >= 0:
+					if left < 45.0 and not may_enter(c): gap = left - .6 + 1.4; dv = c.v
+					else:
+						ahead = links[c.choice]
+						if ahead.kind != "straight" and left < 25.0: speed_limit = minf(speed_limit, 5.0 + left * .35)
+			else: ahead = lanes[seg.to]
+			if not ahead.is_empty() and not ahead.cars.is_empty(): gap = left + ahead.cars[-1].s - c.len; dv = c.v - ahead.cars[-1].v
+		var fwd := Vector3(-sin(c.heading), 0, -cos(c.heading))
+		for o: Vector3 in obstacles:
+			var r: Vector3 = o - c.pos
+			var f := r.dot(fwd)
+			if f > 0.0 and f < 26.0 and absf(r.x * fwd.z - r.z * fwd.x) < 1.7 and f - 3.4 < gap: gap = f - 3.4; dv = c.v
+		var acc := clampf(idm(c.v, speed_limit, gap, dv, c.headway), -7.8 * grip, 2.0)
+		if c.mood == "drunk": acc += sin(time * .9 + c.id) * .5
+		c.brake = acc < -.6
+		c.v = maxf(0.0, c.v + acc * dt)
+		c.wait = c.wait + dt if c.v < .3 else 0.0
+		worst_wait = maxf(worst_wait, c.wait)
+		c.s += c.v * dt
+		c.shift = maxf(0.0, c.shift - dt * .7); c.shift_s += c.v * dt
+		if c.link < 0 and seg.sib >= 0 and seg.len - c.s > 30.0 and c.shift <= 0.0 and rng.randf() < dt * .8: _mobil(c, acc, gap)
+		if c.s >= seg.len:
+			seg.cars.erase(c)
+			c.s -= seg.len
+			if c.link < 0:
+				if c.choice < 0: cars.erase(c); continue
+				c.link = c.choice; links[c.link].cars.append(c); _sort(links[c.link].cars)
+			else:
+				c.lane = seg.to; c.link = -1; lanes[c.lane].cars.append(c); _sort(lanes[c.lane].cars); _choose(c, rng)
+		place(c)
+
+## Change lanes when it helps enough and nobody behind has to brake hard.
+func _mobil(c: Dictionary, acc: float, _gap: float) -> void:
+	var to: Dictionary = lanes[lanes[c.lane].sib]
+	var lead := {}; var rear := {}
+	for o: Dictionary in to.cars:
+		if o.s > c.s: lead = o
+		elif rear.is_empty(): rear = o
+	var mine := idm(c.v, to.speed * c.v0, lead.s - c.s - c.len if lead else 1e3, c.v - lead.v if lead else 0.0, c.headway)
+	if lead and lead.s - c.s < 7.0: return
+	var cost := 0.0
+	if rear:
+		if c.s - rear.s < 7.5: return
+		var after := idm(rear.v, to.speed * rear.v0, c.s - rear.s - c.len, rear.v - c.v, rear.headway)
+		if after < -2.5: return
+		cost = maxf(0.0, -after)
+	if mine - acc - c.polite * cost > .25:
+		lanes[c.lane].cars.erase(c)
+		c.from_pos = c.pos; c.shift = 1.0; c.shift_s = 0.0
+		c.lane = lanes[c.lane].sib; to.cars.append(c); _sort(to.cars)
+		for k: int in to.next:
+			c.choice = k
+			if links[k].kind == "straight": break
