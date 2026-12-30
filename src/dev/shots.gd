@@ -67,3 +67,6 @@ func perf() -> void:
 				t = Time.get_ticks_usec(); for i in 60: q[1].call()
 				print("  %s %.2f ms  (%d people, %d cars)" % [q[0], (Time.get_ticks_usec() - t) / 60000.0, g.actors.people.size(), g.actors.cars.size()])
 			return
+func home() -> void:
+	var q := g.sim.home_pos(-1); await at(21.0, q, 0.0); g.player.first = true
+	for k in [0, 2]: g.player.yaw = k * PI / 2; g.player.pitch = -.05; await snap("home%d" % k, 10)

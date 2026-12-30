@@ -206,19 +206,27 @@ func _grid(b: Dictionary) -> AStarGrid2D:
 	g.cell_size = Vector2(CELL, CELL); g.offset = Vector2(CELL, CELL) * .5
 	g.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	g.update()
-	for y in g.region.size.y:
-		for x in g.region.size.x:
-			var p := Vector2(x + .5, y + .5) * CELL
-			var solid: bool = p.x < .35 or p.x > b.room - .35 or p.y < .3 or p.y > Plans.DEPTH - .3
-			for i: Dictionary in b.plan.items:
-				if i.k in ["rug", "dancefloor", "phone", "mirror", "stool", "chair", "poster", "keys", "caseboard"]: continue
-				if absf(p.x - i.u) < i.w * .5 + .17 and absf(p.y - i.v) < i.d * .5 + .17: solid = true
-			for w: Dictionary in b.plan.walls:
-				var q := Geometry2D.get_closest_point_to_segment(p, w.a, w.b)
-				if p.distance_to(q) < .28 and not in_gap(w, p): solid = true
-			g.set_point_solid(Vector2i(x, y), solid)
+	var w := g.region.size.x; var h := g.region.size.y
+	for x in w:
+		for y in h:
+			if (x + .5) * CELL < .35 or (x + .5) * CELL > b.room - .35 or (y + .5) * CELL < .3 or (y + .5) * CELL > Plans.DEPTH - .3: g.set_point_solid(Vector2i(x, y))
+	for i: Dictionary in b.plan.items:
+		if i.k in ["rug", "dancefloor", "phone", "mirror", "stool", "chair", "poster", "keys", "caseboard"]: continue
+		var hu: float = i.w * .5 + .17; var hv: float = i.d * .5 + .17
+		for y in range(maxi(0, int((i.v - hv) / CELL) - 1), mini(h, int((i.v + hv) / CELL) + 2)):
+			for x in range(maxi(0, int((i.u - hu) / CELL) - 1), mini(w, int((i.u + hu) / CELL) + 2)):
+				if absf((x + .5) * CELL - i.u) < hu and absf((y + .5) * CELL - i.v) < hv: g.set_point_solid(Vector2i(x, y))
+	for q: Dictionary in b.plan.walls:
+		for y in range(maxi(0, int((minf(q.a.y, q.b.y) - .28) / CELL) - 1), mini(h, int((maxf(q.a.y, q.b.y) + .28) / CELL) + 2)):
+			for x in range(maxi(0, int((minf(q.a.x, q.b.x) - .28) / CELL) - 1), mini(w, int((maxf(q.a.x, q.b.x) + .28) / CELL) + 2)):
+				var p := Vector2(x + .5, y + .5) * CELL
+				if p.distance_to(Geometry2D.get_closest_point_to_segment(p, q.a, q.b)) < .28 and not in_gap(q, p): g.set_point_solid(Vector2i(x, y))
 	_grids[b.id] = g
 	return g
+
+## Do the work before play so nobody's first visit to a shop costs a frame.
+func warm() -> void:
+	for b in buildings: _grid(b)
 
 static func in_gap(w: Dictionary, p: Vector2) -> bool:
 	if w.gap < 0.0: return false

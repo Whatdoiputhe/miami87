@@ -192,8 +192,29 @@ static func put(s: Shape, b: Dictionary, i: Dictionary, r: RandomNumberGenerator
 		"caseboard":
 			s.box("i.wood", Vector3(0, 1.6, 0), Vector3(w, 1.3, d), T.call("8a6844"), "xXyYZ")
 			for k in 14: s.quad("i.label", Vector3(-1.3 + (k % 7) * .4, 1.2 + (k / 7) * .5, d * .5 + .01), Vector3(-1.08 + (k % 7) * .4, 1.2 + (k / 7) * .5, d * .5 + .01), Vector3(-1.08 + (k % 7) * .4, 1.5 + (k / 7) * .5, d * .5 + .01), Vector3(-1.3 + (k % 7) * .4, 1.5 + (k / 7) * .5, d * .5 + .01), T.call("ddd6c0", r.randf_range(.6, 1.0)))
+		"poster" when i.has("art"): _art(s, i.art, int(i.u * 7.0 + i.v * 13.0), T)
 		"poster": s.box("i.label", Vector3(0, 1.7, 0), Vector3(w, 1.2, .03), T.call("d8d0b8"), "xXyYzZ")
 	s.xf = old
+
+static func _art(s: Shape, kind: int, k: int, T: Callable) -> void:
+	match kind:
+		0:  # window with bent blinds, street light behind
+			s.box("i.wood", Vector3(0, 1.65, 0), Vector3(1.24, 1.34, .06), T.call("9a8a70"), "xXyYZ"); s.box("i.label", Vector3(0, 1.65, .032), Vector3(1.08, 1.18, .004), T.call("e08a3c", .55, .22), "Z")
+			for j in 15: s.box("i.label", Vector3(.012 * sin(j * 2.3 + k), 1.12 + j * .076, .055), Vector3(1.1, .046, .012), T.call("cbbf9c", .72 + .12 * sin(j * 1.7)), "ZyY")
+			s.rod("i.fabric", Vector3(-.72, 2.32, .09), Vector3(.72, 2.32, .09), .014, .014, 6, T.call("6a5238"))
+			for e: float in [-1.0, 1.0]: for j in 4: s.box("i.fabric", Vector3(e * (.56 + j * .05), 1.6, .08 + .02 * (j % 2)), Vector3(.05, 1.42, .03), T.call(["7a4030", "5a5a3c", "6a4a5c"][k % 3], .8 + .1 * (j % 2)), "ZxX")
+		1:  # framed seaside print
+			s.box("i.wood", Vector3(0, 1.62, 0), Vector3(.78, .56, .035), T.call("5a4028"), "xXyYZ"); s.box("i.label", Vector3(0, 1.62, .019), Vector3(.70, .48, .003), T.call("d8a878"), "Z"); s.box("i.label", Vector3(0, 1.50, .021), Vector3(.70, .24, .003), T.call("3f7a80"), "Z"); s.rod("i.label", Vector3(.14, 1.66, .022), Vector3(.14, 1.66, .024), .06, .06, 12, T.call("f0d8a0"))
+			s.tube("i.label", [Vector3(-.2, 1.40, .025), Vector3(-.17, 1.56, .025), Vector3(-.12, 1.74, .025)], .008, T.call("2a2018")); for j in 5: s.rod("i.label", Vector3(-.12, 1.74, .025), Vector3(-.12 + .1 * cos(j * 1.25), 1.74 + .06 * sin(j * 1.25), .025), .008, .002, 4, T.call("28402a"))
+		2:  # calendar
+			s.box("i.label", Vector3(0, 1.55, 0), Vector3(.34, .48, .012), T.call("e0d8c0"), "xXyYZ"); s.box("i.label", Vector3(0, 1.67, .008), Vector3(.30, .20, .003), T.call("7a9aa0"), "Z"); StrokeFont.draw(s, "i.label", "JUNE", Vector3(0, 1.535, .009), .035, .004, T.call("8a2a20"))
+			for j in 28: s.box("i.label", Vector3(-.126 + (j % 7) * .042, 1.49 - (j / 7) * .038, .009), Vector3(.026, .022, .002), T.call("8a8474" if j != 11 else "a02a20"), "Z")
+		3:  # gig poster
+			var c: String = ["b0406a", "30707a", "b8782a", "4a4a7a"][k % 4]
+			s.box("i.label", Vector3(0, 1.6, 0), Vector3(.60, .86, .008), T.call(c), "xXyYZ"); for j in 5: s.box("i.label", Vector3(0, 1.45 + j * .07, .006), Vector3(.50 - j * .06, .03, .002), T.call("f0c878", 1.0 - j * .08), "Z")
+			StrokeFont.draw(s, "i.label", ["FREESTYLE", "SALSA", "BASS NITE", "ROLLER"][k % 4], Vector3(0, 1.93, .007), .07, .009, T.call("f4ead0")); StrokeFont.draw(s, "i.label", "SAT 10 PM", Vector3(0, 1.27, .007), .05, .006, T.call("f4ead0"))
+		4:  # wall clock
+			s.rod("i.label", Vector3(0, 2.05, 0), Vector3(0, 2.05, .03), .15, .145, 18, T.call("3a2a20")); s.rod("i.label", Vector3(0, 2.05, .03), Vector3(0, 2.05, .034), .125, .125, 18, T.call("e8e0c8")); s.box("i.label", Vector3(.02, 2.08, .037), Vector3(.012, .08, .002), T.call("181410"), "Z"); s.box("i.label", Vector3(-.035, 2.05, .037), Vector3(.09, .010, .002), T.call("181410"), "Z")
 
 static func ball(s: Shape, at: Vector3, r: float, c: Color) -> void:
 	s.rod("i.label", at - Vector3(0, r, 0), at, r * .3, r, 7, c, false); s.rod("i.label", at, at + Vector3(0, r, 0), r, r * .3, 7, c)

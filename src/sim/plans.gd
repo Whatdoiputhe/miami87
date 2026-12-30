@@ -135,7 +135,10 @@ static func _apts(p: Dictionary, w: float) -> void:
 			_it(p, "chair", at.call(3.6), v0 + .65, .45, .45, 2)
 			_it(p, "tv", at.call(depth - 2.3), v0 + .4, .7, .45, 2)
 			_it(p, "rug", at.call(depth - 2.6), m, 1.8, 1.6)
-			var n: int = p.units.size()
+			var n: int = p.units.size(); var qr := 3 if side == 0 else 1; var qr2 := 4 - qr
+			_it(p, "poster", at.call(depth - .17), m + .3, 1.2, .05, qr2, {"art": 0}); _it(p, "poster", at.call(depth - 3.6), v0 + .16, .8, .05, 2, {"art": 1 if (n + i) % 2 == 0 else 3})
+			_it(p, "poster", at.call(4.6), v0 + len - .16, .4, .05, 0, {"art": 2}); _it(p, "poster", at.call(depth - 2.7), v0 + len - .16, .6, .05, 0, {"art": 3 if n % 3 == 0 else 1}); _it(p, "poster", at.call(.16), v0 + 2.6, .3, .05, qr, {"art": 4})
+			_it(p, "crates", at.call(depth - .5), v0 + 2.35, .6, .5)
 			_sp(p, "bed%d" % n, at.call(depth - 1.1), v0 + len - 1.2, 1.0 if side == 0 else 3.0)
 			_sp(p, "home%d" % n, at.call(3.6), v0 + .72, 2); _sp(p, "home%d" % n, at.call(1.6), v0 + len - 1.15, 2)
 			_sp(p, "home%d" % n, at.call(depth - 2.4), m + .2, 0)

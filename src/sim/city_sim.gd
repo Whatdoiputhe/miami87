@@ -46,6 +46,7 @@ func _init(seed_ := 87) -> void:
 	people = Population.generate(map, rng.people, RESIDENTS, {"home": player.home, "unit": player.unit})
 	for n in people:
 		n.knows_player = n.home == player.home or n.work == player.job_b
+	map.warm()
 	police.setup(rng.police)
 	traffic.setup()
 	weather.step(clock, rng.weather, 0.0)
@@ -70,7 +71,7 @@ func home_pos(who: int) -> Vector3:
 	if b < 0: return Vector3(CityMap.alley_x(who % 2), 0, 40.0 + who % 280)
 	var bd := map.buildings[b]
 	if u >= 0:
-		for i in bd.plan.spots.size(): if bd.plan.spots[i].t == "home%d" % u: return map.spot_pos(bd, i)
+		for i in (range(bd.plan.spots.size() - 1, -1, -1) if who < 0 else range(bd.plan.spots.size())): if bd.plan.spots[i].t == "home%d" % u: return map.spot_pos(bd, i)
 	return bd.door
 
 func is_open(b: Dictionary) -> bool:

@@ -28,6 +28,17 @@ def mix(d, *items):
 OUT = {}
 def put(name, x, peak=.8): OUT[name] = np.asarray(x) / max(1e-9, np.abs(x).max()) * peak
 
+LOOPS = ("amb_", "hum_", "tyres", "engine", "siren")
+def finish(name, x):
+    """Loops: fold the tail over the head so there is no seam. Everything else ends in silence."""
+    x = np.array(x, dtype=np.float64)
+    if name.startswith(LOOPS):
+        c = int(SR * .15); f = np.sin(np.linspace(0, np.pi / 2, c)); y = x[:-c].copy(); y[:c] = x[:c] * f + x[-c:] * f[::-1]
+        return y
+    c = int(SR * (.006 if name.startswith("music_") else .035)); c = min(c, len(x) // 3)
+    x[-c:] *= np.linspace(1, 0, c); h = int(SR * .001); x[:h] *= np.linspace(0, 1, h)
+    return x
+
 # Footsteps: a heel, then a softer toe, coloured by the surface.
 SURF = {"concrete": (180, 2600, 55, .0), "asphalt": (150, 3200, 60, .25), "tile": (260, 5200, 48, .0), "wood": (90, 1100, 30, .0),
         "carpet": (70, 480, 45, .0), "grass": (400, 5200, 28, .8), "sand": (250, 3000, 22, .9), "wet": (300, 6000, 26, .5)}
@@ -207,5 +218,6 @@ if __name__ == "__main__":
     out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
     for name, x in OUT.items():
         assert np.isfinite(x).all() and np.abs(x).max() < 1.0, name
+        x = finish(name, x)
         p = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "-", "-c:a", "libvorbis", "-q:a", "3", str(out / f"{name}.ogg")], input=x.astype("<f4").tobytes(), check=True)
     print(len(OUT), "sounds")
