@@ -15,7 +15,7 @@ static func meshes(type: String, color: int) -> Dictionary:
 static func _make(type: String, color: int) -> Dictionary:
 	var t: Dictionary = TYPES[type]; var s := Shape.new()
 	var body := Shape.tint({"taxi": "e0b030", "police": "e4e2da", "ambulance": "e8e6e0"}.get(type, PAINT[color]), .9)
-	var dark := Shape.tint("17181a"); var chrome := Shape.tint("c4c8c8"); var trim := Shape.tint("3a2a22")
+	var ws := Shape.new(); var dark := Shape.tint("17181a"); var chrome := Shape.tint("c4c8c8"); var trim := Shape.tint("3a2a22")
 	var L: float = t.len * .5; var w: float = t.w * .5; var b: float = t.belt; var nose := -L; var tail := L
 	var z_hood: float = nose + t.hood; var z_trunk: float = tail - t.trunk
 	# Lower body as a run of cross-sections: z, half width, sill, belt height.
@@ -59,7 +59,8 @@ static func _make(type: String, color: int) -> Dictionary:
 		if type == "wagon": s.box("trimmat", Vector3(e * (w + .003), b * .8, .3), Vector3(.012, .24, t.len * .66), Shape.tint("6a4a2c"), "xX")
 		s.box("trimmat", Vector3(e * (w + .07), b + .05, f0 + .30), Vector3(.13, .09, .07), Shape.tint("2a2a2c"), "xXyYzZ")
 		for z: float in [nose + .85, tail - .95]:
-			s.rod("trimmat", Vector3(e * (w - .02), .33, z), Vector3(e * (w + .008), .33, z), .39, .39, 14, Shape.tint("08080a")); s.rod("trimmat", Vector3(e * (w - .2), .32, z), Vector3(e * (w + .02), .32, z), .32, .31, 14, Shape.tint("141416")); s.rod("trimmat", Vector3(e * w, .32, z), Vector3(e * (w + .035), .32, z), .19, .16, 12, chrome)
+			s.rod("trimmat", Vector3(e * (w - .02), .33, z), Vector3(e * (w + .008), .33, z), .39, .39, 14, Shape.tint("08080a"))
+			_wheel(ws, Vector3(e * w, .32, z), e)
 			s.box("trimmat", Vector3(e * (w + .008), .8 * b, m), Vector3(.012, .03, .16), chrome, "xX")
 	# Bumpers, grille, lights, plates.
 	for e: float in [-1.0, 1.0]: s.box("trimmat", Vector3(0, .46, e * (L + .05)), Vector3(t.w * .98, .15, .14), chrome, "xXyYzZ")
@@ -80,7 +81,19 @@ static func _make(type: String, color: int) -> Dictionary:
 	if type == "ambulance": for e: float in [-1.0, 1.0]: s.box("trimmat", Vector3(e * (w * .93 + .0), 1.5, .6), Vector3(.03, .16, 3.2), Shape.tint("c8501c"), "xX")
 	var brake := Shape.new()
 	for e: float in [-1.0, 1.0]: brake.box("neon", Vector3(e * w * .70, b - .27, L + .025), Vector3(.36, .12, .02), Shape.tint("ff2010"), "Z")
-	return {"body": s.mesh(), "brake": brake.mesh(), "len": t.len, "w": t.w, "dash": Vector3(0, b - .06, f0 + .522), "eye": Vector3(-.4, b + .27, z0 + .20), "wheel": Vector3(-.4, b - .06, f0 + .62), "roof": h, "size": Vector3(t.w, h, t.len)}
+	var blink := [Shape.new(), Shape.new()]
+	for k in 2:
+		var e := -1.0 if k == 0 else 1.0
+		blink[k].box("neon", Vector3(e * w * .955, b - .28, nose + .03), Vector3(.05, .13, .10), Shape.tint("ff8a10"), "xXyYz"); blink[k].box("neon", Vector3(e * w * .935, b - .27, L - .02), Vector3(.06, .12, .09), Shape.tint("ff8a10"), "xXyYZ")
+	return {"wheels": ws.mesh(), "blink": [blink[0].mesh(), blink[1].mesh()], "body": s.mesh(), "brake": brake.mesh(), "len": t.len, "w": t.w, "dash": Vector3(0, b - .06, f0 + .522), "eye": Vector3(-.4, b + .27, z0 + .20), "wheel": Vector3(-.4, b - .06, f0 + .62), "roof": h, "size": Vector3(t.w, h, t.len)}
+
+static func _wheel(s: Shape, hub: Vector3, e: float) -> void:
+	var from := s.part("wheel").v.size(); var chrome := Shape.tint("b4b8b8"); var x := Vector3(e, 0, 0)
+	s.rod("wheel", hub - x * .20, hub + x * .012, .32, .32, 16, Shape.tint("101012")); s.rod("wheel", hub + x * .012, hub + x * .022, .30, .285, 16, Shape.tint("1a1a1c")); s.rod("wheel", hub, hub + x * .030, .20, .19, 14, chrome); s.rod("wheel", hub + x * .03, hub + x * .046, .06, .045, 8, Shape.tint("8a8e90"))
+	var old := s.xf
+	for k in 6: s.xf = Transform3D(Basis(Vector3.RIGHT, TAU * k / 6.0), hub); s.box("wheel", Vector3(e * .031, .125, 0), Vector3(.004, .075, .045), Shape.tint("2a2c2e"), "xX")
+	s.xf = old; var p := s.part("wheel")
+	for i in range(from, p.v.size()): p.uv[i] = Vector2(hub.x, 0); p.uv2[i] = Vector2(hub.z, hub.y)
 
 static func _dash(s: Shape, c: Vector3) -> void:
 	var black := Shape.tint("0c0d0e"); var glow := Shape.tint("a8d8a0", .8, .42); var amber := Shape.tint("ff9a40", .9, .55)

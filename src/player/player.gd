@@ -38,6 +38,9 @@ var _blob: MeshInstance3D
 var _shoe_steps := 0
 var _breath := 0.0
 var _needles: Array[MeshInstance3D] = []
+var sprung: Node3D
+var _brake: MeshInstance3D
+var _ride := {}
 var _car_shape: BoxShape3D
 var _car_art: Dictionary
 
@@ -58,11 +61,12 @@ func setup(s: CitySim, w: World, a: Actors) -> void:
 func paint_car() -> void:
 	for c in car.get_children(): if c != lamp: c.queue_free()
 	_car_art = CarArt.meshes("coupe", st.car_color)
-	var b := MeshInstance3D.new(); b.mesh = _car_art.body; car.add_child(b)
-	var k := MeshInstance3D.new(); k.mesh = _car_art.brake; k.name = "Brake"; k.visible = false; car.add_child(k)
-	wheel_node = MeshInstance3D.new(); wheel_node.mesh = CarArt.steering(); wheel_node.position = _car_art.wheel; wheel_node.rotation.x = -.45; car.add_child(wheel_node)
+	sprung = Node3D.new(); car.add_child(sprung); var wh := MeshInstance3D.new(); wh.mesh = _car_art.wheels; car.add_child(wh)
+	var b := MeshInstance3D.new(); b.mesh = _car_art.body; sprung.add_child(b); _ride = {"sprung": sprung, "wheels": wh, "roll": 0.0, "v": 0.0, "tilt": Vector2.ZERO, "body": b}; b.set_instance_shader_parameter("power", 0.0)
+	var k := MeshInstance3D.new(); k.mesh = _car_art.brake; k.name = "Brake"; k.visible = false; sprung.add_child(k); _brake = k
+	wheel_node = MeshInstance3D.new(); wheel_node.mesh = CarArt.steering(); wheel_node.position = _car_art.wheel; wheel_node.rotation.x = -.45; sprung.add_child(wheel_node)
 	_needles = []
-	for x: float in [-.5, -.3]: var m := MeshInstance3D.new(); m.mesh = CarArt.needle(); m.position = _car_art.dash + Vector3(x, 0, 0); car.add_child(m); _needles.append(m)
+	for x: float in [-.5, -.3]: var m := MeshInstance3D.new(); m.mesh = CarArt.needle(); m.position = _car_art.dash + Vector3(x, 0, 0); sprung.add_child(m); _needles.append(m)
 	var s := StaticBody3D.new(); s.name = "Hull"; s.collision_layer = 1; var cs := CollisionShape3D.new(); _car_shape = BoxShape3D.new(); _car_shape.size = _car_art.size * Vector3(.96, .85, .97); cs.shape = _car_shape; cs.position.y = _car_art.roof * .5; s.add_child(cs); car.add_child(s)
 
 func place(p: Vector3, h: float) -> void:
@@ -214,7 +218,7 @@ func leave_car() -> bool:
 	for s: float in [-1.0, 1.0]:
 		var side := car.global_basis.x * s
 		if space.intersect_ray(PhysicsRayQueryParameters3D.create(car.position + Vector3(0, .8, 0), car.position + Vector3(0, .8, 0) + side * 1.9, 1)).is_empty():
-			driving = false; st.inside_car = false; car_v = 0.0; _shape.disabled = false; car_on = false; lamp.visible = false
+			driving = false; st.inside_car = false; car_v = 0.0; _shape.disabled = false; car_on = false; lamp.visible = false; _brake.visible = false; _ride.body.set_instance_shader_parameter("power", 0.0)
 			(car.get_node("Hull") as StaticBody3D).collision_layer = 1
 			position = car.position + side * 1.5; position.y = StreetArt.ground(position); st.pos = Vector3(position.x, 0, position.z); velocity = Vector3.ZERO; human.rotation.y = car.rotation.y; st.speed = 0.0
 			Sound.at("car_door", car.position, -2.0)
@@ -277,9 +281,10 @@ func _drive(dt: float) -> void:
 	car.position.x = clampf(car.position.x, CityMap.WEST + 1.5, 154.0); car.position.z = clampf(car.position.z, CityMap.NORTH + 2.0, CityMap.SOUTH - 2.0)
 	car.position.y = lerpf(car.position.y, StreetArt.ground(car.position), 1.0 - exp(-14.0 * dt))
 	st.gas = maxf(0.0, st.gas - absf(car_v) * dt * .000018)
-	(car.get_node("Brake") as MeshInstance3D).visible = brk > .1 and car_v > .3 or hand
+	_brake.visible = brk > .1 and car_v > .3 or hand
 	lamp.visible = sim.clock.daylight() < .4
-	wheel_node.rotation.z = car_steer * 3.2
+	wheel_node.rotation.z = car_steer * 3.2; Actors.ride(_ride, dt, car_v, car_steer, car_v * car_v / 2.6 * tan(car_steer))
+	_ride.body.set_instance_shader_parameter("power", 1.0)
 	_needles[0].rotation.z = lerpf(PI * 1.2, -PI * .2, clampf(absf(car_v) * 2.237 / 80.0, 0.0, 1.0)); _needles[1].rotation.z = lerpf(PI * 1.2, -PI * .2, st.gas)
 	if hand and car_v > 6.0 and _cool <= 0.0: Sound.at("skid", car.position, -6.0); _cool = .9
 	for id: int in actors.people:
@@ -321,7 +326,7 @@ func _aim_camera(dt: float) -> void:
 	human.visible = true
 	if driving:
 		if first:
-			cam.global_transform = Transform3D(b, car.global_transform * (_car_art.eye as Vector3))
+			cam.global_transform = Transform3D(b, sprung.global_transform * (_car_art.eye as Vector3))
 			human.head_mesh.visible = false
 		else:
 			human.head_mesh.visible = true; var eye := car.position + Vector3(0, 1.55, 0); var to := eye + b * Vector3(0, .5, 5.6)

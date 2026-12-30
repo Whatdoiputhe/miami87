@@ -21,6 +21,7 @@ static func get_mat(key: String) -> Material:
 		"carglass": m.shader = preload("res://shaders/carglass.gdshader")
 		"headlamp", "taillamp":
 			m.shader = preload("res://shaders/lamp.gdshader"); m.set_shader_parameter("gain", 3.2 if key == "headlamp" else 1.1)
+		"wheel": m.shader = preload("res://shaders/wheel.gdshader")
 		"leaf": m.shader = preload("res://shaders/leaf.gdshader")
 		_:
 			var indoor := key.begins_with("i.")

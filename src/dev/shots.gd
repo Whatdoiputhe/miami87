@@ -106,3 +106,10 @@ func cars() -> void:
 	await at(18.6, Vector3(66, 0, 206), .55, .0); g.player.first = true; await snap("corner", 12)
 	await at(20.6, Vector3(CityMap.alley_x(0) + 2, 0, 96), 0.35, .06); g.player.first = true; await snap("alley", 12)
 	await at(9.0, Vector3(73.5, 0, 60), .5, -.05); g.player.first = true; await snap("hedge", 12)
+func wheels() -> void:
+	await at(16.0, Vector3(-15, 0, 120), 0.0); g.player.first = true; var k := 0
+	for t in 900:
+		await get_tree().process_frame
+		for c: Dictionary in g.sim.traffic.cars:
+			if k < 3 and c.link >= 0 and c.blink != 0 and c.v > 3.0 and t % 40 == 0:
+				var f := Vector3(-sin(c.heading), 0, -cos(c.heading)); g.player.place(c.pos + f * 5.5 + Vector3(f.z, 0, -f.x) * 3.4 * (1 if k % 2 else -1), 0); var d: Vector3 = c.pos + f * 1.5 - g.player.position; g.player.yaw = atan2(-d.x, -d.z); g.player.pitch = -.16; await snap("wheel%d" % k, 1); k += 1; break

@@ -51,25 +51,38 @@ func _park() -> void:
 			if r.randf() < .6: parked.append([Vector3(CityMap.alley_x(i) + 6.3, 0, 20.0 + k * 34.0), PI * .5, ["sedan", "van", "pickup", "coupe"][r.randi() % 4], r.randi() % 8])
 	for i in parked.size(): car("p%d" % i, parked[i][2], parked[i][3], parked[i][0], parked[i][1], 0.0, false)
 
-func car(key: String, type: String, color: int, pos: Vector3, yaw: float, dt: float, brake: bool) -> Node3D:
+func car(key: String, type: String, color: int, pos: Vector3, yaw: float, dt: float, brake: bool, blink := 0) -> Node3D:
 	var c: Dictionary
 	if not cars.has(key):
 		var m := CarArt.meshes(type, color)
 		var n := Node3D.new(); add_child(n)
-		var b := MeshInstance3D.new(); b.mesh = m.body; n.add_child(b); b.visibility_range_end = 230.0
-		var k := MeshInstance3D.new(); k.mesh = m.brake; k.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; n.add_child(k)
-		if key[0] in ["t", "u"]: var dr := MeshInstance3D.new(); dr.mesh = CarArt.driver(type, key.hash()); dr.visibility_range_end = 45.0; dr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; n.add_child(dr)
+		var sprung := Node3D.new(); n.add_child(sprung); var wh := MeshInstance3D.new(); wh.mesh = m.wheels; wh.visibility_range_end = 120.0; n.add_child(wh)
+		var b := MeshInstance3D.new(); b.mesh = m.body; sprung.add_child(b); b.set_instance_shader_parameter("power", 0.0 if key[0] == "p" else 1.0); b.visibility_range_end = 230.0
+		var k := MeshInstance3D.new(); k.mesh = m.brake; k.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; sprung.add_child(k)
+		var bl := []; for q: ArrayMesh in m.blink: var i := MeshInstance3D.new(); i.mesh = q; i.visible = false; i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; sprung.add_child(i); bl.append(i)
+		if key[0] in ["t", "u"]: var dr := MeshInstance3D.new(); dr.mesh = CarArt.driver(type, key.hash()); dr.visibility_range_end = 45.0; dr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; sprung.add_child(dr)
 		var s := StaticBody3D.new(); s.collision_layer = 1 | 4; var cs := CollisionShape3D.new(); var bx := BoxShape3D.new(); bx.size = m.size * Vector3(.96, .9, .97); cs.shape = bx; cs.position.y = m.roof * .5; s.add_child(cs); n.add_child(s)
 		n.position = pos; n.rotation.y = yaw
-		c = {"node": n, "brake": k, "body": s, "type": type, "seen": 0}
+		c = {"node": n, "brake": k, "body": s, "type": type, "seen": 0, "sprung": sprung, "wheels": wh, "blink": bl, "roll": 0.0, "v": 0.0, "tilt": Vector2.ZERO}
 		cars[key] = c
 	c = cars[key]; c.seen = _frame
 	var node: Node3D = c.node
 	var k2 := 1.0 - exp(-16.0 * dt) if dt > 0.0 and node.position.distance_to(pos) < 8.0 else 1.0
 	var g := StreetArt.ground(pos)
+	var was := node.position; var yaw0 := node.rotation.y
 	node.position = node.position.lerp(Vector3(pos.x, g, pos.z), k2); node.rotation.y = lerp_angle(node.rotation.y, yaw, k2)
 	c.brake.visible = brake
+	if dt > 0.0 and key[0] != "p" and was.distance_to(node.position) < 4.0:
+		var v := (node.position - was).dot(-node.global_basis.z) / dt; var turn := wrapf(node.rotation.y - yaw0, -PI, PI) / dt
+		ride(c, dt, v, clampf(turn * 2.6 / maxf(absf(v), 1.5), -.6, .6), v * turn)
+	for i in 2: c.blink[i].visible = blink == i * 2 - 1 and fmod(_t * 1.4 + key.hash() % 10 * .1, 1.0) < .55
 	return node
+
+## Wheels turn with the road; the body squats, dives and leans on its springs.
+static func ride(c: Dictionary, dt: float, v: float, steer: float, side: float) -> void:
+	c.roll = fmod(c.roll - v * dt / .32, TAU); var acc := clampf((v - c.v) / dt, -9.0, 9.0); c.v = lerpf(c.v, v, 1.0 - exp(-10.0 * dt))
+	c.tilt = (c.tilt as Vector2).lerp(Vector2(acc * .0045, clampf(-side * .0055, -.05, .05)), 1.0 - exp(-5.0 * dt))
+	c.sprung.rotation = Vector3(c.tilt.x, 0, c.tilt.y); c.wheels.set_instance_shader_parameter("roll", c.roll); c.wheels.set_instance_shader_parameter("steer", steer)
 
 func human(id: int) -> Human:
 	return people[id].h if people.has(id) else null
@@ -216,7 +229,7 @@ func _traffic(dt: float, eye: Vector3) -> void:
 	for c: Dictionary in sim.traffic.cars:
 		var key := "t%d" % c.id
 		if c.pos.distance_to(eye) > 210.0: continue
-		var n := car(key, c.type, c.color, c.pos, c.heading, dt, c.brake)
+		var n := car(key, c.type, c.color, c.pos, c.heading, dt, c.brake, c.get("blink", 0) if c.link >= 0 or lanes_left(c) < 32.0 else 0)
 		var f := Vector3(-sin(c.heading), 0, -cos(c.heading))
 		if night: lights.append([n.position.distance_to(eye) - (8.0 if (eye - n.position).dot(f) > 0 else 0.0), n])
 		if c.brake and c.v > 7.0 and not c.get("skid", false) and sim.weather.wetness > .5: c.skid = true; Sound.at("skid", n.position, -10.0)
@@ -237,6 +250,8 @@ func _traffic(dt: float, eye: Vector3) -> void:
 			if c.node.visible != vis: c.node.visible = vis
 	for key: String in cars.keys():
 		if cars[key].seen < _frame - 2: cars[key].node.queue_free(); cars.erase(key)
+
+func lanes_left(c: Dictionary) -> float: return sim.traffic.lanes[c.lane].len - c.s
 
 func _police(dt: float, eye: Vector3) -> void:
 	var b := 0; var loud := 1e9
