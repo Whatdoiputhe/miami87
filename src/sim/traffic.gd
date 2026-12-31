@@ -466,6 +466,7 @@ func _cost(path: PackedInt64Array) -> float:
 	return n
 
 func _plan(c: Dictionary) -> void:
+	if not c.has("goal"): c.plan = []; return  # let go in the middle of turning round
 	var net: AStar2D = nets[1 if c.get("hot", false) or c.get("nimble", false) else 0]; var best := []; var bd := 1e9; var first := berth(c.goal)
 	for k in 2:
 		var g := first if k == 0 else berth(c.goal, true); if k == 1 and g[2] > first[2] + 9.0: continue
