@@ -227,7 +227,7 @@ func _board(b: Dictionary, storm: int) -> Node3D:
 			var z := minf(x + 1.75, b.width - .35)
 			if z < door - .75 or x > door + .75: sheet.call(Vector3(x, 0, .05), Vector3(z, 0, .05), .52, 2.62, Vector3.ZERO)
 			x = z + .1 if not (x < door + .75 and z > door - .75) else door + .8
-		if storm == 2: StrokeFont.draw(s, "label", ["GO AWAY %s" % sim.media.watch.name, "OPEN MONDAY MAYBE", "STILL HERE", "BE NICE %s" % sim.media.watch.name][b.id % 4], Vector3(b.width * .5 + (2.2 if absf(b.width * .5 - door) < 1.8 else 0.0), 1.7, .075), .26, .02, Shape.tint("2a2a30"))
+		if storm == 2: StrokeFont.draw(s, "label", ["GO AWAY %s" % str(sim.media.watch.get("name", "")), "OPEN MONDAY MAYBE", "STILL HERE", "BE NICE %s" % str(sim.media.watch.get("name", ""))][b.id % 4], Vector3(b.width * .5 + (2.2 if absf(b.width * .5 - door) < 1.8 else 0.0), 1.7, .075), .26, .02, Shape.tint("2a2a30"))
 	else:
 		for w: Dictionary in b.plan.get("windows", []):
 			if w.m.y < -b.depth * .8: continue

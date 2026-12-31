@@ -694,8 +694,10 @@ func letters() -> void:
 func letters2() -> void:
 	var sim := g.sim; var got := {}; var room := sim.home_pos(-1); g.hints["bond"] = 1; await _until(12.0); await put(room)
 	sim.player.notes.append("Ellen is coming in July. I said yes."); var day := 0
-	while day < 900 and g.state == "play":
+	while day < 1500 and g.state == "play":
+		if day > 200: g.hints["year"] = sim.clock.date().year; if day % 2 == 0: day += 1; sim.years.pass_day(sim)
 		day += 1 + (30 if day % 200 == 0 else 0); if day % 200 == 0: for i in 30: sim.years.pass_day(sim)
+		if sim.clock.hour() > 20.0 or sim.clock.hour() < 11.0: sim.clock.seconds += fposmod(12.0 - sim.clock.hour(), 24.0) * 3600.0
 		sim.years.pass_day(sim); calm(); sim.player.rent_due_day = 9999; g.visit = {}; sim.over = ""
 		if day in [40, 75, 100, 160]: Mood.frighten(sim, mini(3, 1 + day / 50)); sim.player.kills = day / 20; sim.player.last_kill = sim.clock.seconds
 		sim.player.pos = room; for i in 3: g.story._wait = 0.0; g.story.update(.1)
@@ -706,8 +708,8 @@ func letters2() -> void:
 			if g.player.control and not g.hud.busy(): break
 			await get_tree().process_frame
 		for k: String in g.hints: if k.begins_with("life_") and k != "life_seen" and not got.has(k): got[k] = day
-	print("    ", got); ok(got.size() >= 12, "%d of %d come up by themselves in %d days" % [got.size(), Life.ALL.size(), day]); ok(g.state == "play", "and he is still here")
-	print("    ", sim.player.notes.slice(-14))
+	print("    ", got); ok(got.size() >= 24, "%d of %d come up by themselves in %d days" % [got.size(), Life.ALL.size(), day]); ok(g.state == "play", "and he is still here")
+	print("    ", sim.player.notes.slice(-14)); var nb := Story.neighbor(sim); print("    across the hall: ", nb.name if nb else "nobody", " trust ", nb.trust if nb else 0.0, " told ", sim.years.told, " empty ", sim.years.empty.size())
 
 ## Everything the street does to him: candles, clipboards, road blocks, somebody who has noticed the shoes behind them.
 func _settle_down(limit := 900) -> bool:

@@ -18,8 +18,9 @@ var g: Game
 var _wait := 8.0
 
 static func neighbor(sim: CitySim) -> Npc:
-	var best: Npc = null
+	var best: Npc = null; var across: int = sim.years.told.get("across", -1)  # once the first one has gone to Ohio: whoever has that flat now
 	for n in sim.people:
+		if across >= 0 and n.unit != across: continue
 		if n.home != sim.player.home or n.minor or n.job in ["homeless", "tourist"] or n.has_meta("moved") or not n.alive and sim.clock.seconds - n.died > 40.0 * 86400.0: continue
 		if best == null or n.age > best.age: best = n
 	return best
@@ -48,14 +49,15 @@ func update(dt: float) -> void:
 	var last: int = g.hints.get("beat_day", -9)
 	if day > 6 and day - last >= 3:
 		for l: Array in Life.ALL:
-			if g.hints.has("life_" + l[0]) or h < l[2] or h > l[3] or l[1] in ["door"] and (n == null or n.gone or n.down() or not n.alive or n.in_custody) or n == null: continue
+			if g.hints.has("life_" + l[0]) or h < l[2] or h > l[3] or l[1] in ["door"] and (n == null or n.gone or n.down() or not n.alive or n.in_custody): continue
 			if not Life.when(l[0], g, n): continue
 			g.hints["life_" + l[0]] = day; g.hints["beat_day"] = day; g.hints["life_seen"] = day; call_on(l.slice(0, 4) + [_say(l[4], n)] if l[0] == "" else ["", l[1], l[2], l[3], _say(l[4], n)], n); return
 	g.hints["life_seen"] = day
 	var k: int = g.hints.get("beat", 0)
 	if k >= BEATS.size():
 		if day - last > 26 and h > 10.0 and h < 23.0:
-			var c: int = g.hints.get("chatter", 0); var q: Array = Life.ONCE_A_MONTH[c % Life.ONCE_A_MONTH.size()]; if c >= Life.ONCE_A_MONTH.size() * 2: return
+			var c: int = g.hints.get("chatter", 0); var many := Life.ONCE_A_MONTH.size(); var q: Array = Life.ONCE_A_MONTH[c % many if c < 5 else 5 + (c - 5) * 7 % (many - 5)]; if c >= many and day - last < 45: return
+			if c >= many: q = ["It's me. I haven't got anything. Can we just stay on a minute?", "Stay on", "...Okay. That was good. Good night.", "\"I have to go.\"", "I know you do. Go."]  # she has said what she has to say
 			g.hints["chatter"] = c + 1; g.hints["beat_day"] = day; call_on(["", "phone", 0, 0, [q[0], [q[1], q[2], 1, .03, 0, "Ellen called."], [q[3], q[4], 0, .01, 0, "Ellen called."]]], n)
 		return
 	var b: Array = BEATS[k]
@@ -94,7 +96,9 @@ func call_on(b: Array, n: Npc) -> void:
 	if b[1] == "sister": n = sister()
 	var door: bool = b[1] in ["door", "sister"]; var who := n.first_name() if door and n.knows_player else "Neighbor" if door else "Ellen"; var q: Array = b[4]
 	if q[0].begins_with("It's me, it's only the rent man"): who = "Landlord"
+	elif q[0].begins_with("It's only the rent man"): who = "Landlord"
 	elif q[0].begins_with("It's the store"): who = "Manager"
+	elif q[0].begins_with("Don't mind this, I'm asking"): who = "Writer"
 	g._hold(); Sound.at("knock" if door else "phone_ring", g.player.position + g.player.forward() * 2.0, 0.0)
 	var open := func() -> void:
 		g._hold()
@@ -105,9 +109,9 @@ func call_on(b: Array, n: Npc) -> void:
 			g.sim.player.stress = minf(1.0, g.sim.player.stress + .25); g._release_soon(); return
 		var o := []
 		for a: Array in [q[1], q[2]]: o.append({"text": a[0], "fn": func() -> void: _answer(a, who, n if door else null)})
-		if who == "Landlord": g.guest_in(landlord().look, 57, true)
+		if who in ["Landlord", "Writer"]: g.guest_in(landlord().look if who == "Landlord" else writer().look, 57 if who == "Landlord" else 38, true)
 		g.hud.say(who, q[0], 7.0)
-		if door and who not in ["Ellen", "Landlord"] and g.sim.media.killings > 0 and not g.hints.has("warned"): g.hints["warned"] = true; g.hud.say(who, "And lock your door. You've seen the paper.")
+		if door and who not in ["Ellen", "Landlord", "Writer"] and g.sim.media.killings > 0 and not g.hints.has("warned"): g.hints["warned"] = true; g.hud.say(who, "And lock your door. You've seen the paper.")
 		g.hud.choose(who if who != "Neighbor" else "Someone from across the hall", o, "", false)
 	g.hud.choose("Someone knocks" if door else "The hall phone is ringing", [{"text": "Open the door" if door else "Answer it", "fn": open}, {"text": "Don't answer", "fn": func() -> void: g.sim.player.stability = maxf(0.0, g.sim.player.stability - .01); g.hud.say("", "I stand very still until the steps go away." if door else "Nine rings. Then the hall is quiet.")}])
 
@@ -123,6 +127,9 @@ func _answer(a: Array, who: String, n: Npc) -> void:
 func landlord() -> Npc:
 	var r := RandomNumberGenerator.new(); r.seed = 19; var e := Population.person(r, -8, 57, 0, "en"); e.job = "retiree"; Population.dress(e, r); return e
 
+func writer() -> Npc:
+	var r := RandomNumberGenerator.new(); r.seed = 27; var e := Population.person(r, -9, 38, 1, "en"); e.job = "office"; Population.dress(e, r); e.look.body = "f_jacket"; return e
+
 func _card(q: Array) -> void:
 	g._hold(); Sound.at("paper", g.player.position + g.player.forward() * 1.5, 0.0); g.hud.say("", q[0], 11.0); var o := []
 	for a: Array in [q[1], q[2]]: o.append({"text": a[0], "fn": func() -> void: _answer(a, "", null)})
@@ -135,12 +142,13 @@ func _after(a: Array, n: Npc) -> void:
 		"\"Call them, if it helps.\"": if p.kills > 0 and sim.rng.people.randf() < .5: sim.years.talk += .35
 		"\"It's always somebody.\"": sim.years.talk = maxf(0.0, sim.years.talk - .10); sim.media.scare("South Beach", .04)
 		"\"What did you see?\"", "\"Don't ever do that.\"", "\"You should try to sleep.\"": sim.years.talk += .08
-		"Show her the water", "Go across and eat": p.urge *= .55; p.hunger = 0.0
-		"Look at the photographs", "\"I'm not doing very well.\"", "\"To keep still.\"": p.urge *= .75
+		"\"I'll be there.\"", "Show her the water", "Go across and eat": p.urge *= .55; p.hunger = 0.0
+		"Look at the photographs", "\"I'm not doing very well.\"", "\"I've been all right.\"", "\"It comes back.\"", "Put it by the bed", "\"To keep still.\"": p.urge *= .75
 		"Take the key": var them := neighbor(sim); var k := Locks.key(them.home, them.unit) if them else ""; if k != "" and k not in sim.locks.keys: sim.locks.keys.append(k); Sound.ui("keys", -6.0) if Sound.has("keys") else Sound.ui("cloth", -6.0)
 		"Hang it up": g.hints["boat"] = true; hang()
 		"Carry the boxes down", "\"Stay.\"":
-			var real := neighbor(sim); if real: g.hints["old_name"] = real.first_name(); sim.locks.keys.erase(Locks.key(real.home, real.unit)); await g.get_tree().create_timer(2.5).timeout; sim.years.leave_for_good(sim, real); g.hints["bond"] = 0
+			var real := neighbor(sim); if real: g.hints["old_name"] = real.first_name(); if real and real.unit >= 0: sim.years.told["across"] = real.unit
+			if real: sim.locks.keys.erase(Locks.key(real.home, real.unit)); await g.get_tree().create_timer(2.5).timeout; sim.years.leave_for_good(sim, real); g.hints["bond"] = 0
 
 ## Would the neighbor swear he was home? Only someone who likes him, and only once.
 func vouch() -> bool:
