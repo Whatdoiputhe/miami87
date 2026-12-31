@@ -365,6 +365,7 @@ func t_scenes() -> void:
 	var sums := {"touch": 0, "crab": 0, "steps": 0, "jump": 0, "flip": 0, "came": 0, "tape": 0, "asked": 0, "taken": 0, "home": 0, "quick": 1e9, "wait": 0.0}; var notes := []
 	var trace := OS.has_environment("TRACE"); var past := []
 	for k in runs:
+		if OS.has_environment("ONLY") and k != int(OS.get_environment("ONLY")): continue
 		var s := CitySim.new(base + k); s.player_active = false; s.clock.seconds = 86400.0 + [21.0, 14.0, 2.0, 18.0][(base + k) % 4] * 3600.0; s.skip(2.0)
 		var goal := Vector3(-20 if k % 2 else -800, 0, 100 + k * 30); var v: Npc = null
 		for n in s.people: if n.place < 0 and not n.hidden and not n.far and n.act != "away" and (v == null or n.pos.distance_to(goal) < v.pos.distance_to(goal)): v = n
@@ -382,8 +383,8 @@ func t_scenes() -> void:
 					was[id] = q.pos
 				if u.cops.is_empty(): was.erase("%d/0" % u.id); was.erase("%d/1" % u.id)
 			for a: Dictionary in s.traffic.cars:
-				if cars.has(a.id): sums.flip += int(absf(angle_difference(cars[a.id][1], a.heading)) > .4); if a.pos.distance_to(cars[a.id][0]) > 1.4: sums.jump += 1; if notes.size() < 6: notes.append("%s %s jumped %.1f" % [a.type, a.get("key", -1), a.pos.distance_to(cars[a.id][0])])
-				cars[a.id] = [a.pos, a.heading]
+				if cars.has(a.id): sums.flip += int(absf(angle_difference(cars[a.id][1], a.heading)) > .4); if a.pos.distance_to(cars[a.id][0]) > 1.4: sums.jump += 1; if notes.size() < 6: notes.append("%s %s jumped %.1f at %.0f lane %d s %.1f lat %.1f from %s" % [a.type, a.get("key", -1), a.pos.distance_to(cars[a.id][0]), i / 30.0, a.lane, a.s, a.lat, cars[a.id][2]])
+				cars[a.id] = [a.pos, a.heading, [a.lane, a.link, snappedf(a.s, .1), snappedf(a.lat, .1), a.shift, a.has("turn")]]
 				if a.wait > 60.0 and fmod(a.wait, 40.0) < .034: _why(s, a)
 			if trace and i % 15 == 0: past.append(s.traffic.cars.map(func(o: Dictionary) -> Array: return [o.id, o.lane, o.link, snappedf(o.s, .1), snappedf(o.v, .1), snappedf(o.lat, .1), snappedf(o.lat_to, .1), o.get("still", false), o.get("by", "")])); past = past.slice(-14)
 			if i % 10 == 0:
