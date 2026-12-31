@@ -666,7 +666,7 @@ func disturb(kind: String, pos: Vector3, db: float, incident: int, by_player: bo
 			if sure > .5:
 				remember(n, "heard_" + kind, pos, {}, .5, .3, incident)
 				var sev := .55 if kind == "gunshot" else .32
-				if rng.witness.randf() < Senses.p_call(n.civic, n.empathy, crowd.size(), sev): _start_call(n, {"gunshot": "shooting", "break_in": "burglary"}.get(kind, "noise"), pos)
+				if rng.witness.randf() < Senses.p_call(n.civic, n.empathy, mini(2, crowd.size()) if n.place >= 0 and n.place == n.home else crowd.size(), sev): _start_call(n, {"gunshot": "shooting", "break_in": "burglary"}.get(kind, "noise"), pos)
 				elif n.place < 0 and n.alarm == "" and c[1] < 70.0: frighten(n, pos, .5, "noise", false, crowd.size())
 	stats.witnessed += witnesses
 	return witnesses
@@ -1068,6 +1068,13 @@ func work_scene(incident: int, careful: float) -> void:
 		var n: Npc = around[r.randi() % around.size()]
 		cases.add_evidence("field", r.randf_range(.35, 1.0), clock.seconds, inc.pos, incident, "a patrol notebook: %s was nearby" % n.name, {"who": n.id})
 	var v: Npc = people[inc.victim] if inc.victim >= 0 else null
+	if v and not v.alive: claim(incident)
+	elif v and v.alive: media.report("assault", {"area": CityMap.area_at(inc.pos), "age": v.age, "where": map.street_name_at(inc.pos), "pos": inc.pos})
+
+## A body with police standing over it: named, photographed, taken away.
+func claim(incident: int) -> void:
+	var inc: Dictionary = cases.incidents[incident]
+	var v: Npc = people[inc.victim] if inc.victim >= 0 else null
 	if v and not v.alive: cases.assign_case(incident, self)  # a body is a case, whatever else there is
 	if v and not v.alive and v.stash == "" and not v.gone:
 		v.found = true; v.gone = true; v.hidden = true
@@ -1076,7 +1083,6 @@ func work_scene(incident: int, careful: float) -> void:
 		years.mourn(self, v); years.vacate(self, v); var led := lure.recalled(self, v.id, inc.id) > 0; if led: inc.lured = true
 		media.report("homicide", {"id": v.id, "job": v.job, "area": CityMap.area_at(inc.pos), "how": inc.weapon, "asleep": v.has_meta("asleep"), "home": inc.b >= 0 and inc.b == v.home, "lured": led, "taste": v.taste, "night": v.job in ["night", "dancer", "bartender", "clerk", "janitor", "driver"], "late": hour > 23.0 or hour < 5.0, "name": v.name, "age": v.age, "sex": v.sex, "where": map.street_name_at(inc.pos), "when": "in the early hours" if clock.hour() < 6 else "last night" if clock.hour() > 19 or clock.hour() < 9 else "in broad daylight", "pos": inc.pos})
 		emit("BODY_REMOVED", v.pos, {"who": v.id})
-	elif v and v.alive: media.report("assault", {"area": CityMap.area_at(inc.pos), "age": v.age, "where": map.street_name_at(inc.pos), "pos": inc.pos})
 
 func survivor(n: Npc) -> void:
 	emit("SURVIVED", n.pos, {"who": n.id})

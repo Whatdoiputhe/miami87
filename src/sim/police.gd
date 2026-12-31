@@ -219,6 +219,7 @@ func _ambulance(sim: CitySim, dt: float) -> void:
 			if a.t > -2.0: return
 			a.t = 0.0
 			for n in sim.people:
+				if not n.alive and not n.gone and n.incident >= 0 and n.stash == "" and sim.cases.incidents[n.incident].get("scene_done", false) and n.pos.distance_to(sim.cases.incidents[n.incident].pos) < 25.0: sim.claim(n.incident); break  # he died while they stood there
 				if n.alive and not n.gone and n.down() and n.incident >= 0 and sim.cases.incidents[n.incident].reported >= 0.0 and n.stash == "":
 					a.state = "coming"; a.patient = n.id; a.t = 18.0 + CityMap.ground(n.pos).distance_to(Vector3(-810, 0, 180) if CityMap.mainland(n.pos) else Vector3(-20, 0, 270)) / 14.0
 					sim.emit("AMBULANCE", n.pos, {}); break
