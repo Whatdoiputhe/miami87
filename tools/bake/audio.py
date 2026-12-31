@@ -237,6 +237,11 @@ def bark(f0, d, seed):
 put("dog", room(mix(4.2, *[(a, bark(f, .19, k) * g) for k, (a, f, g) in enumerate(((0, 310, 1), (.31, 330, .9), (.95, 300, 1), (1.24, 325, .95), (1.55, 335, .85), (2.7, 305, .8), (3.0, 320, .7)))]), .8, .3, 1800), .8)
 put("dog_small", room(mix(3.4, *[(a, bark(f, .11, k) * g) for k, (a, f, g) in enumerate(((0, 610, 1), (.19, 640, .9), (.38, 625, .9), (1.1, 600, 1), (1.3, 650, .9), (2.2, 620, .7), (2.39, 640, .7)))]), .7, .3, 2600), .6)
 toll = sum(np.sin(2 * np.pi * f * t_(5)) * np.exp(-t_(5) * k) * a for f, k, a in ((233, .7, 1), (277, .9, .7), (466, 1.1, .8), (587, 1.6, .4), (932, 2.6, .3)))
+# An elevator that was modern in 1964: a relay, brass doors, the motor taking the weight, floors ticking by, the bell.
+_d = 7.2; _m = np.interp(t_(_d), [0, 1.5, 2.4, 5.0, 5.9, _d], [0, 0, 1, 1, 0, 0]); _f = np.interp(t_(_d), [0, 1.5, 2.6, 4.9, 6.0, _d], [38, 38, 61, 61, 34, 34]); _p = 2 * np.pi * np.cumsum(_f) / SR
+_doors = bp(white(1.3), 180, 1400) * np.hanning(int(SR * 1.3)) * .55; _clunk = lp(white(.3), 420) * env(.3, .002, 22) * 2.2; _tick = bp(white(.06), 900, 2600) * env(.06, .001, 90) * .6
+_ding = sum(np.sin(2 * np.pi * 1318 * r * t_(1.4)) * env(1.4, .002, k) * g for r, k, g in ((1, 3.2, .5), (2.01, 5, .22), (2.99, 8, .12)))
+put("elevator", room(mix(_d + 1.2, (0, _clunk * .6), (.1, _doors), (1.35, _clunk), (0, (np.sin(_p) + .5 * np.sin(2 * _p + .4) + .25 * np.sin(5 * _p)) * _m * .5 + lp(white(_d), 260) * _m * .5), (2.9, _tick), (3.6, _tick), (4.3, _tick), (5.0, _tick), (5.8, _clunk * .7), (6.0, _ding), (6.3, _doors), (7.5, _clunk * .8)), .5, .22), .5)
 put("bell_toll", mix(10, (0, toll), (4.6, toll * .9)), .5)
 put("amb_crowd", loop(sum(np.roll(np.tile(murmur(105 + 17 * k + (80 if k % 2 else 0), 3.1 + .37 * k, 60 + k), 8)[:int(SR * 14.5)], int(SR * k * 1.7)) for k in range(7)), .5), .3)
 put("hammering", room(mix(3.0, *[(a, mix(.2, (0, lp(white(.15), 1800) * env(.15, .001, 40)), (0, np.sin(2 * np.pi * 410 * t_(.12)) * env(.12, .001, 45)))) for a in (0, .42, .83, 1.25, 1.9, 2.31)])), .6)

@@ -78,7 +78,8 @@ func step(sim: CitySim, dt: float, rng: RandomNumberGenerator) -> void:
 					sim.emit("POLICE_ARRIVE", c.pos, {"unit": u.id, "call": c.id})
 					if not c.desc.is_empty(): alert = 90.0; alert_pos = c.pos; alert_desc = c.desc
 			"scene":
-				u.foot = u.foot.move_toward(calls[u.call].pos, 2.4 * dt)
+				var at_: Vector3 = calls[u.call].pos; if CityMap.aloft(at_) != CityMap.aloft(u.foot): u.foot = sim.map.lift(sim.map.buildings[sim.map.building_at(at_)]) if sim.map.building_at(at_) >= 0 else at_  # up in the elevator
+				u.foot = u.foot.move_toward(at_, 2.4 * dt)
 				_eyes(sim, u, dt, rng)
 				if u.t <= 0.0:
 					var c: Dictionary = calls[u.call]
@@ -88,7 +89,7 @@ func step(sim: CitySim, dt: float, rng: RandomNumberGenerator) -> void:
 			"search":
 				if _drive(u, dt, 6.0):
 					var a := rng.randf() * TAU
-					u.route = road_route(u.pos, alert_pos + Vector3(cos(a), 0, sin(a)) * rng.randf_range(20, 110))
+					u.route = road_route(u.pos, CityMap.ground(alert_pos) + Vector3(cos(a), 0, sin(a)) * rng.randf_range(20, 110))
 				_eyes(sim, u, dt, rng)
 				if u.t <= 0.0: u.state = "patrol"
 			"post":
@@ -119,7 +120,7 @@ func _dispatch(sim: CitySim, rng: RandomNumberGenerator) -> void:
 		if sim.clock.seconds - c.time < 60.0: continue  # intake and radio time
 		var best := -1; var bd := 1e9
 		for u: Dictionary in units:
-			if u.force == force_at(c.pos) and u.state in ["patrol", "search"] and u.pos.distance_to(c.pos) < bd: bd = u.pos.distance_to(c.pos); best = u.id
+			if u.force == force_at(c.pos) and u.state in ["patrol", "search"] and u.pos.distance_to(CityMap.ground(c.pos)) < bd: bd = u.pos.distance_to(CityMap.ground(c.pos)); best = u.id
 		if best < 0: continue
 		var u: Dictionary = units[best]
 		u.state = "enroute"; u.call = c.id; u.route = road_route(u.pos, c.pos); c.taken = best
@@ -140,7 +141,7 @@ func _eyes(sim: CitySim, u: Dictionary, dt: float, rng: RandomNumberGenerator) -
 	elif p.weapon_out and p.weapon != "hands": reason = "weapon"
 	elif p.blood > .3 and q > .3: reason = "blood"
 	elif p.wanted and q > .22: reason = "warrant"
-	elif alert > 0.0 and not alert_desc.is_empty() and p.pos.distance_to(alert_pos) < 130.0:
+	elif alert > 0.0 and not alert_desc.is_empty() and CityMap.ground(p.pos).distance_to(CityMap.ground(alert_pos)) < 130.0:
 		if sim.match_desc(alert_desc, p.attrs()) > .72 and rng.randf() < dt * .35 * q: reason = "description"
 	elif p.running and alert > 0.0 and rng.randf() < dt * .1: reason = "running"
 	if reason == "": return
@@ -155,7 +156,7 @@ func begin_pursuit(sim: CitySim, reason: String) -> void:
 	if not pursuing: sim.emit("PURSUIT", sim.player.pos, {"reason": reason})
 	pursuing = true
 	for u: Dictionary in units:
-		if u.state != "pursuit" and u.pos.distance_to(sim.player.pos) < 190.0:
+		if u.state != "pursuit" and u.pos.distance_to(CityMap.ground(sim.player.pos)) < 190.0:
 			u.state = "pursuit"; u.foot = u.pos; u.sees = true; u.on_foot = false
 
 func _pursue(sim: CitySim, u: Dictionary, dt: float) -> void:
@@ -173,7 +174,7 @@ func _pursue(sim: CitySim, u: Dictionary, dt: float) -> void:
 			var to: Vector3 = u.trail[0] - u.foot; to.y = 0
 			if to.length() > .1: u.heading = lerp_angle(u.heading, atan2(-to.x, -to.z), 1.0 - exp(-8.0 * dt))
 			u.speed = 5.1
-			u.foot = u.foot.move_toward(u.trail[0], 5.1 * dt)
+			u.foot = u.foot.move_toward(u.trail[0], 5.1 * dt) if CityMap.aloft(u.foot) == CityMap.aloft(u.trail[0]) else u.trail[0]
 			if u.foot.distance_to(u.trail[0]) < .3 and u.trail.size() > 1: u.trail.remove_at(0)
 		if d < 1.7 and not p.inside_car: p.caught_t += dt
 		if p.inside_car and u.foot.distance_to(p.pos) > 30.0: u.on_foot = false
@@ -192,7 +193,7 @@ func _ambulance(sim: CitySim, dt: float) -> void:
 			a.t = 0.0
 			for n in sim.people:
 				if n.alive and not n.gone and n.down() and n.incident >= 0 and sim.cases.incidents[n.incident].reported >= 0.0 and n.stash == "":
-					a.state = "coming"; a.patient = n.id; a.t = 18.0 + n.pos.distance_to(Vector3(-810, 0, 180) if CityMap.mainland(n.pos) else Vector3(-20, 0, 270)) / 14.0
+					a.state = "coming"; a.patient = n.id; a.t = 18.0 + CityMap.ground(n.pos).distance_to(Vector3(-810, 0, 180) if CityMap.mainland(n.pos) else Vector3(-20, 0, 270)) / 14.0
 					sim.emit("AMBULANCE", n.pos, {}); break
 		"coming":
 			if a.t <= 0.0: a.state = "treating"; a.t = 9.0

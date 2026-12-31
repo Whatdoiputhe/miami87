@@ -48,7 +48,7 @@ func ones(dt: float) -> void:
 	if h > 21.0 or h < 5.5:
 		if slot != _train and slot % 3 == 1 and eye.x < -560.0: _train = slot; _wait = 11.0; Sound.at("train_horn", Vector3(-1180, 6, clampf(eye.z + 80.0, NORTH_, SOUTH_)), 0.0, 1.0, 60.0); g.get_tree().create_timer(12.0).timeout.connect(func() -> void: if g.state == "play": Sound.at("train_pass", Vector3(-1170, 3, sim.player.pos.z), -2.0, 1.0, 46.0)); return
 	if sim.weather.rain > .5 or g.player.driving: return
-	var houses := false; var homes := false
+	var houses := false; var homes := CityMap.aloft(eye)
 	for b in sim.map.buildings:
 		if b.door.distance_squared_to(eye) > 2500.0: continue
 		if b.kind != "apts": continue
@@ -57,6 +57,7 @@ func ones(dt: float) -> void:
 	var hush := 1.0 - .55 * sim.media.fear * float(h > 20.0 or h < 6.0); var total := 5.0; var fit := []
 	for o: Array in ONES:
 		if not (h >= o[2] and h < o[3] or h + 24.0 < o[3]) or not fits(o[1], area, eye, houses, homes): continue
+		if CityMap.aloft(eye) and o[1] != "homes": continue  # nothing from the street carries this high
 		total += o[4] * hush; fit.append(o)
 	var x := r.randf() * total
 	for o: Array in fit:

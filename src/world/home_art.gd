@@ -382,13 +382,18 @@ static func tree(s: Shape, at: Vector3, r: RandomNumberGenerator, kind := -1) ->
 					var up := r.randf_range(-.75, 1.0); var a := r.randf() * TAU; var ring := sqrt(1.0 - up * up); var dir := Vector3(cos(a) * ring, up, sin(a) * ring); var p: Vector3 = l[0] + dir * l[1] * r.randf_range(.72, 1.0)
 					var deep := clampf((p.y - mid.y) / crown * .55 + .62 + .2 * up, .34, 1.12); s.spray(p, crown * r.randf_range(.40, .58), (p - mid).normalized() + dir * .7 + Vector3(0, .25, 0), r, Shape.tint(tone.lerp(Color("8a9a48"), r.randf() * .22), deep))
 
+## A floor in the sky has no outside, only something solid behind the wallpaper.
+static func landing(b: Dictionary, s: Shape) -> void:
+	var w: float = b.width; var d: float = b.depth
+	for e: Array in [[P(w * .5, H * .5, .05), Vector3(w, H, .1)], [P(w * .5, H * .5, d - .05), Vector3(w, H, .1)], [P(.05, H * .5, d * .5), Vector3(.1, H, d)], [P(w - .05, H * .5, d * .5), Vector3(.1, H, d)], [P(w * .5, -1.0, d * .5), Vector3(w + 4.0, 2.0, d + 4.0)]]: s.solid(e[0], e[1])
+
 ## --- inside ---
 ## Parts: the shared hall first, then one per home, so only what is near needs drawing and lighting.
 static func interior(b: Dictionary) -> Array:
 	var p: Dictionary = b.plan; var out := []; var r := BuildingArt.rng(b, 5); var w: float = b.room; var d: float = p.depth
 	var hall := Shape.new(); hall.xf = BuildingArt.room_frame(b); var lights := []
 	for h: Rect2 in p.halls:
-		_shell(hall, b, h, ["plaster", "c2b48c" if b.style != "rooming" else "a89c84"], ["terrazzo" if b.style in ["walkup", "court"] else "wood", "b8a48e" if b.style != "rooming" else "6a4a34"], -1)
+		_shell(hall, b, h, ["plaster", "c2b48c" if b.style != "rooming" else "a89c84"], ["terrazzo" if b.style in ["walkup", "court"] else "carpet" if b.style == "landing" else "wood", "b8a48e" if b.style != "rooming" else "6a4a34"], -1)
 		var long := maxf(h.size.x, h.size.y); var n := maxi(1, int(long / 5.0)); if h.size.x * h.size.y < 40.0 and h.size.y < 14.0 and b.style != "rooming": n = 1
 		for i in n: var c := h.position + h.size * (Vector2(.5, (i + .5) / n) if h.size.y > h.size.x else Vector2((i + .5) / n, .5)); hall.rod("i.label", P(c.x, H - .1, c.y), P(c.x, H - .2, c.y), .16, .12, 10, Shape.tint("ffd9a0", 1.0, .85)); lights.append({"p": P(c.x, H - .5, c.y), "c": Color(1, .74, .42), "e": .95, "r": 5.0, "k": "hall"})
 	if p.has("office"): _shell(hall, b, p.office, ["plank", "9a7450"], ["lino", "b0a488"], -1); lights.append({"p": P(2.6, 2.6, 2.6), "c": Color(.9, 1, .85), "e": 1.2, "r": 6.0, "k": "hall"})

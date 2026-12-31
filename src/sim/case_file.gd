@@ -68,7 +68,7 @@ func similarity(a: Dictionary, b: Dictionary, sim: CitySim) -> float:
 	var ha := fposmod(a.time / 3600.0, 24.0); var hb := fposmod(b.time / 3600.0, 24.0)
 	var dh := absf(ha - hb); dh = minf(dh, 24.0 - dh)
 	s += .16 * (1.0 - smoothstep(1.0, 5.0, dh))
-	s += .16 * (1.0 - smoothstep(30.0, 160.0, a.pos.distance_to(b.pos)))
+	s += .16 * (1.0 - smoothstep(30.0, 160.0, CityMap.ground(a.pos).distance_to(CityMap.ground(b.pos))))
 	if (a.b >= 0) == (b.b >= 0): s += .06
 	s += .12 * (1.0 - smoothstep(4.0, 60.0, absf(a.time - b.time) / 86400.0))
 	return s
@@ -216,7 +216,7 @@ func _canvass(c: Dictionary, sim: CitySim, rng: RandomNumberGenerator) -> void:
 	var asked := 0
 	for n in sim.people:
 		if asked > 14: break
-		if not n.alive or n.gone or n.home < 0 or sim.map.buildings[n.home].door.distance_squared_to(inc.pos) > 25000.0 or sim.home_pos(n.id).distance_to(inc.pos) > 95.0 or rng.randf() > .4: continue
+		if not n.alive or n.gone or n.home < 0 or sim.map.buildings[n.home].door.distance_squared_to(CityMap.ground(inc.pos)) > 25000.0 or sim.home_pos(n.id).distance_to(inc.pos) > 95.0 or rng.randf() > .4: continue
 		asked += 1
 		sim.take_statement(n, inc.id, "canvass")
 

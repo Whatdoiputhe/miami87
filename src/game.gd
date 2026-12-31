@@ -336,16 +336,16 @@ var all_open := true       ## the walk-through test opens every door
 
 func _doorstep(here: Vector3) -> void:
 	for k: String in opened.keys():
-		var b := sim.map.buildings[int(k.get_slice("/", 0))]; if absf(b.door.x - here.x) + absf(b.door.z - here.z) > 60.0: opened.erase(k)
+		var b := sim.map.buildings[int(k.get_slice("/", 0))]; if absf(b.door.x - CityMap.ground(here).x) + absf(b.door.z - CityMap.ground(here).z) > 60.0: opened.erase(k)
 	for d: Dictionary in world.doors:
 		if d.swing > .2 or absf(d.pos.x - here.x) > 1.7 or absf(d.pos.z - here.z) > 1.7 or _may_open(d, here): continue
 		var b := sim.map.buildings[d.b]; if b.kind != "apts" or d.pos.distance_to(here) > 1.7: continue
 		var q := CityMap.to_local(b, here); if d.unit >= 0 and sim.map.unit_at(b, here) == d.unit: opened[Locks.key(d.b, d.unit)] = true; continue  # from the inside there is a latch
-		_add("The door" if d.unit < 0 else "Number %d" % (d.unit + 1), d.pos + Vector3(0, 1.3, 0), door_menu.bind(d), .2 if q.y > 0 else .0)
+		_add("The door" if d.unit < 0 else "Number %d" % (d.unit + 1 + b.get("level", 0) * 100), d.pos + Vector3(0, 1.3, 0), door_menu.bind(d), .2 if q.y > 0 else .0)
 
 func door_menu(d: Dictionary) -> void:
 	_hold(); var p := sim.player; var k := Locks.key(d.b, d.unit); var tool: bool = p.items.get("hammer", 0) > 0; var b := sim.map.buildings[d.b]
-	hud.choose(b.name if d.unit < 0 else "%s, number %d" % [b.name, d.unit + 1], [
+	hud.choose(b.name if d.unit < 0 else "%s, number %d" % [b.name, d.unit + 1 + b.get("level", 0) * 100], [
 		{"text": "Knock", "off": d.unit < 0, "fn": knock.bind(d)},
 		{"text": "Listen", "off": d.unit < 0, "fn": listen.bind(d)},
 		{"text": "Try the handle", "fn": func() -> void:
@@ -391,6 +391,9 @@ func _add(t: String, at: Vector3, fn: Callable, bias := 0.0) -> void:
 func _inside(b: Dictionary) -> void:
 	var p := sim.player; var q := CityMap.to_local(b, p.pos)
 	if b.kind == "apts":
+		if b.has("tower") or b.has("landing"):
+			for i: Dictionary in b.plan.items:
+				if i.k == "elevator" and Vector2(i.u, i.v).distance_to(q) < 1.7: var up := b.has("landing"); _add("Elevator to %d" % sim.map.buildings[b.landing].level if up else "Elevator to the lobby", CityMap.local(b, i.u, i.v, 1.2), elevator.bind(sim.map.buildings[b.landing] if up else b, up), .2); break
 		if b.id != p.home or p.evicted: return
 		var u: Dictionary = b.plan.units[p.unit]
 		if q.x < u.u0 or q.x > u.u1 or q.y < u.v0 or q.y > u.v1: return
@@ -414,6 +417,20 @@ func _inside(b: Dictionary) -> void:
 		for i: Dictionary in b.plan.items: if i.k == "washer" and Vector2(i.u, i.v).distance_to(q) < 1.6: _add("Wash clothes  ($1.25)", CityMap.local(b, i.u, i.v, .8), laundry); break
 	if b.kind == "police":
 		for i: Dictionary in b.plan.items: if i.k == "caseboard" and Vector2(i.u, i.v).distance_to(q) < 2.2: _add("Look at the board", CityMap.local(b, i.u, i.v, 1.5), board)
+
+## Doors, a hum, numbers over the door. Whoever he is dragging comes too, and whoever is after him takes the next one.
+const RIDERS := ["A man got in at four and we both watched the numbers.", "A woman with a dog. The dog looked at me the whole way.", "Somebody's perfume, still in here. Somebody's cigarettes.", "The inspection card is signed by a man named Ruiz. Every year, the same Ruiz.", "The mirror in the back wall is so people don't have to look at each other.", "It stopped at six. Nobody there. The doors took their time about it."]
+func elevator(b: Dictionary, up: bool) -> void:
+	if state == "scene": return
+	state = "scene"; _hold(); var p := sim.player; var with_ := p.dragging; Sound.ui("elevator", -9.0); await wait(.9); hud.black_want = 1.0; await wait(.8)
+	if state != "scene": return
+	var to := sim.map.lift(b) if up else sim.map.lobby_lift(b); p.dragging = -1; actors.forget(); player.place(to, CityMap.heading(b, 2) if up else CityMap.heading(sim.map.buildings[b.tower], 0))
+	if with_ >= 0: var v := sim.people[with_]; v.pos = to + Vector3(.75, 0, 0); v.place = b.id if up else b.tower
+	for i in 45: sim.tick()
+	await world.settle(player.position); await wait(2.6)
+	if state != "scene": return
+	_back()
+	if with_ < 0 and not sim.police.pursuing and randf() < .3: hud.say("", RIDERS[randi() % RIDERS.size()])
 
 ## --- people ---
 func talk(id: int) -> void:

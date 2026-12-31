@@ -35,6 +35,7 @@ var _node_ids := {}
 
 func _init() -> void:
 	_make_buildings()
+	_make_landings()
 	_make_graph()
 	_make_furniture()
 
@@ -79,6 +80,7 @@ static func roads() -> Dictionary:
 
 ## Nearest point on any road, and which stretch it is on.
 static func on_road(p: Vector3) -> Dictionary:
+	p = ground(p)
 	var best := {}; var bd := 1e9
 	for s: Dictionary in roads().spans:
 		var q := Vector3(s.line, 0, clampf(p.z, s.p, s.q)) if s.axis == 0 else Vector3(clampf(p.x, s.p, s.q), 0, s.line)
@@ -118,10 +120,11 @@ static func in_water(x: float, z: float, grow := 0.0) -> bool:
 	return false
 
 static func area_at(p: Vector3) -> String:
+	p = ground(p)
 	for a: Array in CityData.AREAS: if p.x >= a[1] and p.x < a[2] and p.z >= a[3] and p.z < a[4]: return a[0]
 	return "South Beach"
 
-static func mainland(p: Vector3) -> bool: return p.x < -520.0
+static func mainland(p: Vector3) -> bool: return ground(p).x < -520.0
 
 ## What is underfoot, before anything is drawn: road, bridge, alley, lot, walk, grass, sand, water, dirt.
 ## Where the water is within reach of someone standing here, or INF.
@@ -142,6 +145,7 @@ static func ashore(p: Vector3, along: float) -> Vector3:
 	return p
 
 static func kind_at(x: float, z: float) -> String:
+	if x > 2000.0: return "lot"
 	for a in AVENUES:
 		if absf(x - a.x) < a.w * .5 and z > a.z0 - 40.0 and z < a.z1 + 40.0: return "bridge" if in_water(x, z) else "road"
 		if absf(x - a.x) < a.w * .5 + WALK and z > a.z0 - 40.0 and z < a.z1 + 40.0 and in_water(x, z): return "span"
@@ -197,6 +201,32 @@ func _make_buildings() -> void:
 		while seen.has("%d %s" % [n, b.road]): n += 2
 		seen["%d %s" % [n, b.road]] = true; b.address = "%d %s" % [n, b.road]
 		if b.name == "": b.name = b.address
+
+## One floor of every tower is really there. Two places cannot share a spot on the map, so the floors stand in a row far
+## off to the east of it; the elevator joins each to its lobby, and to the street whatever happens there happens at the tower.
+const UP_X := 3000.0
+static var _under: Array[Vector3] = []  ## the sidewalk below each floor
+static func aloft(p: Vector3) -> bool: return p.x > 2000.0
+static func ground(p: Vector3) -> Vector3:
+	if p.x < 2000.0: return p
+	var i := floori((p.x - UP_X + 30.0) / 80.0); return _under[i] if i >= 0 and i < _under.size() else p
+## Walking distance: a ride in an elevator is not one.
+static func leg(a: Vector3, b: Vector3) -> float: return 0.0 if aloft(a) != aloft(b) else a.distance_to(b)
+
+func _make_landings() -> void:
+	_under.clear()
+	for t: Dictionary in buildings.filter(func(q: Dictionary) -> bool: return q.style == "tower"):
+		var id := buildings.size(); var st: Dictionary = Homes.STYLE.landing; var floor_ := 3 + id * 5 % (int(t.floors) - 4); var x := UP_X + _under.size() * 80.0
+		var b := {"id": id, "name": "%s, %d%s floor" % [t.name, floor_, "th" if floor_ in [11, 12, 13] else ["th", "st", "nd", "rd", "th", "th", "th", "th", "th", "th"][floor_ % 10]], "kind": "apts", "style": "landing", "floors": 1, "level": floor_, "tint": t.tint, "neon": t.neon, "out": Vector3(0, 0, 1), "uu": Vector3(1, 0, 0), "corner": Vector3(x, 0, 0),
+			"width": st.w, "depth": st.d, "setback": 0.0, "lot": Vector2(0, st.w), "along": false, "road": t.road, "deep": st.d, "face": t.face, "north": t.north, "rect": Rect2(x, -st.d, st.w, st.d), "room": st.w, "off": 0.0, "origin": Vector3(x, 0, 0), "area": t.area, "number": t.number, "address": "%s, no. %d00" % [t.address, floor_], "tower": t.id}
+		b.plan = Plans.make("apts", st.w, "landing", st.d, id); b.door = t.door; b.outside = t.outside
+		b.doors = [{"u": b.plan.door, "unit": -1, "door": t.door, "outside": t.outside}]; t.landing = id; _under.append(t.outside); buildings.append(b)
+		for y in range(floori(-st.d / 40.0), 1): for k in range(floori(x / 40.0), floori((x + st.w) / 40.0) + 1): _cells.get_or_add(Vector2i(k, y), []).append(b)
+		by_kind.get_or_add("apts", []).append(id); by_area.get_or_add(b.area, []).append(id)
+
+## In front of the elevator: upstairs, and in the lobby.
+func lift(b: Dictionary) -> Vector3: return local(b, b.plan.door, .9)
+func lobby_lift(b: Dictionary) -> Vector3: var t := buildings[b.tower]; return local(t, t.plan.door + (1.1 if b.id % 2 == 0 else -1.1), 10.7)
 
 func _lot(road: Dictionary, along: bool, side: float, a: float, z: float, lot: Array, deep: float, ocean: bool) -> void:
 	var id := buildings.size(); var style: String = lot[5] if lot.size() > 5 else ""; var home: Dictionary = Homes.STYLE.get(style, {})
@@ -287,6 +317,7 @@ func spot_pos(b: Dictionary, i: int) -> Vector3:
 	return local(b, s.u, s.v)
 
 func street_name_at(p: Vector3) -> String:
+	p = ground(p)
 	var a: Dictionary = AVENUES[0]; var s: Dictionary = STREETS[0]; var bd := 1e9
 	for x in AVENUES: if absf(x.x - p.x) < absf(a.x - p.x): a = x
 	if p.x < SHORE + 10.0 and p.x > CityData.SHORE_W - 10.0: return "the Causeway"
@@ -311,6 +342,7 @@ func _chain(pts: Array) -> void:
 func _make_graph() -> void:
 	var fronts := {}
 	for b in buildings:
+		if b.has("tower"): continue
 		for d: Dictionary in b.doors: fronts.get_or_add(b.road, []).append(d.outside)
 	var half := STREET_W * .5 + WALK * .5
 	for av in AVENUES:
@@ -373,16 +405,25 @@ func route(from: Vector3, to: Vector3) -> PackedVector3Array:
 	if fb >= 0 and fb == tb and way_in(buildings[fb], from) == way_in(buildings[fb], to):
 		out.append_array(inside_route(buildings[fb], from, to))
 		return out
+	if fb >= 0 and buildings[fb].has("tower"):  # down in the elevator, and on from the lobby
+		var b := buildings[fb]; out.append_array(inside_route(b, from, lift(b))); out.append(lobby_lift(b)); out.append_array(route(lobby_lift(b), to)); return out
+	if tb >= 0 and buildings[tb].has("tower"):
+		var b := buildings[tb]; out.append_array(route(from, lobby_lift(b))); out.append(lift(b)); out.append_array(inside_route(b, lift(b), to)); return out
 	var start := from; var goal := to; var td := {}
 	if fb >= 0:
 		var b := buildings[fb]; var d := way_in(b, from)
 		out.append_array(inside_route(b, from, local(b, d.u, .6)))
 		out.append(local(b, d.u, -.5)); start = d.outside; out.append(start)
-	if tb >= 0: td = way_in(buildings[tb], to); goal = td.outside
+	if tb >= 0:
+		td = way_in(buildings[tb], to); goal = td.outside
+		var b := buildings[tb]; var s2 := Vector2(start.x, start.z)  # already on the front path: straight on, not back to the sidewalk first
+		if fb != tb and s2.distance_to(Geometry2D.get_closest_point_to_segment(s2, Vector2(goal.x, goal.z), Vector2(td.door.x, td.door.z))) < 1.3:
+			out.append(local(b, td.u, -.5)); out.append(local(b, td.u, .6)); out.append_array(inside_route(b, local(b, td.u, .6), to)); return out
 	var a := graph.get_closest_position_in_segment(Vector2(start.x, start.z))
 	var ia := graph.get_closest_point(Vector2(start.x, start.z)); var ib := graph.get_closest_point(Vector2(goal.x, goal.z))
 	if fb < 0 and a.distance_to(Vector2(start.x, start.z)) < 40.0: out.append(Vector3(a.x, 0, a.y))
-	var pts := graph.get_point_path(ia, ib)
+	var pts := PackedVector2Array()
+	for q in graph.get_point_path(ia, ib): if pts.is_empty() or pts[-1].distance_to(q) > .05: pts.append(q)  # two nodes on one spot would send him back and forth between them
 	# Skip a first node that lies behind the walker.
 	var skip := 1 if pts.size() > 1 and a.distance_to(pts[1]) < pts[0].distance_to(pts[1]) else 0
 	for i in range(skip, pts.size()): out.append(Vector3(pts[i].x, 0, pts[i].y))
@@ -395,7 +436,7 @@ func route(from: Vector3, to: Vector3) -> PackedVector3Array:
 	return out
 
 const CELL := .4
-const FLAT := ["rug", "dancefloor", "phone", "mirror", "stool", "chair", "poster", "keys", "caseboard", "mailboxes", "floorlamp"]  ## no obstacle
+const FLAT := ["rug", "dancefloor", "phone", "mirror", "stool", "chair", "poster", "keys", "caseboard", "mailboxes", "floorlamp", "sconce", "ashstand"]  ## no obstacle
 
 static func walled(walls: Array, a: Vector2, z: Vector2) -> bool:
 	for w: Dictionary in walls:

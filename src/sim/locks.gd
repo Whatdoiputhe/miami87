@@ -21,13 +21,14 @@ func locked(sim: CitySim, b: int, unit: int) -> bool:
 	if bd.kind != "apts": return not sim.is_open(bd)
 	if unit < 0:  # the street door of a building
 		match bd.style:
+			"landing": return false
 			"tower": return night or h < 7.5
 			"walkup", "rooming": return night and sim.fear_at(bd.door) > .22 + .3 * _roll(sim, k, 0)
 		return false
 	var folk := household(sim, b, unit); if folk.is_empty(): return true
 	var care := 0.0; var home := false; var up := false; var far := 0.0
 	for n in folk: care = maxf(care, n.suspicion); far = maxf(far, n.fear); if n.place == b: home = true; if n.act != "sleep": up = true
-	var p := .16 + .42 * care + .95 * far + (.24 if night else 0.0) + (.22 if not home else 0.0) - (.20 if up and not night else 0.0) + (.12 if bd.style in ["tower", "spanish"] else 0.0)
+	var p := .16 + .42 * care + .95 * far + (.24 if night else 0.0) + (.22 if not home else 0.0) - (.20 if up and not night else 0.0) + (.12 if bd.style in ["landing", "spanish"] else 0.0)
 	return _roll(sim, k, sim.clock.day_index()) < p
 
 func _roll(sim: CitySim, k: String, day: int) -> float: return float(hash("%s/%d/%d" % [k, day, sim.seed_value]) % 1000) / 1000.0

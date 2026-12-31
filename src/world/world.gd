@@ -56,7 +56,7 @@ func build(sim_: CitySim) -> void:
 	progress.emit(.2, "Raising the city")
 	await get_tree().process_frame
 	var all := map.buildings; var fars := []; fars.resize(all.size())
-	_group = WorkerThreadPool.add_group_task(func(i: int) -> void: fars[i] = BuildingArt.far(all[i]).bake(), fars.size())
+	_group = WorkerThreadPool.add_group_task(func(i: int) -> void: fars[i] = BuildingArt.far(all[i]).bake() if not all[i].has("tower") else null, fars.size())
 	while not WorkerThreadPool.is_group_task_completed(_group): await get_tree().process_frame
 	WorkerThreadPool.wait_for_group_task_completion(_group); _group = -1
 	for f in DirAccess.get_files_at("res://assets/people"): if f.ends_with(".mesh.bin"): Human.mesh_for(f.trim_suffix(".mesh.bin"))
@@ -67,8 +67,8 @@ func build(sim_: CitySim) -> void:
 		WorkerThreadPool.wait_for_group_task_completion(_group); _group = -1
 		for i in cars.size(): CarArt._raw["%s%d" % cars[i]] = made[i]
 	for b in map.buildings:
-		var n: MeshInstance3D = fars[b.id].node(); n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(n)
-		rooms.append({"id": b.id, "far": n, "front": null, "inside": null, "busy": "", "near": false, "lights": [], "parts": [], "doors": [], "fresh": true}); _occlude(b)
+		var n: MeshInstance3D = fars[b.id].node() if fars[b.id] else MeshInstance3D.new(); n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(n)
+		rooms.append({"id": b.id, "far": n, "front": null, "inside": null, "busy": "", "near": false, "lights": [], "parts": [], "doors": [], "fresh": true}); if not b.has("tower"): _occlude(b)
 	for c: String in ["b8a88c", "a87860", "7a8a80", "c8c0a8", "8a6a78"]: var m := StandardMaterial3D.new(); m.albedo_texture = preload("res://assets/textures/fabric.png"); m.albedo_color = Color(c); m.uv1_scale = Vector3(1.5, 1.5, 1); m.roughness = 1.0; m.cull_mode = BaseMaterial3D.CULL_DISABLED; _cloth.append(m)
 	tenants()
 	progress.emit(.35, "Planting palms")
@@ -148,6 +148,7 @@ func _job(room: Dictionary, kind: String) -> void:
 	var b := map.buildings[room.id]; var j := {"room": room, "kind": kind, "out": null}; room.busy = kind
 	j.task = WorkerThreadPool.add_task(func() -> void:
 		if kind == "front":
+			if b.has("tower"): var box := Shape.new(); box.xf = BuildingArt.frame(b); HomeArt.landing(b, box); j.out = {"front": box}; return
 			var f := BuildingArt.facade(b).bake(); var o := {"front": f}
 			if b.style != "" and b.style != "tower": o.cards = HomeArt.cards(b).bake(); var c := Shape.new(); HomeArt.court(b, c); if not c.parts.is_empty(): o.court = c.bake()
 			j.out = o
@@ -195,7 +196,9 @@ func _sky() -> void:
 
 ## The outside: walls, street doors, light spilling on the sidewalk, and cards for when the inside is out of range.
 func _front(b: Dictionary, room: Dictionary, o: Dictionary) -> void:
-	var h := Node3D.new(); add_child(h); room.front = h; room.far.visible = false; h.add_child(o.front.node()); h.add_child(o.front.body())
+	var h := Node3D.new(); add_child(h); room.front = h; room.far.visible = false
+	if b.has("tower"): h.add_child(o.front.body()); h.add_child(o.front.body(8)); return
+	h.add_child(o.front.node()); h.add_child(o.front.body())
 	if o.has("court"): h.add_child(o.court.node()); h.add_child(o.court.body())
 	var xf := BuildingArt.room_frame(b); var open: bool = not b.plan.get("open", []).is_empty()
 	for k in b.doors.size():
@@ -234,7 +237,7 @@ func _door(b: Dictionary, part: String, into: Node3D, xf: Transform3D, w: float,
 			2: for q in 14: d.box("i.wood", Vector3(w * .5, .4 + q * .115, 0), Vector3(w * .74, .03, .075), dark, "yYzZ")
 			3: for q in 3: d.box("i.label", Vector3(w * .5, 1.35 + q * .27, 0), Vector3(w * .5, .18, .056), Shape.tint("b8c4b8", .6, .1), "zZ")
 		for e: float in [-1.0, 1.0]: d.rod("i.metal", Vector3(w - .1, 1.02, e * .03), Vector3(w - .1, 1.02, e * .085), .03, .034, 8, Shape.tint("c8b070"))
-		if unit >= 0 and b.plan.units.size() > 1: for e: float in [-1.0, 1.0]: var old := d.xf; d.xf = Transform3D(Basis(Vector3.UP, 0.0 if e > 0 else PI), Vector3(w * .5, 1.66, 0)); StrokeFont.draw(d, "i.label", "%d" % (unit + 1), Vector3(0, 0, .034), .1, .009, Shape.tint("d8c078")); d.xf = old
+		if unit >= 0 and b.plan.units.size() > 1: for e: float in [-1.0, 1.0]: var old := d.xf; d.xf = Transform3D(Basis(Vector3.UP, 0.0 if e > 0 else PI), Vector3(w * .5, 1.66, 0)); StrokeFont.draw(d, "i.label", "%d" % (unit + 1 + b.get("level", 0) * 100), Vector3(0, 0, .034), .1 if not b.has("level") else .085, .009 if not b.has("level") else .0065, Shape.tint("d8c078")); d.xf = old
 	pivot.add_child(d.node(3))
 	var col := StaticBody3D.new(); col.collision_layer = 1; var cs := CollisionShape3D.new(); var bx := BoxShape3D.new(); bx.size = Vector3(w, h, .08); cs.shape = bx; cs.position = Vector3(w * .5, h * .5, 0); col.add_child(cs); pivot.add_child(col)
 	doors.append({"b": b.id, "unit": unit, "part": part, "kind": kind, "node": pivot, "block": cs, "pos": xf * Vector3(w * .5, 0, 0), "yaw": pivot.rotation.y, "way": inward, "swing": 0.0, "want": 0.0, "street": part == "front" and kind != "flat"})
@@ -287,7 +290,7 @@ func _outdoors() -> void:
 		l.distance_fade_enabled = true; l.distance_fade_begin = 75.0; l.distance_fade_length = 25.0; add_child(l); lamps.append(l)
 		var h := MeshInstance3D.new(); h.mesh = quad; h.position = l.position + Vector3(0, .4, 0); h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(h); halos.append(h)
 	for b in map.buildings:  # bare bulbs over back doors
-		if b.id % 2 == 0 or b.style in ["bungalow", "spanish", "tower"]: continue
+		if b.id % 2 == 0 or b.style in ["bungalow", "spanish", "tower", "landing"]: continue
 		var p := BuildingArt.frame(b) * Vector3(b.width * .5, 3.1, -b.depth - .35)
 		var bulb := OmniLight3D.new(); bulb.position = p; bulb.light_color = Color(1.0, .78, .48) if b.id % 3 else Color(.65, .9, 1.0); bulb.omni_range = 11.0; bulb.light_cull_mask = 1; bulb.set_meta("bulb", true); bulb.visible = false
 		add_child(bulb); lamps.append(bulb)
@@ -514,7 +517,7 @@ func _room_lights(room: Dictionary, b: Dictionary, open: bool, h: float, d: floa
 		if k == "fluoro" and i == room.id % 4 and room.id % 3 == 0: e *= .35 if fmod(_t * 1.7 + sin(_t * 9.0), 5.3) < .22 else 1.0
 		if k == "disco": o.light_color = Color.from_hsv(fmod(_t * .23, 1.0), .75, 1.0); e *= .6 + .7 * absf(sin(_t * 6.2))
 		o.light_energy = e
-	if _n % 60 < 4 or room.fresh: for c: Array in room.get("drapes", []): c[0].visible = not map.curtains.call(b, c[1])
+	if _n % 60 < 4 or room.fresh: for c: Array in room.get("drapes", []): c[0].visible = b.has("tower") or not map.curtains.call(b, c[1])
 
 var _wide := 0.0
 var _spill: OmniLight3D; var _spill_t := 0.0; var _spill_to := Vector3.INF

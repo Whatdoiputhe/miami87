@@ -548,6 +548,29 @@ func deeds0() -> void: await _deeds(["behind_knife", "behind_hammer", "behind_ha
 func deeds1() -> void: await _deeds(["asleep_knife", "asleep_hammer", "asleep_hands", "asleep_pistol", "sit_pistol"], int(OS.get_environment("RUNS")), 21)
 func deeds2() -> void: await _deeds(["front_knife", "front_hammer", "front_hands", "front_pistol", "sit_knife"], int(OS.get_environment("RUNS")), 22)
 ## Taken by the collar halfway through every kind of killing.
+## Up and down every tower, knocking on every door.
+func lift() -> void:
+	await fresh(); calm(); g.all_open = false; var rides := 0; var wrong := []; var knocked := 0
+	for b: Dictionary in g.sim.map.buildings.filter(func(q: Dictionary) -> bool: return q.has("tower")):
+		g.sim.clock.seconds = 86400.0 * 2 + 19.5 * 3600.0; g.sim.skip(5); await put(g.sim.map.lobby_lift(b)); await frames(3); calm()
+		var a := g.acts.filter(func(q: Dictionary) -> bool: return q.text.begins_with("Elevator")); if a.is_empty(): wrong.append("no elevator in " + b.name); continue
+		a[0].fn.call(); var t := 0
+		while t < 600 and g.state == "scene": await frames(1); t += 1
+		if g.sim.map.building_at(g.player.position) != b.id: wrong.append("did not reach " + b.name); continue
+		rides += 1; await frames(6)
+		for u: Dictionary in b.plan.units:
+			var at: Vector2 = u.door - u["in"] * .8; await put(CityMap.local(b, at.x, at.y)); await frames(3); calm()
+			var d := g.acts.filter(func(q: Dictionary) -> bool: return q.text.begins_with("Number"))
+			if d.is_empty(): wrong.append("no door %d in %s: %s" % [u.id, b.name, g.acts.map(func(q: Dictionary) -> String: return q.text)])
+			else: knocked += 1
+		var out := g.world.rooms.filter(func(q: Dictionary) -> bool: return q.id == b.id)[0] as Dictionary; if out.inside == null or not out.inside.visible: wrong.append("dark in " + b.name)
+		for id: int in g.actors.people: if g.sim.people[id].pos.x > 500.0 and g.sim.map.building_at(g.sim.people[id].pos) < 0: wrong.append("somebody in the air")
+		await put(g.sim.map.lift(b)); await frames(3); a = g.acts.filter(func(q: Dictionary) -> bool: return q.text.begins_with("Elevator")); if a.is_empty(): wrong.append("no way down"); continue
+		a[0].fn.call(); t = 0
+		while t < 600 and g.state == "scene": await frames(1); t += 1
+		if g.sim.map.building_at(g.player.position) != b.tower: wrong.append("did not get down")
+	for q in wrong.slice(0, 12): print("    ", q)
+	g.all_open = true; ok(rides == 10 and wrong.is_empty() and knocked == 40, "%d rides up and down, %d doors, %d things wrong" % [rides, knocked, wrong.size()])
 func caught() -> void:
 	await fresh(); calm(); var r := RandomNumberGenerator.new(); r.seed = 5; g.auto_hold = true; var bad := 0; var done_ := 0
 	for k: String in Deed.BLOWS.keys() + Deed.LONG:
@@ -564,7 +587,7 @@ func caught() -> void:
 func ride() -> void:
 	await fresh(); calm(); var p := g.player; await put(p.st.car_pos + Vector3(2, 0, 0)); p.enter_car(); await frames(5); p.control = false; var worst := []
 	for q: Array in [["Collins", Vector3(CityMap.AVENUES[1].x + 2.2, 0, 340), Vector3(CityMap.AVENUES[1].x + 2.2, 0, -30)], ["Flagler", Vector3(-660, 0, 0), Vector3(-1080, 0, 0)], ["the west side", Vector3(-1040, 0, 440), Vector3(-1040, 0, -180)]]:
-		p.car.position = q[1]; g.world.settle(q[1]); await frames(20); var ms := []; var late := 0; var bare := 0; var way: Vector3 = (q[2] - q[1]).normalized(); var n := int(q[1].distance_to(q[2]) / (20.0 / 30.0)); p.car.rotation.y = atan2(-way.x, -way.z)
+		p.car.position = q[1]; await g.world.settle(q[1]); await frames(20); var ms := []; var late := 0; var bare := 0; var way: Vector3 = (q[2] - q[1]).normalized(); var n := int(q[1].distance_to(q[2]) / (20.0 / 30.0)); p.car.rotation.y = atan2(-way.x, -way.z)
 		for i in n:
 			var t0 := Time.get_ticks_usec(); p.car.position += way * (20.0 / 30.0); p.car_v = 0.0; await get_tree().process_frame; ms.append((Time.get_ticks_usec() - t0) / 1000.0); OS.delay_usec(maxi(0, 33333 - (Time.get_ticks_usec() - t0)))
 			for room: Dictionary in g.world.rooms:

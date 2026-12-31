@@ -7,7 +7,7 @@ var failed := 0
 
 func _initialize() -> void:
 	var want := OS.get_cmdline_user_args()
-	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "brass", "fear", "manners", "shadow", "leavings", "buses", "campaign", "traffic", "life", "soak"]:
+	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "brass", "towers", "fear", "manners", "shadow", "leavings", "buses", "campaign", "traffic", "life", "soak"]:
 		if want.is_empty() and s != "campaign" or s in want:
 			var t := Time.get_ticks_msec()
 			call("t_" + s)
@@ -82,11 +82,13 @@ func t_map() -> void:
 			if m.building_at(p) != b.id: bad.append([b.name, b.plan.spots[i].t])
 			var r := m.route(start, p)
 			if r.is_empty() or r[-1].distance_to(p) > .01: blocked.append([b.name, b.plan.spots[i].t])
+			var half := (m.way_in(b, p).outside + m.way_in(b, p).door) * .5 as Vector3; if m.building_at(half) < 0: var r3 := m.route(half, p); if not r3.is_empty() and r3[0].distance_to(p) > half.distance_to(p) + 16.0 or CityMap.leg(half, r3[0]) > half.distance_to(m.way_in(b, p).door) + 1.0: blocked.append([b.name, "goes back to the sidewalk"])
 			for k in r.size() - 1:
 				var q := (r[k] + r[k + 1]) * .5
 				var at := m.building_at(q)
-				if at >= 0 and at != b.id: blocked.append([b.name, "cuts through", m.buildings[at].name])
-			var in_: Vector3 = m.way_in(b, p).door; in_ -= b.out * .5; var inside := m.inside_route(b, in_, p)
+				if at >= 0 and at != b.id and at != b.get("tower", -1): blocked.append([b.name, "cuts through", m.buildings[at].name])
+			var in_: Vector3 = m.way_in(b, p).door; in_ -= b.out * .5; if b.has("tower"): in_ = m.lift(b)
+			var inside := m.inside_route(b, in_, p)
 			var prev := CityMap.to_local(b, in_)
 			for q in inside:
 				var l := CityMap.to_local(b, q)
@@ -283,6 +285,40 @@ func t_cases() -> void:
 
 ## One month-long pattern per line; tools/campaigns.sh runs many and judges the rates.
 ## Taken off one detective and given to another: what was believed loosens, what was found stays, and he hears about it.
+## The flats above the lobbies: people come and go by the elevator, and what happens up there is the city's business too.
+func t_towers() -> void:
+	var s := CitySim.new(11); s.player_active = false; var ups := s.map.buildings.filter(func(b: Dictionary) -> bool: return b.has("tower")); var ids := {}
+	for b: Dictionary in ups: ids[b.id] = 0
+	for n in s.people: if ids.has(n.home): ids[n.home] += 1
+	ok("ten floors, somebody on each", ups.size() == 10 and ids.values().min() >= 2, str(ids.values()))
+	var rode := {}; var lost := 0; var stuck := 0; var last := {}
+	for part in 6:  # stand on one floor for a while and count who crosses
+		var b: Dictionary = ups[part]; s.player.pos = s.map.lift(b); s.clock.seconds = 86400.0 * (1 + part) + [5.0, 6.0, 9.6, 14.5, 16.0, 20.5][part] * 3600.0; s.skip(100)
+		for i in 130 * 30:
+			s.tick()
+			if i % 10: continue
+			for n in s.people:
+				if n.home != b.id or n.hidden or n.gone: continue
+				var up := CityMap.aloft(n.pos); if last.has(n.id) and last[n.id] != up: rode[n.id] = true
+				last[n.id] = up; if n.pos.x > 200.0 and s.map.building_at(n.pos) < 0: lost += 1
+	ok("residents ride the elevator", rode.size() >= 3, rode.size()); ok("nobody is left between floors", lost == 0, lost)
+	var came := 0; var up_there := 0; var told := 0; var taken := 0; var runs := int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 20; var found := 0; var tried := 0
+	for k in runs:
+		var t := CitySim.new(300 + k); var b: Dictionary = t.map.buildings.filter(func(q: Dictionary) -> bool: return q.has("tower"))[k % 10]; t.player.pos = t.map.lift(b); t.clock.seconds = 86400.0 + (19.0 + k % 4) * 3600.0; t.skip(5); t.player_active = false
+		var home := t.people.filter(func(n: Npc) -> bool: return n.home == b.id and n.place == b.id and n.alive and not n.hidden); if home.size() < 2: continue
+		tried += 1; var v: Npc = home[0]; t.player.pos = v.pos + Vector3(.8, 0, 0); for i in 6: if v.alive and not v.down(): t.attack(v.id, "pistol", 1.2)
+		var seen := false
+		for i in 150 * 30:
+			t.tick(); for u: Dictionary in t.police.units: if u.state == "scene" and CityMap.aloft(u.foot): seen = true
+		if not t.police.calls.is_empty(): told += 1
+		if not t.police.response_log.is_empty(): came += 1
+		if seen: up_there += 1
+		t.skip(60 * 30); if v.gone: found += 1
+	ok("a shot upstairs is phoned in, somebody rides up", told > tried * .6 and up_there >= came - 1 and came > tried * .4, "%d tried, %d calls, %d arrivals, %d upstairs" % [tried, told, came, up_there]); ok("and nobody is left lying there", found >= tried - 1, "%d of %d" % [found, tried])
+	var c := CitySim.new(12); var b2: Dictionary = c.map.buildings.filter(func(q: Dictionary) -> bool: return q.has("tower"))[0]; c.player.pos = CityMap.ground(c.map.lift(b2)); c.police.units[0].pos = Police.snap_road(c.player.pos); c.police.begin_pursuit(c, "test"); c.player.pos = CityMap.local(b2, b2.plan.door, 14.0)
+	c.police.last_known = c.player.pos; for i in 90 * 30: c.tick(); c.police.lost_t = 0.0; if c.player.caught_t > 1.5: break
+	ok("the elevator is not a way out", c.player.caught_t > 1.5, "%.1f" % c.player.caught_t)
+
 func t_brass() -> void:
 	var days := []; var knocks := 0; var saved := 0; var lost := 0
 	var runs := int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 6; var base := int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 0

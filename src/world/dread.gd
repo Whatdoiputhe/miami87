@@ -56,6 +56,7 @@ func _look(eye: Vector3) -> void:
 	var flags: bool = date.month == 7 and date.day < 6 or date.month == 5 and date.day > 27 or date.month == 11 and date.day == 11
 	var storm: int = 0 if m.watch.is_empty() else 2 if m.watch.get("hits", false) and m.watch.day - day <= 1 else 1 if m.watch.day - day <= 2 else 0
 	for b: Dictionary in map.buildings:
+		if b.has("tower"): continue
 		if absf(b.door.x - eye.x) > GONE or absf(b.door.z - eye.z) > GONE: continue
 		var scared := m.at(b.area) if m.stage >= 1 else 0.0; var home: bool = b.kind == "apts"; var mk := Unease.mark(b.id, 31)
 		if home and b.style != "tower":

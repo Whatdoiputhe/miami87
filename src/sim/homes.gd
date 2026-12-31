@@ -9,11 +9,12 @@ const STYLE := {
 	"rooming": {"w": 12.4, "d": 17.0, "set": 3.4, "lot": 15.0, "f": 2}, "bungalow": {"w": 9.6, "d": 12.6, "set": 6.6, "lot": 14.4, "f": 1},
 	"spanish": {"w": 12.8, "d": 13.6, "set": 7.4, "lot": 18.0, "f": 2}, "block": {"w": 12.6, "d": 9.6, "set": 7.0, "lot": 17.0, "f": 1},
 	"shotgun": {"w": 6.0, "d": 14.4, "set": 3.6, "lot": 8.6, "f": 1}, "duplex": {"w": 12.0, "d": 9.8, "set": 4.6, "lot": 15.0, "f": 1},
-	"rows": {"w": 30.0, "d": 8.6, "set": 5.4, "lot": 32.0, "f": 2}, "tower": {"w": 25.0, "d": 22.0, "set": 9.0, "lot": 34.0, "f": 14}}
+	"rows": {"w": 30.0, "d": 8.6, "set": 5.4, "lot": 32.0, "f": 2}, "tower": {"w": 25.0, "d": 22.0, "set": 9.0, "lot": 34.0, "f": 14},
+	"landing": {"w": 18.4, "d": 17.0, "set": 0.0, "lot": 18.4, "f": 1}}  # a floor of a tower, up in the elevator
 ## Which households a street of this kind draws.
 const TASTE := {"walkup": ["old", "old", "worker", "young", "night", "family"], "court": ["old", "old", "family", "artist", "worker"], "gallery": ["worker", "young", "old", "night", "family"],
 	"motel": ["poor", "night", "worker", "poor"], "rooming": ["poor", "worker", "poor", "old"], "bungalow": ["family", "old", "family", "artist"], "spanish": ["rich", "rich", "family"], "block": ["family", "worker", "family", "old"],
-	"shotgun": ["poor", "family", "old", "worker"], "duplex": ["worker", "family", "old", "poor"], "rows": ["family", "worker", "family", "old", "poor"], "tower": ["rich", "old"]}
+	"shotgun": ["poor", "family", "old", "worker"], "duplex": ["worker", "family", "old", "poor"], "rows": ["family", "worker", "family", "old", "poor"], "tower": ["rich", "old"], "landing": ["rich", "old", "artist", "rich", "family", "old"]}
 
 const BATH := 1.75
 
@@ -41,6 +42,7 @@ static func make(p: Dictionary, style: String, w: float, d: float, seed_: int) -
 		"duplex": _row(p, w, d, r, taste, 2, false)
 		"rooming": _rooming(p, w, d, r, taste)
 		"tower": _tower(p, w, d, r)
+		"landing": _landing(p, w, d, r, taste)
 		_:
 			unit(p, 0, 0, w, d, 0, r, taste.call(), w * (.5 if style == "shotgun" else r.randf_range(.3, .7)), style)
 			p.door = p.units[0].door.x
@@ -150,6 +152,17 @@ static func _rooming(p: Dictionary, w: float, d: float, r: RandomNumberGenerator
 	Plans._it(p, "stairs", c, d - .25, 1.5, .3); Plans._sp(p, "upstairs", c, d - .8, 2)
 	Plans._it(p, "sofa", w - 1.6, d - .6, 1.7, .8, 2); Plans._it(p, "tv", w - 1.6, v + 3.65, .7, .45, 0); Plans._sp(p, "shared", w - 1.6, d - .75, 0); p.spots[-1].p = "sit"
 	p.halls.append(Rect2(c - h, 0, h * 2, d)); p.halls.append(Rect2(0, v, c - h, d - v)); p.halls.append(Rect2(c + h, v, w - c - h, d - v))
+
+## Elevator at one end, a window at the other, and doors nobody is seen to open.
+static func _landing(p: Dictionary, w: float, d: float, r: RandomNumberGenerator, taste: Callable) -> void:
+	p.door = w * .5; var c := w * .5; var h := 1.1; var len := d * .5
+	for i in 2:
+		unit(p, 0, len * i, c - h, len * (i + 1), 1, r, taste.call(), len * (.38 + .24 * i)); unit(p, c + h, len * i, w, len * (i + 1), 3, r, taste.call(), len * (.38 + .24 * i))
+	Plans._it(p, "elevator", c, .12, 1.7, .22, 2); Plans._it(p, "plant", c - .72, d - .5, .5, .5); Plans._it(p, "rug", c, d * .5, 1.3, d - 3.0)
+	Plans._it(p, "ashstand", c + 1.0 - .16, .55, .24, .24)
+	for q: Array in [[.8, 1], [d - .8, 1], [len * .82, 1], [.8, 3], [d - .8, 3], [len * 1.18, 3]]: Plans._it(p, "sconce", c - h + .1 if q[1] == 1 else c + h - .1, q[0], .18, .12, q[1])
+	p.windows.append({"m": Vector2(c, d), "along": Vector2(1, 0), "n": Vector2(0, 1), "half": .5, "y0": .7, "y1": 2.15, "unit": -1, "bath": false, "habit": 1.0})
+	p.halls.append(Rect2(c - h, 0, h * 2, d))
 
 static func _tower(p: Dictionary, w: float, d: float, r: RandomNumberGenerator) -> void:
 	p.floor = "terrazzo"; p.glass = true; p.lit = "warm"; p.depth = 15.0; d = 15.0; p.door = w * .5

@@ -38,7 +38,7 @@ func rest(sim: CitySim, n: Npc) -> void:
 static func out(n: Npc) -> bool: return n.act != "away"
 
 func want(sim: CitySim) -> int:
-	var h := sim.clock.hour(); var p := sim.player.pos; var f: Array = FOOT.get(CityMap.area_at(p), FOOT["Flamingo"])
+	var h := sim.clock.hour(); var p := CityMap.ground(sim.player.pos); var f: Array = FOOT.get(CityMap.area_at(p), FOOT["Flamingo"])
 	var t := lerpf(lerpf(2.0, f[0], smoothstep(5.8, 8.3, h)), f[1], smoothstep(10.0, 12.2, h)); t = lerpf(t, f[2], smoothstep(16.5, 19.0, h)); t = lerpf(t, f[3], smoothstep(21.0, 23.3, h)); if h < 5.0: t = lerpf(f[3], 1.0, smoothstep(.5, 3.6, h))
 	if sim.clock.is_weekend() or sim.clock.holiday() != "": t *= f[4]
 	var scared := sim.fear_at(p); t *= 1.0 - (.72 if Unease.dark(sim) else .30) * scared
@@ -47,13 +47,13 @@ func want(sim: CitySim) -> int:
 	return roundi(t * crowd * (.7 if sim.map.building_at(p) >= 0 else 1.0))
 
 func sand(sim: CitySim) -> int:
-	var h := sim.clock.hour(); var p := sim.player.pos; if p.x < 30.0 or p.x > 400.0 or p.z < -40.0 or p.z > 400.0: return 0
+	var h := sim.clock.hour(); var p := CityMap.ground(sim.player.pos); if p.x < 30.0 or p.x > 400.0 or p.z < -40.0 or p.z > 400.0: return 0
 	var t := 46.0 * smoothstep(8.0, 11.0, h) * (1.0 - smoothstep(16.5, 19.6, h)) + 2.0 * float(h > 19.0 and h < 23.0)
 	return roundi(t * (1.4 if sim.clock.is_weekend() else 1.0) * (1.0 - .9 * smoothstep(.05, .3, sim.weather.rain)) * clampf(remap(sim.weather.temp_c, 17.0, 25.0, .1, 1.0), .1, 1.0) * (1.0 - .35 * sim.fear_at(p)) * crowd)
 
 ## Once a second. "all" fills the street at once, for when nobody has been watching it.
 func beat(sim: CitySim, all := false) -> void:
-	var p := sim.player.pos; var foot := 0; var bathe := 0; var idle: Array[Npc] = []; shown = 0
+	var p := CityMap.ground(sim.player.pos); var foot := 0; var bathe := 0; var idle: Array[Npc] = []; shown = 0
 	for i: int in ids:
 		var n := sim.people[i]
 		if not n.alive or n.gone or n.in_custody: continue
@@ -79,7 +79,7 @@ func queue(sim: CitySim, all: bool) -> void:
 	var h := sim.clock.hour(); if not Buses.running(h): return
 	var r: RandomNumberGenerator = sim.rng.people
 	for i in sim.buses.stops.size():
-		var st: Dictionary = sim.buses.stops[i]; if st.pos.distance_to(sim.player.pos) > 130.0: continue
+		var st: Dictionary = sim.buses.stops[i]; if st.pos.distance_to(CityMap.ground(sim.player.pos)) > 130.0: continue
 		var k := 0; var near: Npc = null; var bd := 110.0
 		for id: int in ids:
 			var n := sim.people[id]
@@ -103,16 +103,16 @@ func _pick(idle: Array[Npc], jobs: Array, r: RandomNumberGenerator) -> Npc:
 	return idle.pop_back()
 
 func _wake(sim: CitySim, n: Npc) -> void:
-	n.hidden = false; n.far = false; n.pose = ""; n.place = -1; n.fear = sim.fear_at(sim.player.pos) * (1.1 - n.bold * .5); n.needs.hunger = sim.rng.people.randf() * .8
+	n.hidden = false; n.far = false; n.pose = ""; n.place = -1; n.fear = sim.fear_at(CityMap.ground(sim.player.pos)) * (1.1 - n.bold * .5); n.needs.hunger = sim.rng.people.randf() * .8
 
 func beach(sim: CitySim) -> Vector3:
 	var r: RandomNumberGenerator = sim.rng.people
 	for go in 12:
-		var z := sim.player.pos.z + r.randfn(0.0, 52.0); if absf(z - sim.player.pos.z) > 135.0: continue
+		var z := CityMap.ground(sim.player.pos).z + r.randfn(0.0, 52.0); if absf(z - CityMap.ground(sim.player.pos).z) > 135.0: continue
 		var q := Vector3(minf(147.0, 118.0 + absf(r.randfn(14.0, 9.0))), 0, clampf(z, 6.0, 340.0))
 		if r.randf() < .55:  # people settle near people
 			for i: int in ids: var o := sim.people[i]; if o.act == "beach" and o.pos.distance_to(q) < 14.0: q = o.pos + Vector3(r.randf_range(-3.2, 3.2), 0, r.randf_range(-3.2, 3.2)); break
-		if q.distance_to(sim.player.pos) < 4.0 or CityMap.kind_at(q.x, q.z) != "sand": continue
+		if q.distance_to(CityMap.ground(sim.player.pos)) < 4.0 or CityMap.kind_at(q.x, q.z) != "sand": continue
 		var clear := true
 		for i: int in ids: var o := sim.people[i]; if o.act == "beach" and absf(o.pos.x - q.x) < 1.5 and absf(o.pos.z - q.z) < 1.7: clear = false; break
 		if clear: return q
@@ -120,7 +120,7 @@ func beach(sim: CitySim) -> Vector3:
 
 ## Somebody comes round the corner, or is already halfway down the block.
 func start(sim: CitySim, n: Npc, already: bool) -> void:
-	var r: RandomNumberGenerator = sim.rng.people; var p := sim.player.pos; var at := Vector3.INF
+	var r: RandomNumberGenerator = sim.rng.people; var p := CityMap.ground(sim.player.pos); var at := Vector3.INF
 	for go in 14:
 		var q := _along(sim, p, r.randf_range(12.0, 125.0) if already else r.randf_range(80.0, 138.0), 1.0 if r.randf() < .5 else -1.0) if go < 9 and r.randf() < .68 else sim._on_walk(r, p); if q == Vector3.INF: continue
 		var d := q.distance_to(p)
@@ -141,7 +141,7 @@ func alight(sim: CitySim, at: Vector3, k: int) -> bool:
 
 ## The other end of a walk that goes past where you are, not to you.
 func _across(sim: CitySim, at: Vector3) -> Vector3:
-	var p := sim.player.pos; var best := at; var s := -1e9
+	var p := CityMap.ground(sim.player.pos); var best := at; var s := -1e9
 	for i: int in sim._bodies:  # word goes down a street faster than an ambulance
 		var v := sim.people[i]
 		if v.found and not v.gone and v.stash == "" and v.place < 0 and v.pos.distance_to(at) < 130.0 and sim.rng.people.randf() < .45:
@@ -168,9 +168,9 @@ func _friend(sim: CitySim, n: Npc) -> void:
 
 ## What next: a shop, a bench, a drink, more pavement, or home once nobody is looking.
 func choose(sim: CitySim, n: Npc) -> Dictionary:
-	var r: RandomNumberGenerator = sim.rng.people; var h := sim.clock.hour(); var d := n.pos.distance_to(sim.player.pos); var stay := {"act": "pass", "place": -1, "types": [], "hours": .02}
+	var r: RandomNumberGenerator = sim.rng.people; var h := sim.clock.hour(); var d := n.pos.distance_to(CityMap.ground(sim.player.pos)); var stay := {"act": "pass", "place": -1, "types": [], "hours": .02}
 	if sim.coarse or n.pos.z > 5000.0: return {"act": "away", "place": -1, "types": [], "hours": 1e6}
-	if d > 95.0 and n.place < 0 or d > 60.0 and sim.map.barrier(n.pos, sim.player.pos).walls > 0: return {"act": "away", "place": -1, "types": [], "hours": 1e6}
+	if d > 95.0 and n.place < 0 or d > 60.0 and sim.map.barrier(n.pos, CityMap.ground(sim.player.pos)).walls > 0: return {"act": "away", "place": -1, "types": [], "hours": 1e6}
 	var q := r.randf()
 	if n.act == "bus": return {"act": "away", "place": -1, "types": [], "hours": 1e6} if d > 60.0 else stay  # it is not coming
 	if n.act == "pass" and Buses.running(h) and r.randf() < .30:

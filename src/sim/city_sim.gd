@@ -59,7 +59,7 @@ func _init(seed_ := 87) -> void:
 	weather.step(clock, rng.weather, 0.0)
 	for n in people: _settle(n)
 	passers.beat(self, true)
-	traffic.centre = player.pos
+	traffic.centre = CityMap.ground(player.pos)
 	for i in 200:
 		var k: int = rng.traffic.randi() % traffic.lanes.size(); var l: Dictionary = traffic.lanes[k]; var at: float = rng.traffic.randf_range(5, maxf(6.0, l.len - 12.0))
 		if l.a.lerp(l.b, at / l.len).distance_to(player.pos) < 280.0 and traffic.cars.size() < 24: traffic.spawn(rng.traffic, k, at)
@@ -150,7 +150,7 @@ func tick() -> void:
 	if shadow.on: shadow.step(self, TICK)
 	if ticks % 30 == 15: manners.beat(self)
 	if ticks % 30 == 7: passers.beat(self)
-	traffic.centre = player.pos
+	traffic.centre = CityMap.ground(player.pos)
 	traffic.wet = weather.wetness
 	if ticks % 6 == 0: _road_users()
 	traffic.step(TICK, rng.traffic); buses.step(self, TICK)
@@ -197,12 +197,12 @@ func _underway() -> void:
 		if walking: from = n.pos; to = _on_walk(r, n.pos); n.set_meta("aim", [-1, -1])
 		elif not n.far and n.place >= 0 and n.act not in ["home", "work", "lobby"] and r.randf() < .14:
 			from = map.buildings[n.home].outside if n.home >= 0 and n.home != n.place and map.buildings[n.home].door.distance_to(n.pos) < 260.0 else _on_walk(r, map.buildings[n.place].outside)
-		if from == Vector3.INF or from.distance_to(to) > 290.0 or from.distance_to(to) < 3.0: continue
+		if from == Vector3.INF or CityMap.aloft(from) != CityMap.aloft(to) or from.distance_to(to) > 290.0 or from.distance_to(to) < 3.0: continue
 		n.pos = from; n.place = map.building_at(from); _go(n, to, gait_speed(n))
 		var left := 0.0; var a := n.pos
-		for q in n.path: left += a.distance_to(q); a = q
+		for q in n.path: left += CityMap.leg(a, q); a = q
 		left *= r.randf_range(.0, .8); a = n.pos
-		while n.path_i < n.path.size() - 1 and left > a.distance_to(n.path[n.path_i]): left -= a.distance_to(n.path[n.path_i]); a = n.path[n.path_i]; n.path_i += 1
+		while n.path_i < n.path.size() - 1 and left > CityMap.leg(a, n.path[n.path_i]): left -= CityMap.leg(a, n.path[n.path_i]); a = n.path[n.path_i]; n.path_i += 1
 		if n.path_i < n.path.size(): var d := n.path[n.path_i] - a; n.pos = a + d.limit_length(left); d.y = 0.0; if d.length() > .1: n.heading = atan2(-d.x, -d.z)
 		n.place = map.building_at(n.pos); n.until = maxf(n.until, clock.seconds + 60.0)
 		if walking and r.randf() < .24 + (.8 * n.fear if Unease.dark(self) else 0.0): unease.pair_up(self, n)
@@ -460,7 +460,7 @@ func _bench_heading(p: Vector3) -> float:
 ## Beyond a few blocks nobody walks: out to the curb, into a car or a bus, and out again at the other end.
 func _go(n: Npc, to: Vector3, speed: float) -> void:
 	n.ride = {}; n.remove_meta("against")
-	if n.alarm == "" and (n.pos.distance_to(to) > 300.0 or CityMap.mainland(n.pos) != CityMap.mainland(to)):
+	if n.alarm == "" and (CityMap.ground(n.pos).distance_to(CityMap.ground(to)) > 300.0 or CityMap.mainland(n.pos) != CityMap.mainland(to)):
 		var b := map.building_at(n.pos); var curb: Vector3 = n.pos if b < 0 else map.way_in(map.buildings[b], n.pos).outside
 		n.ride = {"to": to, "until": 0.0, "speed": speed}
 		if b >= 0: to = curb
@@ -482,7 +482,7 @@ func _go(n: Npc, to: Vector3, speed: float) -> void:
 
 func _ride(n: Npc) -> void:
 	if n.ride.until <= 0.0:
-		n.hidden = true; n.place = -2; n.speed = 0.0; n.ride.until = clock.seconds + n.pos.distance_to(n.ride.to) / 11.0 * SCALE + 240.0
+		n.hidden = true; n.place = -2; n.speed = 0.0; n.ride.until = clock.seconds + n.pos.distance_to(CityMap.ground(n.ride.to)) / 11.0 * SCALE + 240.0
 	elif clock.seconds > n.ride.until:
 		var to: Vector3 = n.ride.to; var b := map.building_at(to); var speed: float = n.ride.speed; n.ride = {}; n.hidden = false
 		n.pos = to if b < 0 else map.way_in(map.buildings[b], to).outside
@@ -525,6 +525,7 @@ func _walk(n: Npc, dt: float) -> void:
 		var g := n.path[n.path_i]
 		var to := g - n.pos; to.y = 0.0
 		var d := to.length()
+		if d > 1500.0: n.pos = g; n.path_i += 1; n.stagger = 1.2 if n.alarm == "" else .3; continue  # the elevator
 		if d > .02: n.heading = lerp_angle(n.heading, atan2(-to.x, -to.z), 1.0 - exp(-9.0 * dt))
 		if n.alarm == "" and _at_curb(n, to):
 			n.speed = maxf(n.speed, .01); n.set_meta("wait", true); return
@@ -688,6 +689,7 @@ func _away(n: Npc, pos: Vector3) -> Vector3:
 func _shelter(n: Npc, pos: Vector3) -> Vector3:
 	var best := -1; var s := 1e9
 	for b in map.buildings:
+		if b.has("tower"): continue
 		if b.rect.get_center().distance_squared_to(Vector2(n.pos.x, n.pos.z)) > 160000.0 or b.kind != "apts" and not is_open(b): continue
 		var d: float = b.door.distance_to(n.pos) + maxf(0.0, 25.0 - b.door.distance_to(pos)) * 3.0
 		if d < s: s = d; best = b.id
