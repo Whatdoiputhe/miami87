@@ -110,6 +110,11 @@ put("amb_rain", loop(rain, 1), .5)
 put("amb_wind", loop(lp(white(16), 420) * wander(16, .2, 1.4, .7), 2), .4)
 th = lp(white(7), 130) * np.interp(t_(7), [0, .3, 1.2, 7], [0, 1, .6, 0]) * wander(7, .3, 1, 5)
 put("thunder", th + mix(7, (0, bp(white(.8), 200, 2500) * env(.8, .01, 7) * .25)), .9)
+fd = 8; flies = np.zeros(int(SR * fd))
+for f, a_, w_ in ((168, 1, .23), (201, .8, .31), (184, .7, .17), (226, .45, .41)):
+    pace = np.interp(t_(fd), np.linspace(0, fd, 33), np.append(q_ := R.uniform(.92, 1.10, 32), q_[0])); near = np.interp(t_(fd), np.linspace(0, fd, 49), np.append(v_ := R.uniform(0, 1, 48) ** 2.2, v_[0]))
+    ph = 2 * np.pi * np.cumsum(f * pace) / SR; flies += a_ * near * sum(np.sin(ph * k) / k ** .8 for k in range(1, 9))
+put("flies", loop(np.concatenate([flies, flies[:int(.5 * SR)]]), .5), .35)
 boom = lp(white(2.6), 95) * env(2.6, .004, 2.6) * 3.2 + bp(white(2.6), 90, 700) * env(2.6, .002, 9) * 1.0 + lp(white(2.6), 260) * np.interp(t_(2.6), [0, .15, .4, 2.6], [0, .0, .35, 0]) * .5
 put("firework", boom, .9)
 crackle = boom * .8 + np.zeros_like(boom)

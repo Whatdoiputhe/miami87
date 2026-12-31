@@ -10,6 +10,7 @@ uniform int pattern = 0;
 uniform float blood = 0.0;
 uniform float wet = 0.0;
 uniform float pallor = 0.0;
+uniform float gone = 0.0;        // days, not hours
 uniform float mouth = 0.0;
 uniform float seed = 0.0;
 uniform float lids = 0.0;
@@ -27,6 +28,10 @@ void fragment() {
 		c = skin * paint * (.90 + .2 * n.r);
 		float grey = dot(c, vec3(.3, .5, .2));
 		c = mix(c, vec3(grey) * vec3(1.02, 1.05, .98) + .03, pallor);
+		if (gone > 0.0) {
+			vec3 worn = c * mix(vec3(.72, .78, .58), vec3(.34, .30, .26), smoothstep(.35, .75, texture(noise_tex, p.xy * 3.1 + p.z * 1.7).g));
+			c = mix(c, worn, gone);
+		}
 		rough = .62;
 		if (mouth > .02 && p.z < -.085) c = mix(c, vec3(.05, .012, .012), 1.0 - smoothstep(.75, 1.0, length(vec2(p.x / .019, (p.y - 1.604) / (.0085 * mouth)))));
 	} else if (region == 1 || region == 2) {
@@ -61,10 +66,11 @@ void fragment() {
 	if (blood > 0.0) {
 		// Front of the chest and the forearms first; the back stays mostly clean.
 		float front = smoothstep(.06, -.08, p.z); float chest = smoothstep(.80, 1.05, p.y) * (1.0 - smoothstep(1.40, 1.62, p.y));
-		float reach = max(front * chest, smoothstep(.34, .50, abs(p.x)) * .9);
+		float reach = max(front * chest, smoothstep(.34, .50, abs(p.x)) * (.42 + .34 * smoothstep(.60, .74, abs(p.x))));
 		float spots = texture(noise_tex, p.xy * 1.7 + vec2(p.z, 0.0)).r * .55 + texture(noise_tex, p.xy * 7.0).g * .45;
 		float m = smoothstep(.0, .07, spots * .55 + reach * .42 * blood + blood * .08 - .52) * step(.02, blood);
-		c = mix(c, vec3(.12, .008, .006), m * .92);
+		vec3 wetred = mix(vec3(.17, .012, .009), vec3(.055, .010, .008), texture(noise_tex, p.xy * 12.0 + p.z * 6.0).b);
+		c = mix(c, wetred, m * mix(.78, .95, spots));
 		rough = mix(rough, .35, m);
 	}
 	c *= 1.0 - .35 * wet;

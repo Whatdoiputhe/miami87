@@ -144,7 +144,7 @@ func _process(dt: float) -> void:
 	world.update(dt, eye, walkers); above.step(dt, eye, sim.map.building_at(eye) >= 0)
 	_sound(eye)
 	if state == "title": return
-	_feel(dt)
+	_feel(dt); _air(dt)
 	if guest: guest.look_target = eye; guest.act("talk" if fmod(_t, 7.0) < 3.0 else ""); guest.animate(dt, 0.0)
 	if night and state == "scene": night.tick(dt)
 	if state == "play":
@@ -223,7 +223,24 @@ func _sound(eye: Vector3) -> void:
 	if sim.police.pursuing: music = "music_dread"; db = -8.0
 	elif sim.player.stability < .28 and db < -40.0: music = "music_dread"; db = -20.0
 	Sound.bed("music", music if music != "" else "music_lounge", db, 1.0, "Music")
+	Sound.bed("flies", "flies", linear_to_db(clampf(_rot * (1.0 - _rot_at / 9.0), .0001, 1.0)) - 13.0 if _rot > 0.0 else -80.0)
 	Sound.bed("engine", "engine", -14.0 + absf(player.car_v) * .22 if player.driving else -80.0, .75 + fposmod(absf(player.car_v), 9.0) * .07 + absf(player.car_v) * .008)
+
+var _rot := 0.0            ## what is in the air here
+var _rot_at := 99.0
+var _rot_t := 0.0
+var _smelt := {}
+const SMELL := ["There's something in here that wasn't, before.", "You stop noticing after a minute. That's the worst part of it.", "Sweet, and then not sweet.", "Somebody is going to say something about the smell."]
+func _air(dt: float) -> void:
+	_rot_t -= dt; if _rot_t > 0.0: return
+	_rot_t = .5; _rot = 0.0; _rot_at = 99.0; var who := -1; var at := Vector3.ZERO; var me := player.global_position
+	for i: int in sim._bodies:
+		var v := sim.people[i]; if v.gone or v.stash == "ocean": continue
+		var where: Vector3 = v.pos if v.stash != "trunk" else player.car.global_position; var d := where.distance_to(me); if d > 9.0: continue
+		var k := clampf(sim.decay(v).smell / 30.0, 0.0, 1.0); if v.stash != "": k *= .5
+		if k > .04 and k * (9.0 - d) > _rot * (9.0 - _rot_at): _rot = k; _rot_at = d; who = i; at = actors.people[i].doll.p[Human.CHEST] if actors.people.has(i) and actors.people[i].doll != null else where + Vector3(0, .5, 0)
+	fx.flies(at, _rot)
+	if who >= 0 and _rot > .15 and _rot_at < 5.0 and not _smelt.has(who): _smelt[who] = true; hud.note(SMELL[who % 4 if sim.map.building_at(me) >= 0 else 1 + who % 3]); sim.player.stability = maxf(0.0, sim.player.stability - .02)
 
 ## The body speaks through picture and sound.
 func _feel(dt: float) -> void:

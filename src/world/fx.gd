@@ -72,6 +72,21 @@ func wound(at: Vector3, dir: Vector3, k: float, marks: Marks) -> void:
 	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at, at + dir.normalized() * 1.9 + Vector3(0, -.25, 0), 1))
 	if hit and absf(hit.normal.y) < .3: marks.wall(6, hit.position, hit.normal, .45 + k * .6, .85)
 
+## Flies. Nobody needs to be told.
+var swarm: MultiMeshInstance3D
+func flies(at: Vector3, k: float) -> void:
+	if k <= 0.0:
+		if swarm != null and swarm.visible: swarm.visible = false
+		return
+	if swarm == null:
+		var q := QuadMesh.new(); q.size = Vector2(.011, .011); var m := StandardMaterial3D.new(); m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.albedo_color = Color("0c0c0a"); m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED; q.material = m
+		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = q; mm.instance_count = 16; swarm = MultiMeshInstance3D.new(); swarm.multimesh = mm; swarm.layers = 3; swarm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; swarm.custom_aabb = AABB(Vector3(-2, -1, -2), Vector3(4, 4, 4)); add_child(swarm)
+	swarm.visible = true; swarm.global_position = at; swarm.multimesh.visible_instance_count = 3 + int(13.0 * k)
+	for i in swarm.multimesh.visible_instance_count:
+		var a := _t * (3.1 + fmod(i * 1.37, 2.3)) + i * 9.7; var rest := sin(_t * .37 + i * 2.1) > .45; var r := .12 + .34 * absf(sin(a * .23 + i))
+		if rest: a = i * 5.1 + floorf(_t * .5 + i * .3) * .7; r = .14
+		swarm.multimesh.set_instance_transform(i, Transform3D(Basis(), Vector3(cos(a) * r + sin(a * 2.7) * .06, .04 if rest else .16 + .22 * absf(sin(a * .61)) + .05 * sin(a * 3.3), sin(a * 1.13) * r)))
+
 func _process(dt: float) -> void:
 	if sim == null: return
 	_t += dt

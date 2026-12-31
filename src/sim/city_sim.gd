@@ -954,12 +954,18 @@ func _died(n: Npc) -> void:
 	years.after(self, n); player.after_killing(); player.last_kill = clock.seconds
 	emit("DEATH", n.pos, {"who": n.id})
 
+## What time and heat have done: hours that count, how stiff, how far gone, how much the air says so.
+func decay(v: Npc) -> Dictionary:
+	if v.alive: return {"h": 0.0, "stiff": 0.0, "gone": 0.0, "smell": 0.0}
+	var hours := (clock.seconds - v.died) / 3600.0; var h := hours * clampf((weather.temp_c - 6.0) / 19.0, .35, 1.5)
+	return {"h": hours, "stiff": smoothstep(2.0, 7.0, h) * (1.0 - smoothstep(26.0, 44.0, h)), "gone": smoothstep(20.0, 110.0, h), "smell": maxf(0.0, hours - 14.0) * maxf(.3, (weather.temp_c - 16.0) / 12.0)}
+
 func find_body(finder: Npc, v: Npc) -> void:
 	if v.gone: return
 	finder.fear = 1.0
 	if v.incident >= 0: cases.incidents[v.incident].found = true
 	remember(finder, "body", v.pos, {}, .8, .8, v.incident)
-	finder.note(clock, "found the body of %s" % v.name)
+	var ripe: float = decay(v).smell; finder.note(clock, "found the body of %s" % v.name if ripe < 8.0 else "went to see about the smell and found %s" % v.name); v.set_meta("ripe", ripe > 8.0)
 	if not v.found: v.found = true; emit("BODY_FOUND", v.pos, {"who": v.id, "by": finder.id})
 	_start_call(finder, "body", v.pos)
 

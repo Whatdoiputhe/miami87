@@ -233,7 +233,9 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 		if v.has("sheet") and v.sheet.scale.y > .4: v.sheet.scale.y = .32; v.sheet.position += v.sheet.basis.z.normalized() * .22  # dragged down with them
 		if v.doll == null: _fall(id, v, Vector3.ZERO); Sound.at("thud", h.position, -6.0)
 		v.doll.update(dt); v.blob.visible = false
-		h.material.set_shader_parameter("pallor", clampf((1.0 - n.blood) * 1.4, 0.0, .8) if n.alive else .75); h.material.set_shader_parameter("lids", 0.0 if n.alive and v.doll.age < 2.0 else .8)
+		if not n.alive and (_frame + id) % 30 == 0:
+			var rot := sim.decay(n); v.doll.stiffen(rot.stiff > .45); h.material.set_shader_parameter("gone", rot.gone if Settings.v.gore == 1 else 0.0); v.rot = rot
+		h.material.set_shader_parameter("pallor", clampf((1.0 - n.blood) * 1.4, 0.0, .8) if n.alive else lerpf(.45, .85, clampf(sim.clock.seconds - n.died, 0.0, 5400.0) / 5400.0)); h.material.set_shader_parameter("lids", 0.0 if n.alive and v.doll.age < 2.0 else .8)
 		if v.doll.asleep or not v.doll.pins.is_empty(): n.pos = Vector3(v.doll.p[2].x, 0, v.doll.p[2].z)
 		if n.bleed_rate() > .0005 and n.blood > .30 and v.doll.still > .2 and v.doll.pins.is_empty():  # a pool spreads while there is blood to lose
 			if v.pool == null: v.pool = marks.add(2, v.doll.p[2], .15, .13, randf() * TAU, 1.0); sim.trace("blood", n.pos, n.incident, .7, {"abo": n.blood_type, "owner": id})

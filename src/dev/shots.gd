@@ -295,6 +295,16 @@ func rockets() -> void:  # the Fourth, and midnight on the last day of the year
 		if q[0] == "ocean": c.seconds -= 4500.0; g.sim.skip(74.0); print("watching ", g.sim.people.filter(func(n: Npc) -> bool: return n.act == "watch").size(), " on the sand ", g.sim.people.filter(func(n: Npc) -> bool: return n.act == "watch" and n.pos.x > 100.0).size())
 		for i in 150: await get_tree().process_frame
 		_eye(q[4], q[5]); g.hud.close(); g.hud.hush(); g.visit = {}; await snap(q[0], 4); print(q[0], " ", c.fireworks(), " shells ", g.above.shells.size())
+func rot() -> void:  # an hour, half a day, three days, a week
+	var r := RandomNumberGenerator.new(); r.seed = 4; g.auto_hold = true; await at(3.0, Vector3(73.5, 0, 110), 0.0); var id: int = await Stage.ready(g, "front_knife", r, true); var sim := g.sim; var n := sim.people[id]
+	for i in 5: sim.attack(id, "knife", 1.2)
+	for i in 9: if n.alive: sim.attack(id, "knife", 1.2)
+	sim.gripped = -1; g.auto_hold = false; n.alive = false; n.trauma = "dead"; n.blood = .3; n.died = sim.clock.seconds; if not sim._bodies.has(id): sim._bodies.append(id)
+	for i in 200: await get_tree().process_frame
+	for q: Array in [["1h", 1.0], ["12h", 12.0], ["70h", 70.0], ["7d", 170.0]]:
+		n.died = sim.clock.seconds - q[1] * 3600.0; var c: Vector3 = g.actors.people[id].doll.p[Human.CHEST]; var d: Vector3 = (g.player.position - c); d.y = 0.0; d = d.normalized()
+		_eye(c + d * 1.5 + Vector3(0, .9 - c.y, 0), c); for i in 70: await get_tree().process_frame
+		_eye(c + d * 1.5 + Vector3(0, .9 - c.y, 0), c); g.hud.close(); g.hud.hush(); print(q[0], " ", sim.decay(n), " rigid ", g.actors.people[id].doll.rigid, " air ", g._rot); await snap(q[0], 4)
 func fear() -> void:  # what a frightened town looks like
 	var sim := g.sim; await at(20.4, Vector3(73.5, 0, 118), PI); sim.clock.seconds += 86400.0 * 30.0; Mood.frighten(sim, 3); sim.last_media_day = sim.clock.day_index(); sim.unease.day(sim); sim.skip(8); sim.player_active = true
 	var v: Dictionary = sim.unease.gathering; g.player.place(v.pos + Vector3(3.6, 0, 3.4), PI * .25); g.player.pitch = -.12; g.player.first = true; await snap("vigil", 70); g.hud.close(); g.hud.hush()
