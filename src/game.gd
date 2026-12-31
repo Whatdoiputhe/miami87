@@ -152,7 +152,7 @@ func _process(dt: float) -> void:
 		_look()
 		_keys()
 		_law(dt)
-		story.update(dt); street.update(dt); scape.ones(dt)
+		story.update(dt); street.update(dt); scape.ones(dt); scape.close(dt)
 
 var chance := {}           ## what the moment offers: {id, kind}
 var auto_hold := false
@@ -220,6 +220,7 @@ func _sound(eye: Vector3) -> void:
 	if world.flash > .98 and state != "title": Sound.ui("thunder", -8.0 + muffle * .5)
 	var lit: String = sim.map.buildings[b].plan.lit if inside and sim.is_open(sim.map.buildings[b]) else ""
 	Sound.bed("hum", "hum_fluoro" if lit == "fluoro" else "hum_neon", -20.0 if lit in ["fluoro", "neon"] else -80.0)
+	Sound.bed("aircon", "hum_aircon", -27.0 if inside and lit != "neon" and (sim.map.buildings[b].kind != "apts" or b == sim.player.home and sim.weather.temp_c > 25.5) else -80.0)
 	Sound.bed("fridge", "hum_fridge", -25.0 if inside and sim.map.buildings[b].kind in ["mart", "apts", "diner"] else -80.0)
 	if state == "title": return
 	var music := ""; var db := -80.0
@@ -938,6 +939,7 @@ func unload() -> void:
 func _event(kind: String, pos: Vector3, data: Dictionary) -> void:
 	if sim.years.passing and kind in ["SCREAM", "WOKE", "WHO", "SURPRISED", "INTRUDER", "PURSUIT", "PURSUIT_LOST", "POLICE_ARRIVE", "NOTICED", "LURE", "DOG", "VIGIL", "FUNERAL", "CHECKPOINT", "HOUSE_SHOT", "CLOCKED", "SLIPPED", "UNWATCHED", "BUS", "BUS_GO"]: return
 	match kind:
+		"BODY_FOUND": scape.found(pos)
 		"SCREAM": Sound.at("scream_f" if data.sex == 1 else "scream_m", pos + Vector3(0, 1.6, 0), 4.0, 1.0, 14.0)
 		"WOKE": Sound.at("bedspring", pos, -8.0) if Sound.has("bedspring") else Sound.at("cloth", pos, -4.0)
 		"WHO": var n := sim.people[data.who]; Sound.voice(n.sex, pos + Vector3(0, 1.5, 0), 0.0); hud.say(n.first_name() if n.knows_player else "A voice", ["Hello? Who's there?", "Is somebody there?", "...Is that you?"][randi() % 3], 3.0)

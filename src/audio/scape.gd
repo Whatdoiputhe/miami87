@@ -22,6 +22,28 @@ func beds(dt: float, eye: Vector3, inside: bool) -> void:
 	Sound.bed("palms", "amb_palms", -30.0 + 13.0 * sqrt(sim.weather.wind) + muffle if CityMap.area_at(eye) not in ["Downtown", "the River"] else -80.0)
 	Sound.bed("crowd", "amb_crowd", -40.0 + 6.5 * log(maxf(_crowd - 4.0, 1.0)) / log(2.0) + (4.0 if inside else 0.0) if _crowd > 6 and sim.media.fear < .8 else -80.0)
 
+## What bodies near him do: the hurt, the sleeping, the ones who have just seen.
+var _soon := 1.0
+var _froze := {}
+func close(dt: float) -> void:
+	_soon -= dt; if _soon > 0.0: return
+	_soon = .5; var eye := g.sim.player.pos
+	for id: int in g.actors.people:
+		var n: Npc = g.sim.people[id]; if not n.alive or n.gone or n.hidden or n.pos.distance_to(eye) > 14.0: continue
+		var at := n.pos + Vector3(0, 1.5 if not n.down() and n.act != "sleep" else .5, 0)
+		if n.down():
+			if randf() < .09 * clampf(n.blood * 1.6, .3, 1.0): Sound.at("groan", at, -13.0 + 6.0 * n.blood, .82 if n.sex == 0 else 1.18, 3.0, "Voice")
+		elif n.act == "sleep":
+			if n.alarm == "" and n.pos.distance_to(eye) < 6.0 and randf() < .16: Sound.at("breath_calm", at, -21.0, (.86 if n.sex == 0 else 1.05) * randf_range(.96, 1.04), 1.6, "Voice")
+		elif n.alarm == "": _froze.erase(id)
+		elif not _froze.has(id): _froze[id] = true; if n.alarm in ["freeze", "hide", "get_help"]: Sound.at("gasp", at, -9.0, .85 if n.sex == 0 else 1.1, 3.0, "Voice")
+
+## Whoever finds one.
+func found(at: Vector3) -> void:
+	if at.distance_to(g.sim.player.pos) > 45.0: return
+	Sound.at("gasp", at + Vector3(1.5, 1.5, 0), -3.0, 1.0, 5.0, "Voice")
+	if randf() < .35: g.get_tree().create_timer(2.6).timeout.connect(func() -> void: if g.state == "play": Sound.at("vomit", at + Vector3(3.0, 1.0, 1.0), -7.0, 1.0, 4.0, "Voice"))
+
 ## [sound, areas ("" is anywhere), from hour, to hour, weight, db, reach of one unit, height, near, far]
 const ONES := [["gull_0", "sea", 6.0, 19.5, 4.0, -7.0, 9.0, 12.0, 15, 50], ["gull_1", "sea", 6.0, 19.5, 2.5, -8.0, 9.0, 12.0, 20, 60], ["gull_2", "sea", 6.0, 19.5, 3.0, -8.0, 9.0, 12.0, 15, 60],
 	["rooster", "Little Havana", 4.6, 8.5, 7.0, -8.0, 10.0, .6, 30, 80], ["rooster", "Overtown", 5.0, 8.0, 3.0, -10.0, 10.0, .6, 40, 90], ["rooster", "Little Havana", 8.5, 17.0, .7, -11.0, 10.0, .6, 40, 90],

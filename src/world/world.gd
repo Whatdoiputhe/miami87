@@ -525,6 +525,7 @@ func update(dt: float, eye: Vector3, walkers: Array) -> void:
 	for q in doors:
 		if q.swing == q.want: continue
 		if q.swing == 0.0 and q.pos.distance_squared_to(eye) < 200.0: Sound.at("door_open", q.pos, -14.0)
+		if q.swing == 0.0 and q.want > 0.0 and q.street and q.unit < 0 and q.pos.distance_squared_to(eye) < 200.0 and map.buildings[q.b].kind in ["mart", "thrift", "pawn", "hardware", "pharmacy", "records", "books", "barber", "electronics"]: Sound.at("shop_bell", q.pos + Vector3(0, 2.2, 0), -12.0, randf_range(.98, 1.03))
 		q.swing = move_toward(q.swing, q.want, dt * 2.6); q.node.rotation.y = q.yaw + q.swing * 1.7 * q.way; q.block.disabled = q.swing > .25
 		if q.swing == 0.0 and q.pos.distance_squared_to(eye) < 200.0: Sound.at("door_close", q.pos, -14.0)
 	if _n % 6 == 0:

@@ -879,3 +879,21 @@ func led() -> void:
 	s.clock.seconds += fposmod(12.0 - s.clock.hour(), 24.0) * 3600.0; for b: Dictionary in s.map.buildings: if b.kind in ["hardware", "thrift"] and s.is_open(b): g.counter(b); await frames(3); ok(g.hud.busy(), "shelf at the " + b.kind); g.hud.close(false); g._release()
 	for d: Dictionary in g.world.doors: if d.unit >= 0: await put(d.pos + Vector3(0, 0, 1)); g.rap(d); await g.wait(2.6); break
 	ok(true, "a knock and a step back")
+
+## The shop bell, the hurt, the sleeping, the one who finds somebody: each of them can be heard.
+func heard() -> void:
+	calm(); var s := g.sim; var got := {}; var ear := func() -> void: for c in get_tree().root.find_children("*", "AudioStreamPlayer3D", true, false): if c.playing and c.stream: got[c.stream.resource_path.get_file().get_basename()] = true
+	s.clock.seconds = 86400.0 + 14.0 * 3600.0; s.skip(1); var hw: Dictionary = s.map.buildings[s.map.by_kind["hardware"][0]]
+	await put(hw.outside); for q: Dictionary in g.world.doors: if q.b == hw.id and q.unit < 0: g.player.place(q.pos + (hw.outside - q.pos).normalized() * .8, 0.0)
+	for i in 40: await frames(1); ear.call()
+	ok(got.has("shop_bell"), "a bell over the shop door"); if not got.has("shop_bell"): print("     ", s.is_open(hw), " ", g.world.doors.filter(func(q: Dictionary) -> bool: return q.b == hw.id).map(func(q: Dictionary) -> Array: return [q.unit, q.part, q.street, q.want, q.swing, q.pos]), hw.door, g.player.position, got.keys())
+	var n: Npc = null
+	for x in s.people: if x.place < 0 and x.alive and not x.hidden and x.act != "away" and x.pos.distance_to(hw.outside) < 260.0: n = x; break
+	await put(n.pos + Vector3(3, 0, 0)); s.attack(n.id, "knife", .8); n.wound("leg", "sharp", 1.0, s.clock.seconds); n.blood = .5; g.scape._soon = 0.0
+	for i in 300: n.blood = maxf(n.blood, .5); await frames(1); ear.call(); if got.has("groan"): break
+	ok(got.has("groan") or not n.down(), "the hurt are heard: down %s" % n.down())
+	var z: Npc = null; for x in s.people: if x.alive and not x.gone and x.home != s.player.home: z = x; break
+	z.hidden = false; z.pos = g.player.position + Vector3(1, 0, 0); z.act = "sleep"; z.alarm = ""; g.actors.people[z.id] = g.actors.people.get(z.id, {})
+	for i in 40: z.act = "sleep"; z.pos = s.player.pos + Vector3(1, 0, 0); g.scape.close(1.0)
+	ear.call(); ok(got.has("breath_calm"), "somebody asleep breathes")
+	g.scape.found(s.player.pos); ear.call(); ok(got.has("gasp"), "whoever finds one gasps"); if g.actors.people[z.id].is_empty(): g.actors.people.erase(z.id)
