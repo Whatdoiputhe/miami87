@@ -215,7 +215,9 @@ static func highway() -> Array[Shape]:
 			s.box("concrete", Vector3(x, y - 1.35, at), Vector3(15.0, 1.1, 1.4), con, "xXyzZ", false, .7)
 			for e: float in [-1.0, 1.0]: s.rod("concrete", Vector3(x + e * 5.2, 0, at), Vector3(x + e * 5.2, y - 1.8, at), .62, .62, 12, con, false); s.solid(Vector3(x + e * 5.2, 1.5, at), Vector3(1.1, 3, 1.1))
 			var r := RandomNumberGenerator.new(); r.seed = int(at)  # names on the columns
-			var tag: String = ["REY 305", "SMOKE", "TONE", "LIL D", "CRES", "MUTTI"][r.randi() % 6]; var old := s.xf; s.xf = Transform3D(Basis(Vector3.UP, PI * .5 * (r.randi() % 4)), Vector3(x + 5.2, 0, at)); StrokeFont.draw(s, "concrete", tag, Vector3(0, 1.5, .65), .34, .035, Shape.tint(["b83a5a", "2a6aa8", "1c1c20", "c8a030"][r.randi() % 4])); s.xf = old
+			var tag: String = ["REY 305", "SMOKE", "TONE", "LIL D", "CRES", "MUTTI"][r.randi() % 6]; var old := s.xf; s.xf = Transform3D(Basis(Vector3.UP, PI * .5 * (r.randi() % 4)), Vector3(x + 5.2, 0, at)); var turn := s.xf; var paint := Shape.tint(["b83a5a", "2a6aa8", "1c1c20", "c8a030"][r.randi() % 4]); var run := -StrokeFont.width(tag, .30) * .5
+			for ch in tag: var w := (3.2 if ch in " I1" else 5.6) * .05; s.xf = turn * Transform3D(Basis(Vector3.UP, (run + w * .5) / .63), Vector3.ZERO); StrokeFont.draw(s, "concrete", ch, Vector3(0, 1.5 + r.randf_range(-.03, .03), .606), .30, .018, paint); run += w  # round the column, as an arm would
+			s.xf = old
 		out.append(s); z += 30.0
 	return out
 
