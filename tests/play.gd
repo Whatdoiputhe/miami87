@@ -329,8 +329,13 @@ func law() -> void:
 	if g.sim.cases.cases.is_empty(): g.sim.skip(180.0)
 	print("    cases ", g.sim.cases.cases.size(), " incident ", i)
 	if g.sim.cases.cases.size() > 0:
-		for choice in 4:
+		for choice in 4:  # each answer to a first visit
+			g.sim.cases.interviews = g.sim.cases.interviews.filter(func(q: Dictionary) -> bool: return q.who != -1); g.hints.erase("lawyer")
 			g.visit = {"kind": "detective", "case": 0, "since": 0.0}; await put(g.sim.home_pos(-1)); g.interview(); await get_tree().process_frame; ok(g.hud.busy(), "Reyes asks (%d)" % choice); g.hud._take(choice); await get_tree().process_frame; ok(g.hud.busy(), "then the ink"); g.hud._take(choice % 2); await frames(4); ok(g.player.control, "and leaves")
+		for visit_ in 7:  # and he keeps coming back
+			g.visit = {"kind": "detective", "case": 0, "since": 0.0}; await put(g.sim.home_pos(-1)); g.interview(); var t_ := 0
+			while t_ < 900 and (g.hud.busy() or not g.player.control or g.state != "play"): await frames(1); t_ += 1; if g.hud.busy(): g.hud._take(visit_ % 2)
+			ok(g.player.control and g.state == "play" and g.sim.cases.interviews.filter(func(q: Dictionary) -> bool: return q.who == -1).size() == visit_ + 2, "visit %d ends, and is written down" % (visit_ + 2))
 		ok(g.sim.cases.interviews.size() >= 4 and g.sim.cases.printed.has("-1"), "both are on file")
 	calm(); await put(Vector3(73, 0, 120)); g.sim.police.begin_pursuit(g.sim, "running"); var t := 0
 	while g.state == "play" and g.sim.police.pursuing and t < 3000: await get_tree().process_frame; t += 1
