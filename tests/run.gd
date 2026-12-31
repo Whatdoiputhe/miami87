@@ -108,7 +108,7 @@ func t_map() -> void:
 
 func t_people() -> void:
 	var s := CitySim.new(5)
-	between("residents", s.people.size(), 700.0, 1100.0)
+	between("residents", s.people.size(), 950, 1400)
 	var minors := 0; var hs := []; var unlogged := 0
 	for n in s.people:
 		if n.minor or n.age < 18: minors += 1

@@ -150,6 +150,7 @@ func fits(c: Dictionary, keys: Array, sim: CitySim) -> Dictionary:
 		s += by.get(key, 0.0) + 5.0 * (1.0 - exp(-tips.get(key, 0.0) / 5.0))  # the tenth caller adds less than the first
 		if cleared.has(str(key)): s -= 3.0
 		if key < 0: s -= .7 * minf(watched_clean, 2.0)
+		s += c.get("lean", {}).get(str(key), 0.0)
 		out[key] = s
 	return out
 
@@ -218,6 +219,13 @@ func _consider(c: Dictionary, sim: CitySim, rng: RandomNumberGenerator) -> void:
 	var seen := 0
 	for i: Dictionary in interviews: if i.who == top[0]: seen += 1
 	var threshold := .30 - .12 * minf(sim.media.pressure, 1.0)
+	# They bring people in. Anyone near the top of the list will do for a first talk, more of them when the papers are shouting.
+	if rng.randf() < .30 + .35 * minf(sim.media.pressure, 1.0):
+		for x: Array in list.slice(0, 6):
+			if x[0] < 0 or x[2] < .035 or printed.has(str(x[0])) or orders.any(func(o: Dictionary) -> bool: return o.who == x[0]): continue
+			orders.append({"kind": "interview", "who": x[0], "at": sim.clock.seconds + rng.randf_range(2.0, 14.0) * 3600.0, "case": c.id}); break
+	# And once they have settled on somebody, everything starts to point that way.
+	if top[0] >= 0 and seen > 0 and not cleared.has(str(top[0])): _lean(c, top[0], .30 * minf(sim.media.pressure, 1.2))
 	if top[0] < 0 and seen > 0 and top[2] > threshold * .8 and not sim.shadow.on: sim.shadow.begin(sim, c.id)
 	if top[0] < 0 and seen in [1, 2] and top[2] > threshold * 1.25 and sim.clock.seconds - interviews.filter(func(i: Dictionary) -> bool: return i.who == -1)[-1].time > (9.0 + 12.0 * seen) * 86400.0:
 		orders.append({"kind": "interview", "who": -1, "at": sim.clock.seconds + rng.randf_range(2.0, 14.0) * 3600.0, "case": c.id}); return
@@ -242,7 +250,8 @@ func run_orders(sim: CitySim, rng: RandomNumberGenerator) -> void:
 		if o.kind == "interview":
 			printed[str(n.id)] = true
 			interviews.append({"who": n.id, "time": sim.clock.seconds, "result": "questioned"})
-			if rng.randf() < .5: cleared[str(n.id)] = true  # a solid alibi
+			if rng.randf() < .55: cleared[str(n.id)] = true  # a solid alibi
+			else: _lean(cases[o.case], n.id, rng.randf_range(.4, 1.3) + .6 * minf(sim.media.pressure, 1.2))  # was home alone, and sweated
 		else:
 			last_arrest = sim.clock.seconds; arrested = n.id; n.in_custody = true; n.hidden = true
 			cases[o.case].status = "charged"
@@ -256,6 +265,11 @@ func new_violence(sim: CitySim) -> void:
 		for c in cases: if c.status == "charged": c.status = "open"
 		sim.emit("RELEASED", n.pos, {"who": n.id})
 		arrested = -2; mistaken += 1
+
+## How far they have talked themselves into somebody.
+func _lean(c: Dictionary, who: int, by: float) -> void:
+	if not c.has("lean"): c.lean = {}
+	c.lean[str(who)] = minf(2.6, c.lean.get(str(who), 0.0) + by); c.erase("ranked")
 
 func describe(c: Dictionary) -> String:
 	var bits := []

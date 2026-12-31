@@ -101,7 +101,30 @@ static func does(n: Npc, sim: CitySim, r: RandomNumberGenerator) -> String:
 	var l: Array = DO.get(n.job, DO.idle); return l[n.id / 3 % l.size()]  # a life does not change between one asking and the next
 
 ## Only somebody who knows you gets asked, and only then is it an answer.
+const JAILED := ["They let me out in the middle of the night. No bus. I walked home from the jail.", "Lost the job. Lost the apartment. They said sorry about the inconvenience.", "People cross the street. The paper put my name in big. It put my name out small.", "My mother believed them for two days. She says she didn't.", "I still sleep with the light on. In there it's always on."]
+const ASKED := ["Two detectives had me in a room for four hours. I was home alone. You try proving that.", "They took my fingerprints. My own fingerprints. I had ink on my shirt at work.", "They asked where I was. Then they asked again like I'd said something different.", "A detective gave me his card. I don't know what I'm supposed to do with it. I can't throw it out.", "The one with the kind voice kept asking about my shoes."]
+const CLEARED := ["They had me downtown. My sister had to come in and swear to it.", "I told them I was working and my boss had the card. That was that. My hands shook for a day.", "They said I was free to go. I hadn't known I wasn't."]
+const HEARD := ["They had {n} in for questioning. From over by {s}. I used to say hello.", "You hear they talked to {n}? Four hours. You don't talk to somebody four hours for nothing.", "Police were at {n}'s door. Nobody's said anything to {f}. Nobody's said anything to {f} at all, is what I mean.", "{n} says it was just questions. That's what I'd say."]
+const HEARD_OUT := ["{n} is out. They had the wrong one. I don't know. They had some reason, didn't they?", "Somebody wrote a word on {n}'s door. {f} was in a cell when it happened. Doesn't matter to some people.", "I should go say something to {n}. I keep not doing it."]
+
+## What the case has done to somebody who had nothing to do with it.
+static func case_of(n: Npc, sim: CitySim, r: RandomNumberGenerator) -> String:
+	if sim.years.told.has("jailed%d" % n.id): return fresh(JAILED, r)
+	for i: Dictionary in sim.cases.interviews:
+		if i.who == n.id and sim.clock.seconds - i.time < 45.0 * 86400.0: return fresh(CLEARED if sim.cases.cleared.has(str(n.id)) else ASKED, r)
+	return ""
+
+## The same, said behind their back.
+static func heard(n: Npc, sim: CitySim, r: RandomNumberGenerator) -> String:
+	for k in range(sim.cases.interviews.size() - 1, maxi(-1, sim.cases.interviews.size() - 12), -1):
+		var i: Dictionary = sim.cases.interviews[k]; if i.who < 0 or i.who == n.id or sim.clock.seconds - i.time > 21.0 * 86400.0: continue
+		var m := sim.people[i.who]; if m.home < 0 or not m.alive or m.gone or sim.home_pos(m.id).distance_to(sim.home_pos(n.id)) > 110.0: continue
+		var out: bool = sim.years.told.has("jailed%d" % m.id); if m.in_custody: continue
+		return fresh(HEARD_OUT if out else HEARD, r).replace("{n}", m.name).replace("{f}", m.first_name()).replace("{s}", near(sim, sim.map.buildings[m.home].door))
+	return ""
+
 static func how(n: Npc, sim: CitySim, r: RandomNumberGenerator) -> String:
+	var was := case_of(n, sim, r); if was != "" and r.randf() < .75: return was
 	if n.grief > .15: return fresh(GRIEVING + KNOWS_DEAD, r)
 	if n.fear > .35 and sim.media.stage >= 1: return fresh(HOW_FEAR, r)
 	var l := HOW + (HOW_ALONE if _with(n, sim).is_empty() else HOW_BOTH); if n.age > 55: l = l + HOW_OLD
@@ -126,6 +149,7 @@ static func near(sim: CitySim, p: Vector3) -> String:
 static func _up(t: String) -> String: return t[0].to_upper() + t.substr(1)
 
 static func news(n: Npc, sim: CitySim, r: RandomNumberGenerator) -> String:
+	if r.randf() < .35: var h := heard(n, sim, r); if h != "": return h
 	return Voices.news(n, sim, r)
 
 static func saw(n: Npc, sim: CitySim) -> String:
