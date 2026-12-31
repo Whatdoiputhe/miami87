@@ -193,6 +193,11 @@ func _release() -> void:
 
 var above: Above
 var scape: Scape
+## What is on: a station has a few records and the years add to them.
+const RECORDS := [[], [["music_freestyle", 1987], ["music_freestyle_b", 1987], ["music_house", 1989]], [["music_bass", 1987], ["music_bass_b", 1987], ["music_swing", 1989]], [["music_salsa", 1987], ["music_merengue", 1987], ["music_bolero", 1987]], [["voice_radio", 1987]]]
+func record(on: int) -> String:
+	var y: int = sim.clock.date().year; var l: Array = RECORDS[on].filter(func(r: Array) -> bool: return r[1] <= y)
+	return l[(int(Time.get_ticks_msec() / 118000) + on + sim.clock.day_index()) % l.size()][0]
 var _music := ["", -80.0]
 var _music_t := 0.0
 func _sound(eye: Vector3) -> void:
@@ -210,7 +215,7 @@ func _sound(eye: Vector3) -> void:
 	Sound.bed("fridge", "hum_fridge", -25.0 if inside and sim.map.buildings[b].kind in ["mart", "apts", "diner"] else -80.0)
 	if state == "title": return
 	var music := ""; var db := -80.0
-	if player.driving and station > 0: music = ["", "music_freestyle", "music_bass", "music_salsa", "voice_radio"][station]; db = -10.0
+	if player.driving and station > 0: music = record(station); db = -10.0
 	else:
 		var near := 1e9; _music_t -= get_process_delta_time()
 		if _music_t > 0.0: music = _music[0]; db = _music[1]
@@ -218,7 +223,7 @@ func _sound(eye: Vector3) -> void:
 			for x in sim.map.buildings:
 				if x.kind in ["bar", "club", "diner", "records"] and sim.is_open(x):
 					var d := 0.0 if x.id == b else eye.distance_to(x.door)
-					if d < near: near = d; music = {"bar": "music_lounge", "club": "music_club", "diner": "music_salsa", "records": "music_freestyle"}[x.kind]; db = (-8.0 if x.kind == "club" else -15.0) if x.id == b else -19.0 - d * .7 if d < 30.0 else -80.0
+					if d < near: near = d; music = {"bar": "music_lounge", "club": "music_club", "diner": record(3), "records": record(1)}[x.kind]; db = (-8.0 if x.kind == "club" else -15.0) if x.id == b else -19.0 - d * .7 if d < 30.0 else -80.0
 			_music = [music, db]; _music_t = .3
 	if sim.police.pursuing: music = "music_dread"; db = -8.0
 	elif sim.player.stability < .28 and db < -40.0: music = "music_dread"; db = -20.0
@@ -607,7 +612,7 @@ func calendar() -> void:
 	var mood := "It's quiet in here. It could stay quiet for a while." if p.urge < .25 else "I go to work. I come home. That's all anybody does." if p.urge < .55 else "The days are getting harder to be inside of." if p.urge < .8 else "I don't trust myself with a whole week."
 	hud.choose("The calendar", o, no if no != "" else sim.clock.date_text() + ".\n" + mood)
 
-const STOPS := {"DETECTIVE": "A card under the door. Det. A. Reyes, Beach Police. \"Will try again.\"", "WARRANT": "The same car has been across the street since morning. Two men in it.", "RENT": "The landlord stood in the doorway until I looked up. Rent.", "EVICTED": "My things were on the landing. The lock was new.", "FIRED": "The manager had my last envelope ready.",
+const STOPS := {"DETECTIVE": "A detective's card under the door. Beach Police. \"Will try again.\"", "WARRANT": "The same car has been across the street since morning. Two men in it.", "RENT": "The landlord stood in the doorway until I looked up. Rent.", "EVICTED": "My things were on the landing. The lock was new.", "FIRED": "The manager had my last envelope ready.",
 	"BROKE": "Three days on crackers. I can't let this run.", "SERIAL": "It was on every front page this morning. One man, they said.", "BODY_FOUND": "It's in the paper. They found somebody.", "PURSUIT": "There were sirens and they were for me.", "STOPPED": "A patrolman wrote my name down."}
 
 func let_go(days: int) -> void:
@@ -728,6 +733,26 @@ func guest_out() -> void:
 func _release_soon() -> void:
 	_closed()
 
+const KINNEY := {"body": "m_suit", "head": "m_glasses", "skin": "d2a184", "hair": "8e8a84", "top": "6e7278", "top2": "4a2a2a", "bottom": "5e6268", "shoe": "14100e", "height": 1.84}
+func surname() -> String: return sim.cases.detective.full.get_slice(" ", 1)
+func det() -> String: return "Det. " + surname()
+func first_det() -> bool: return surname() == "Reyes"
+func _enter_det() -> void:
+	if first_det(): guest_in(REYES, 45, true)
+	else: guest_in(KINNEY, 58, true)
+
+## They took it off him and gave it to somebody else. He comes once more, on his own time.
+func farewell() -> void:
+	var p := sim.player; visit = {}; _hold(); Sound.at("knock", player.position + player.forward() * 2.5, -2.0); guest_in(REYES, 48, true)
+	hud.say("Alan Reyes", "I'm not here. They gave me stolen bicycles. I've got four hundred and six bicycles.", 6.0)
+	var bye := func(line: String, note: String, calm: float) -> void: hud.say("Alan Reyes", line, 6.0); p.notes.append(note); sim.years.write(sim, note); p.stress = clampf(p.stress - calm, 0.0, 1.0)
+	hud.choose("Alan Reyes", [
+		{"text": "\"Do you want to come in?\"", "fn": func() -> void: bye.call("No. ...That's the first time anyone's asked. No. Thank you.", "Reyes came by with no badge on. I asked him in. He thought about it for longer than he should have.", .05)},
+		{"text": "\"Do you miss it?\"", "fn": func() -> void: bye.call("I miss sleeping. I thought it'd come back when they took it off me.", "Reyes says he doesn't sleep either. We stood there like two men who don't sleep.", .02)},
+		{"text": "\"Was it somebody, in the end?\"", "off": p.kills == 0 and p.stability > .8, "fn": func() -> void: sim.cases.add_evidence("named", .35, sim.clock.seconds, p.pos, sim.cases.incidents.size() - 1, "Reyes, on his own time", {"who": -1}); p.stability = maxf(0.0, p.stability - .05); bye.call("It's always somebody. That's what's so... yeah. It's always just somebody.", "I asked Reyes who it was. He looked at me the whole time he wasn't answering.", -.12)},
+		{"text": "Say nothing", "fn": func() -> void: bye.call("Yeah. Okay. I just wanted to see if you'd still be here.", "Reyes came by to see if I was still here. I was.", -.03)}],
+		"He is in a short-sleeved shirt and a jacket that used to go with a badge.", false)
+
 const REYES := {"body": "m_jacket", "head": "m_short", "skin": "a8764e", "hair": "1d1613", "top": "6a4a30", "top2": "c8bda0", "bottom": "3a342c", "shoe": "1a1410", "height": 1.76}
 ## Four stretches of the night, each lived for a few minutes. Returns hours worked.
 func _night(total: float) -> float:
@@ -844,6 +869,7 @@ func _event(kind: String, pos: Vector3, data: Dictionary) -> void:
 		"FIRED": sim.player.notes.append("Fired from %s." % Work.place(sim).name)
 		"DETECTIVE": if visit.is_empty(): visit = {"kind": "detective", "case": data.case, "since": sim.clock.seconds}
 		"WARRANT": sim.player.wanted = true; sim.player.notes.append("A car has been parked across from the Seabreeze all day.")
+		"FAREWELL": if visit.is_empty() and not sim.player.evicted: visit = {"kind": "farewell", "since": sim.clock.seconds, "case": -1}
 		"STOPPED": if visit.is_empty(): visit = {"kind": "stop", "reason": data.reason, "since": sim.clock.seconds, "case": -1}
 		"PURSUIT": hud.say("Police", "You! Stay where you are!"); Sound.at("squelch", pos, 0.0)
 		"PURSUIT_LOST": hud.say("", "No footsteps. No radio. Just me breathing.")
@@ -859,7 +885,7 @@ func _law(dt: float) -> void:
 		var home := p.pos.distance_to(sim.home_pos(-1)) < 7.0
 		if home: _warrant_t -= dt * 3.0
 		if _warrant_t <= 0.0:
-			_warrant_t = 70.0; sim.police.call_in(sim, "officer", p.pos if home else sim.home_pos(-1), -1, {}, "Det. Reyes")
+			_warrant_t = 70.0; sim.police.call_in(sim, "officer", p.pos if home else sim.home_pos(-1), -1, {}, det())
 			if home and hints.has("knocked"): Sound.at("knock", sim.home_pos(-1), 4.0); sim.police.begin_pursuit(sim, "warrant"); hud.say("Voice outside", "Beach Police. We have a warrant. Open the door.")
 			elif home: hints["knocked"] = true; Sound.at("knock", sim.home_pos(-1), 2.0)
 	if not visit.is_empty() and player.control and not player.driving and not hud.busy() and not sim.police.pursuing and p.dragging < 0:
@@ -868,6 +894,9 @@ func _law(dt: float) -> void:
 		elif visit_t > 4.0 and (p.pos.distance_to(sim.home_pos(-1)) < 7.0 and sim.clock.hour() > 7.5 and sim.clock.hour() < 22.0 or sim.clock.seconds - visit.since > 86400.0): visit_t = 0.0; _visitor()
 
 func _visitor() -> void:
+	if visit.kind == "farewell":
+		if sim.player.pos.distance_to(sim.home_pos(-1)) < 7.0: farewell()
+		return
 	if visit.kind != "canvass": interview(); return
 	var v := visit; visit = {}
 	if sim.player.pos.distance_to(sim.home_pos(-1)) < 7.0: street.canvass(v)
@@ -886,21 +915,21 @@ func stopped() -> void:
 func again(c: Dictionary, times: int) -> void:
 	var p := sim.player; var inc: Dictionary = sim.cases.incidents[c.incidents[-1]]; var now := sim.clock.seconds; var victim: String = sim.people[inc.victim].name.get_slice(" ", 0) if inc.victim >= 0 else "somebody"
 	var add := func(type: String, q: float, from: String) -> void: sim.cases.add_evidence(type, q, now, inc.pos, inc.id, from, {"who": -1})
-	var bye := func(line: String, result: String, note: String) -> void: hud.say("Det. Reyes", line); sim.cases.interviews.append({"who": -1, "time": now, "result": result}); p.notes.append(note)
-	Sound.at("knock", player.position + player.forward() * 2.5, 2.0); guest_in(REYES, 45, true)
+	var bye := func(line: String, result: String, note: String) -> void: hud.say(det(), line); sim.cases.interviews.append({"who": -1, "time": now, "result": result}); p.notes.append(note)
+	Sound.at("knock", player.position + player.forward() * 2.5, 2.0); _enter_det()
 	# He asks about the thing he actually has.
 	var best := {}; for e: Dictionary in sim.cases._about(c, sim): if e.type in ["blood", "print", "tool", "casing", "object", "named", "record", "field"] and (best.is_empty() or e.quality > best.quality): best = e
 	var has: String = best.get("type", ""); var ask: String = {"blood": "\"Whoever did this cut himself. Did you know that? They nearly always do. How's your hand?\"", "print": "\"There's a print on a door. It's not a good one. It's good enough to rule people out.\"", "tool": "\"The examiner says hammer. You open crates at that store, don't you? What do you open them with?\"", "casing": "\"We found a casing. Little brass thing. You ever own a pistol?\"",
 		"object": "\"Somebody dropped something. I'm not going to tell you what. Are you missing anything?\"", "named": "\"Your name came up. I can't say who said it. Can you think why anyone would?\"", "record": "\"I wrote down what you told me. Then I checked it. That's all the job is.\"", "field": "\"You know how many times you're in my notebook? It's not a crime. It's just a number.\""}.get(has, "\"I don't have anything. I'm telling you that. I just keep ending up on this street.\"")
 	if times >= 2:
-		hud.say("Det. Reyes", "My wife says I talk about you." if times > 2 else "I'm not writing anything down today.", 5.0); ask = "%s is looking up from the table. It's a birthday. Somebody has cut the person next to them out of the picture." % victim
-	else: hud.say("Det. Reyes", "It's me again. I was in the neighborhood. I'm always in the neighborhood.")
+		hud.say(det(), ("My wife says I talk about you." if times > 2 else "I'm not writing anything down today.") if first_det() else "I don't like people. It saves time. Look at this.", 5.0); ask = "%s is looking up from the table. It's a birthday. Somebody has cut the person next to them out of the picture." % victim
+	else: hud.say(det(), "It's me again. I was in the neighborhood. I'm always in the neighborhood." if first_det() else "Reyes left me nine boxes. You're in two of them.")
 	var o := []
 	if times < 2:
 		o.append({"text": "Answer him", "fn": func() -> void:
 			var shaky := p.stress * .5 + p.fatigue * .3 + .3 * float(has in ["record", "named"]) + (.4 if has == "blood" and p.wounds.size() > 0 else 0.0) - p.stability * .35
-			if sim.rng.police.randf() < shaky: add.call("field", .45, "an answer that took too long"); p.stress = minf(1.0, p.stress + .15); bye.call("Okay. ...You said that very carefully.", "careful", "Reyes came back. I answered carefully. He noticed that it was careful.")
-			else: bye.call("Okay. That's what I figured you'd say. Thanks for the time.", "answered", "Reyes came back. I said what a person would say.")})
+			if sim.rng.police.randf() < shaky: add.call("field", .45, "an answer that took too long"); p.stress = minf(1.0, p.stress + .15); bye.call("Okay. ...You said that very carefully.", "careful", surname() + " came back. I answered carefully. He noticed that it was careful.")
+			else: bye.call("Okay. That's what I figured you'd say. Thanks for the time.", "answered", surname() + " came back. I said what a person would say.")})
 	else:
 		o.append({"text": "Look at it", "fn": func() -> void:
 			p.stability = maxf(0.0, p.stability - .08 * float(p.kills > 0)); p.stress = minf(1.0, p.stress + .12)
@@ -913,7 +942,7 @@ func again(c: Dictionary, times: int) -> void:
 		else: bye.call("No. No, that's all right. If you're asking me, I don't need to.", "an offer", "I offered. He didn't look. I can't tell which of us won that.")})
 	o.append({"text": "\"I'd like to talk to a lawyer.\"", "off": hints.has("lawyer"), "fn": func() -> void: hints["lawyer"] = true; add.call("field", .15, "a request for a lawyer"); bye.call("That's your right. I'd do the same. I'd do exactly the same.", "a lawyer", "I said the word lawyer. He closed the notebook. He'll have to bring paper next time.")})
 	o.append({"text": "Close the door", "fn": func() -> void: Sound.at("door_close", player.position, 0.0); add.call("field", .24, "a closed door"); p.stress = minf(1.0, p.stress + .05); sim.cases.interviews.append({"who": -1, "time": now, "result": "a closed door"}); p.notes.append("I closed the door on him. He stood there for a minute and forty seconds."); hud.say("", "His shoes are still there, under the door.")})
-	hud.choose("Detective Alan Reyes", o, ask, false)
+	hud.choose("Detective " + sim.cases.detective.full, o, ask, false)
 
 func interview() -> void:
 	var c: Dictionary = sim.cases.cases[visit.case]; visit = {}; _hold()
@@ -923,25 +952,25 @@ func interview() -> void:
 	sim.cases.orders = sim.cases.orders.filter(func(o: Dictionary) -> bool: return o.who >= 0)
 	var inc: Dictionary = sim.cases.incidents[c.incidents[-1]]; var then := SimClock.new(); then.seconds = inc.time
 	Sound.at("knock", player.position + player.forward() * 2.5, 2.0)
-	guest_in(REYES, 45, true)
-	hud.say("Det. Reyes", "Alan Reyes, Beach Police. We're talking to everybody. You're part of everybody.")
+	_enter_det()
+	hud.say(det(), "Alan Reyes, Beach Police. We're talking to everybody. You're part of everybody." if first_det() else "Walter Kinney. I've got the homicides now. I'm starting over, so I'm starting with everybody.")
 	var where := func(claim: String) -> void:
 		var truth := sim.alibi_check(inc.time); var card := false
 		for r: Dictionary in sim.player.records: if r.what == "shift" and r.time <= inc.time and r.get("end", 0.0) >= inc.time: card = true
 		var spot: Vector3 = {"home": sim.home_pos(-1), "work": sim.map.buildings[sim.player.job_b].door, "walk": inc.pos}[claim] if claim != "none" else Vector3.INF
-		if claim == "work" and card or not truth.is_empty() and claim != "none" and claim != "walk" and truth.pos.distance_to(spot) < 40.0: sim.cases.cleared["-1"] = true; hud.say("Det. Reyes", "That checks. %s remembers you." % ("The time card" if card else truth.by))
-		elif claim == "work" or not truth.is_empty() and claim == "home": sim.cases.add_evidence("record", .8, sim.clock.seconds, inc.pos, inc.id, "a lie about that night, caught by %s" % ("the time card" if claim == "work" else truth.by), {"who": -1}); hud.say("Det. Reyes", "Huh. That's not what I have written here."); sim.player.stress = minf(1.0, sim.player.stress + .2)
-		elif claim == "walk": sim.cases.add_evidence("field", .5, sim.clock.seconds, inc.pos, inc.id, "the player's own statement", {"who": -1}); hud.say("Det. Reyes", "Walking. By yourself. Sure.")
-		elif claim == "home" and story.vouch(): sim.cases.cleared["-1"] = true; hud.say("Det. Reyes", "Your neighbor says you walk the floor all night. Says it's a comfort. Okay.")
-		else: hud.say("Det. Reyes", "Nobody to vouch for that? Okay. Okay.")
+		if claim == "work" and card or not truth.is_empty() and claim != "none" and claim != "walk" and truth.pos.distance_to(spot) < 40.0: sim.cases.cleared["-1"] = true; hud.say(det(), "That checks. %s remembers you." % ("The time card" if card else truth.by))
+		elif claim == "work" or not truth.is_empty() and claim == "home": sim.cases.add_evidence("record", .8, sim.clock.seconds, inc.pos, inc.id, "a lie about that night, caught by %s" % ("the time card" if claim == "work" else truth.by), {"who": -1}); hud.say(det(), "Huh. That's not what I have written here."); sim.player.stress = minf(1.0, sim.player.stress + .2)
+		elif claim == "walk": sim.cases.add_evidence("field", .5, sim.clock.seconds, inc.pos, inc.id, "the player's own statement", {"who": -1}); hud.say(det(), "Walking. By yourself. Sure.")
+		elif claim == "home" and story.vouch(): sim.cases.cleared["-1"] = true; hud.say(det(), "Your neighbor says you walk the floor all night. Says it's a comfort. Okay.")
+		else: hud.say(det(), "Nobody to vouch for that? Okay. Okay.")
 		_prints(inc)
-	hud.choose("Detective Alan Reyes", [{"text": "\"Home. Asleep.\"", "fn": where.bind("home")}, {"text": "\"Working. " + Work.place(sim).name + ".\"", "fn": where.bind("work")}, {"text": "\"Out walking. I don't sleep well.\"", "fn": where.bind("walk")}, {"text": "\"I'd rather not say.\"", "fn": where.bind("none")}],
+	hud.choose("Detective " + sim.cases.detective.full, [{"text": "\"Home. Asleep.\"", "fn": where.bind("home")}, {"text": "\"Working. " + Work.place(sim).name + ".\"", "fn": where.bind("work")}, {"text": "\"Out walking. I don't sleep well.\"", "fn": where.bind("walk")}, {"text": "\"I'd rather not say.\"", "fn": where.bind("none")}],
 		"\"%s, around %s. Near %s. Where were you?\"" % [then.date_text().get_slice(",", 0), then.time_text(), sim.map.street_name_at(inc.pos)], false)
 
 func _prints(inc: Dictionary) -> void:
 	_hold()
-	var done := func(result: String) -> void: sim.cases.interviews.append({"who": -1, "time": sim.clock.seconds, "result": result}); sim.player.notes.append("Reyes. Brown jacket, kind voice. He wrote slowly."); hud.say("Det. Reyes", "Get some sleep. You look like you need it.")
-	hud.choose("An ink pad in a tin", [{"text": "Give your fingerprints", "fn": func() -> void: sim.cases.printed["-1"] = true; done.call("printed")}, {"text": "\"Do I have to?\"", "fn": func() -> void: sim.cases.add_evidence("field", .35, sim.clock.seconds, inc.pos, inc.id, "a refusal to give prints", {"who": -1}); hud.say("Det. Reyes", "No. You don't have to."); done.call("refused prints")}], "\"Rules you out, mostly. That's what it's for.\"", false)
+	var done := func(result: String) -> void: sim.cases.interviews.append({"who": -1, "time": sim.clock.seconds, "result": result}); sim.player.notes.append("Reyes. Brown jacket, kind voice. He wrote slowly." if first_det() else "Kinney. Gray suit. He did not write anything. He looked at my shoes."); hud.say(det(), "Get some sleep. You look like you need it.")
+	hud.choose("An ink pad in a tin", [{"text": "Give your fingerprints", "fn": func() -> void: sim.cases.printed["-1"] = true; done.call("printed")}, {"text": "\"Do I have to?\"", "fn": func() -> void: sim.cases.add_evidence("field", .35, sim.clock.seconds, inc.pos, inc.id, "a refusal to give prints", {"who": -1}); hud.say(det(), "No. You don't have to."); done.call("refused prints")}], "\"Rules you out, mostly. That's what it's for.\"", false)
 
 func seized() -> void:
 	var p := sim.player; player.drop()

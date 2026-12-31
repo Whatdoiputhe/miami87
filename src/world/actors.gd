@@ -69,7 +69,10 @@ func _curbs(eye: Vector3) -> void:
 		var key := "p%d" % i; var d := (parked[i][0] as Vector3).distance_squared_to(eye)
 		if cars.has(key):
 			if d > 210.0 * 210.0: cars[key].node.queue_free(); cars.erase(key)
-		elif d < 170.0 * 170.0: car(key, parked[i][2], parked[i][3], parked[i][0], parked[i][1], 0.0, false)
+		elif d < 170.0 * 170.0: car(key, _of_year(i), parked[i][3], parked[i][0], parked[i][1], 0.0, false)
+
+func _of_year(i: int) -> String:  # somebody on this street has bought a new one
+	var t: String = parked[i][2]; return ("minivan" if i % 3 == 0 else "aero") if t not in ["pickup", "aero", "minivan"] and fposmod(i * .618034, 1.0) < Traffic.late(sim.clock.date().year) else t
 
 func car(key: String, type: String, color: int, pos: Vector3, yaw: float, dt: float, brake: bool, blink := 0) -> Node3D:
 	var c: Dictionary

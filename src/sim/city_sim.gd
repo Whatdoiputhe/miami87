@@ -250,7 +250,7 @@ func _density() -> void:
 	var h := clock.hour()
 	var rush := exp(-pow((h - 8.2) / 1.2, 2)) + exp(-pow((h - 17.6) / 1.6, 2)) + .5 * exp(-pow((h - 12.4) / 1.2, 2))
 	var night := .55 * exp(-pow((fposmod(h + 12.0, 24.0) - 11.0) / 2.4, 2)) * (1.0 if clock.weekday() >= 5 or clock.weekday() == 0 else .35)
-	traffic.target = int(8 + 26 * clampf(rush + night + .35 * smoothstep(6, 9, h) * (1.0 - smoothstep(20, 23, h)), 0, 1.15))
+	traffic.year = clock.date().year; traffic.target = int(8 + 26 * clampf(rush + night + .35 * smoothstep(6, 9, h) * (1.0 - smoothstep(20, 23, h)), 0, 1.15))
 
 func _road_users() -> void:
 	var o := []
@@ -1131,7 +1131,7 @@ func load_state(d: Dictionary) -> void:
 		for k: String in meta: n.set_meta(k, meta[k])
 		people.append(n)
 	for s: String in STREAMS: rng[s].seed = d.rng[s][0]; rng[s].state = d.rng[s][1]
-	traffic.time = d.traffic[0]; traffic.wet = d.traffic[1]; traffic.target = d.traffic[2]; traffic.next_id = d.traffic[3]; traffic.obstacles = d.traffic[4]
+	traffic.year = clock.date().year; traffic.time = d.traffic[0]; traffic.wet = d.traffic[1]; traffic.target = d.traffic[2]; traffic.next_id = d.traffic[3]; traffic.obstacles = d.traffic[4]
 	traffic.cars = d.cars
 	for l in traffic.lanes: l.cars = []
 	for l in traffic.links: l.cars = []

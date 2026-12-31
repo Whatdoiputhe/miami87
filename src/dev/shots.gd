@@ -141,6 +141,15 @@ func brolly() -> void:  # who has an umbrella at four in the afternoon
 		RenderingServer.render_loop_enabled = true; await get_tree().process_frame; await RenderingServer.frame_post_draw; var im := get_tree().root.get_texture().get_image(); RenderingServer.render_loop_enabled = false
 		im.convert(Image.FORMAT_RGB8); im.resize(1280, 720); strip.blit_rect(im, Rect2i(320, 0, 640, 720), Vector2i(k % 3 * 640, k / 3 * 720)); k += 1
 	strip.save_png("%s_brolly.png" % out)
+func later() -> void:  # what the years bring in
+	await at(13.0, Vector3(73.5, 0, 110), 0.0); g.sim.player_active = false; var strip := Image.create(3 * 640, 2 * 360, false, Image.FORMAT_RGB8); var k := 0
+	for q: Array in [["aero", 1, .7], ["aero", 3, 2.6], ["minivan", 2, .7], ["minivan", 5, 2.6], ["sedan", 3, .7], ["compact", 2, 2.6]]:
+		var p := Vector3(76.0 + (k % 2) * 6.5, 0, 126.0 + k * 9.0); g.actors.parked.append([p, 0.0, q[0], q[1]]); g.sim.traffic.cars.clear(); for f in 14: await get_tree().process_frame
+		_eye(p + Vector3(sin(q[2]) * 5.4, 1.5, -cos(q[2]) * 5.4), p + Vector3(0, .5, 0)); g.hud.hush()
+		for f in 3: await get_tree().process_frame
+		RenderingServer.render_loop_enabled = true; await get_tree().process_frame; await RenderingServer.frame_post_draw; var im := get_tree().root.get_texture().get_image(); RenderingServer.render_loop_enabled = false
+		im.convert(Image.FORMAT_RGB8); im.resize(640, 360); strip.blit_rect(im, Rect2i(0, 0, 640, 360), Vector2i(k % 3 * 640, k / 3 * 360)); k += 1
+	strip.save_png("%s_later.png" % out)
 func rooms() -> void:
 	var seen := {}; var k := 0
 	for b: Dictionary in g.sim.map.buildings:
@@ -187,7 +196,7 @@ func shift() -> void:
 func guests() -> void:
 	var b: Dictionary = g.sim.map.buildings[g.sim.player.home]; var u: Dictionary = b.plan.units[g.sim.player.unit]; await at(15.0, CityMap.local(b, (u.u0 + u.u1) * .5, (u.v0 + u.v1) * .5), 0.0); g.player.first = true; for i in 30: await get_tree().process_frame
 	var n := Story.neighbor(g.sim); g.story.call_on(Story.BEATS[0], n); g.hud._take(0); await snap("neighbor", 30); g.hud._take(0); await get_tree().process_frame; await get_tree().process_frame
-	g._hold(); g.guest_in(Game.REYES, 45, true); g.hud.say("Det. Reyes", "Alan Reyes, Beach Police. We're talking to everybody. You're part of everybody."); await snap("reyes", 30); g.guest_out()
+	g._hold(); g.guest_in(Game.KINNEY, 58, true); await snap("kinney", 30); g.guest_out(); g.farewell(); await snap("farewell", 30); g.hud._take(1); await snap("farewell2", 30); g.guest_out(); g._hold(); g.guest_in(Game.REYES, 45, true); g.hud.say("Det. Reyes", "Alan Reyes, Beach Police. We're talking to everybody. You're part of everybody."); await snap("reyes", 30); g.guest_out()
 	await at(23.0, Vector3(73.5, 0, 160), 0.0); g.player.first = true; for i in 20: await get_tree().process_frame
 	g.visit = {"kind": "stop", "reason": "description", "since": 0.0, "case": -1}; g.stopped(); await snap("officer", 20)
 func deeds() -> void:

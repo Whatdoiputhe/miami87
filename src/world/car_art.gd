@@ -2,7 +2,9 @@ class_name CarArt
 ## Boxy 1970s-80s cars, all invented. Nose points to -Z, origin on the road under the centre.
 
 const PAINT := ["c9c4b4", "24262b", "8a2a26", "34588a", "3f6a4a", "a08a5a", "d8a83c", "7f8488"]
-const TYPES := {"sedan": {"len": 5.2, "w": 1.86, "hood": 1.45, "trunk": 1.15, "roof": 1.42, "belt": .92}, "taxi": {"len": 5.2, "w": 1.86, "hood": 1.45, "trunk": 1.15, "roof": 1.42, "belt": .92}, "police": {"len": 5.3, "w": 1.9, "hood": 1.5, "trunk": 1.2, "roof": 1.42, "belt": .92},
+## What the years bring in: soaped-down corners, bumpers the colour of the car, and a box for families.
+const LATE := ["e4e2dc", "9aa4a8", "6a2430", "2a6a70", "1c2a48", "b8b0a0", "2c3c34", "b03428"]
+const TYPES := {"aero": {"len": 4.8, "w": 1.80, "hood": 1.25, "trunk": .95, "roof": 1.40, "belt": .94}, "minivan": {"len": 4.5, "w": 1.84, "hood": .95, "trunk": .08, "roof": 1.66, "belt": 1.00}, "sedan": {"len": 5.2, "w": 1.86, "hood": 1.45, "trunk": 1.15, "roof": 1.42, "belt": .92}, "taxi": {"len": 5.2, "w": 1.86, "hood": 1.45, "trunk": 1.15, "roof": 1.42, "belt": .92}, "police": {"len": 5.3, "w": 1.9, "hood": 1.5, "trunk": 1.2, "roof": 1.42, "belt": .92},
 	"wagon": {"len": 5.3, "w": 1.88, "hood": 1.5, "trunk": .12, "roof": 1.46, "belt": .94}, "coupe": {"len": 4.7, "w": 1.8, "hood": 1.55, "trunk": .85, "roof": 1.28, "belt": .86}, "compact": {"len": 4.0, "w": 1.62, "hood": 1.05, "trunk": .15, "roof": 1.38, "belt": .90},
 	"pickup": {"len": 5.2, "w": 1.92, "hood": 1.45, "trunk": 2.1, "roof": 1.72, "belt": 1.06}, "van": {"len": 5.0, "w": 1.95, "hood": .55, "trunk": .06, "roof": 2.05, "belt": 1.12}, "ambulance": {"len": 5.6, "w": 2.05, "hood": .9, "trunk": .05, "roof": 2.4, "belt": 1.15}}
 static var _cache := {}
@@ -15,13 +17,14 @@ static func meshes(type: String, color: int) -> Dictionary:
 static func _make(type: String, color: int) -> Dictionary:
 	if type == "bus": return _bus(color)
 	var t: Dictionary = TYPES[type]; var s := Shape.new()
-	var body := Shape.tint({"taxi": "e0b030", "police": "e4e2da" if color == 0 else "20304e", "ambulance": "e8e6e0"}.get(type, PAINT[color]), .9)
+	var body := Shape.tint({"taxi": "e0b030", "police": "e4e2da" if color == 0 else "20304e", "ambulance": "e8e6e0"}.get(type, LATE[color] if type in ["aero", "minivan"] else PAINT[color]), .9); var late := type in ["aero", "minivan"]
 	var ws := Shape.new(); var dark := Shape.tint("17181a"); var chrome := Shape.tint("c4c8c8"); var trim := Shape.tint("3a2a22")
 	var L: float = t.len * .5; var w: float = t.w * .5; var b: float = t.belt; var nose := -L; var tail := L
 	var z_hood: float = nose + t.hood; var z_trunk: float = tail - t.trunk
 	# Lower body as a run of cross-sections: z, half width, sill, belt height.
 	var st := [[nose, w * .93, .42, b - .17], [nose + .12, w * .98, .34, b - .11], [z_hood, w, .28, b], [z_trunk, w, .28, b], [tail - .1, w * .97, .34, b - .04], [tail, w * .92, .42, b - .12]]
 	if type == "pickup": st[3][0] = z_trunk
+	if late: st = [[nose, w * .80, .36, b - .30], [nose + .10, w * .91, .30, b - .22], [nose + .34, w * .98, .27, b - .13], [z_hood, w, .25, b], [z_trunk, w, .25, b], [tail - .30, w * .98, .28, b - .02], [tail - .08, w * .92, .32, b - .07], [tail, w * .84, .40, b - .16]]
 	for i in st.size() - 1:
 		var p: Array = st[i]; var q: Array = st[i + 1]
 		for e: float in [-1.0, 1.0]:
@@ -29,14 +32,15 @@ static func _make(type: String, color: int) -> Dictionary:
 			var a := Vector3(e * p[1] * .96, p[2], p[0]); var c := Vector3(e * q[1] * .96, q[2], q[0]); var a1 := Vector3(e * p[1] * 1.0, mid0, p[0]); var c1 := Vector3(e * q[1], mid1, q[0]); var a2 := Vector3(e * p[1] * .95, p[3], p[0]); var c2 := Vector3(e * q[1] * .95, q[3], q[0])
 			if e > 0: s.quad("paint", c, a, a1, c1, body); s.quad("paint", c1, a1, a2, c2, body)
 			else: s.quad("paint", a, c, c1, a1, body); s.quad("paint", a1, c1, c2, a2, body)
-		if i != 2 and not (type == "pickup" and i >= 3): s.quad("paint", Vector3(-q[1] * .95, q[3], q[0]), Vector3(q[1] * .95, q[3], q[0]), Vector3(p[1] * .95, p[3], p[0]), Vector3(-p[1] * .95, p[3], p[0]), body)
+		if i != (3 if late else 2) and not (type == "pickup" and i >= 3): s.quad("paint", Vector3(-q[1] * .95, q[3], q[0]), Vector3(q[1] * .95, q[3], q[0]), Vector3(p[1] * .95, p[3], p[0]), Vector3(-p[1] * .95, p[3], p[0]), body)
 		s.quad("trimmat", Vector3(p[1], p[2], p[0]), Vector3(q[1], q[2], q[0]), Vector3(-q[1], q[2], q[0]), Vector3(-p[1], p[2], p[0]), dark)
-	s.quad("paint", Vector3(w * .93, .42, nose), Vector3(-w * .93, .42, nose), Vector3(-w * .88, b - .17, nose), Vector3(w * .88, b - .17, nose), body); s.quad("paint", Vector3(-w * .92, .42, tail), Vector3(w * .92, .42, tail), Vector3(w * .88, b - .12, tail), Vector3(-w * .88, b - .12, tail), body)
+	var fe: Array = st[0]; var re: Array = st[-1]
+	s.quad("paint", Vector3(fe[1], fe[2], nose), Vector3(-fe[1], fe[2], nose), Vector3(-fe[1] * .95, fe[3], nose), Vector3(fe[1] * .95, fe[3], nose), body); s.quad("paint", Vector3(-re[1], re[2], tail), Vector3(re[1], re[2], tail), Vector3(re[1] * .95, re[3], tail), Vector3(-re[1] * .95, re[3], tail), body)
 	if type == "pickup":
 		s.box("trimmat", Vector3(0, .62, (z_trunk + tail) * .5), Vector3(w * 1.84, .04, t.trunk - .1), Shape.tint("4a4a48"), "Y")
 		s.quad("paint", Vector3(-w * .9, .6, tail - .06), Vector3(-w * .9, .6, z_trunk), Vector3(-w * .9, b, z_trunk), Vector3(-w * .9, b, tail - .06), body); s.quad("paint", Vector3(w * .9, .6, z_trunk), Vector3(w * .9, .6, tail - .06), Vector3(w * .9, b, tail - .06), Vector3(w * .9, b, z_trunk), body); s.quad("paint", Vector3(w * .9, .6, tail - .06), Vector3(-w * .9, .6, tail - .06), Vector3(-w * .9, b, tail - .06), Vector3(w * .9, b, tail - .06), body)
 	# Cabin.
-	var rake: float = .62 if t.roof < 1.6 else .42; var back: float = .5 if t.trunk > .5 and type != "pickup" else .14
+	var rake: float = .92 if late else .62 if t.roof < 1.6 else .42; var back: float = .78 if type == "aero" else .34 if type == "minivan" else .5 if t.trunk > .5 and type != "pickup" else .14
 	var f0 := z_hood - .05; var f1: float = f0 + rake; var r0 := z_trunk + (.02 if type != "pickup" else 0.0); var r1 := r0 - back
 	var rw := w * .74; var bw := w * .93; var h: float = t.roof
 	var A := Vector3(-bw, b, f0); var B := Vector3(bw, b, f0); var C := Vector3(rw, h, f1); var D := Vector3(-rw, h, f1); var E := Vector3(-bw, b, r0); var F := Vector3(bw, b, r0); var G := Vector3(rw, h, r1); var H := Vector3(-rw, h, r1)
@@ -64,11 +68,12 @@ static func _make(type: String, color: int) -> Dictionary:
 			_wheel(ws, Vector3(e * w, .32, z), e)
 			s.box("trimmat", Vector3(e * (w + .008), .8 * b, m), Vector3(.012, .03, .16), chrome, "xX")
 	# Bumpers, grille, lights, plates.
-	for e: float in [-1.0, 1.0]: s.box("trimmat", Vector3(0, .46, e * (L + .05)), Vector3(t.w * .98, .15, .14), chrome, "xXyYzZ")
-	s.box("trimmat", Vector3(0, b - .28, nose - .012), Vector3(t.w * .5, .16, .03), dark, "xXyYz"); for k in 5: s.box("trimmat", Vector3(0, b - .34 + k * .03, nose - .03), Vector3(t.w * .5, .006, .01), chrome, "zY")
+	for e: float in [-1.0, 1.0]: s.box("trimmat", Vector3(0, .46, e * (L + .05)), Vector3(t.w * (.84 if late else .98), .15 if not late else .20, .14), body if late else chrome, "xXyYzZ", false, .75 if late else 1.0)
+	var lamp: float = b - (.40 if late else .28)
+	s.box("trimmat", Vector3(0, lamp, nose - .012), Vector3(t.w * (.30 if late else .5), .16 if not late else .07, .03), dark, "xXyYz"); for k in 0 if late else 5: s.box("trimmat", Vector3(0, b - .34 + k * .03, nose - .03), Vector3(t.w * .5, .006, .01), chrome, "zY")
 	s.box("trimmat", Vector3(0, .62, L + .015), Vector3(.32, .16, .02), Shape.tint("d8d0b4"), "Z"); StrokeFont.draw(s, "trimmat", ["KVT 318", "BRN 604", "HMZ 227", "PLK 951"][color % 4], Vector3(0, .62, L + .03), .09, .006, Shape.tint("2a5a3a"))
 	for e: float in [-1.0, 1.0]:
-		s.box("headlamp", Vector3(e * w * .72, b - .28, nose - .01), Vector3(.32, .15, .04), Shape.tint("fff0d0"), "xXyYz"); s.box("headlamp", Vector3(e * w * .70, b - .27, L + .005), Vector3(.38, .14, .03), Shape.tint("700c06"), "xXyYZ")
+		s.box("headlamp", Vector3(e * w * (.60 if late else .72), lamp, nose - .01 + (.02 if late else 0.0)), Vector3(.32, .15 if not late else .10, .04), Shape.tint("fff0d0"), "xXyYz"); s.box("headlamp", Vector3(e * w * .70, b - .27, L + .005), Vector3(.38, .14, .03), Shape.tint("700c06"), "xXyYZ")
 	# Inside: seats, dash, wheel.
 	var seat := Shape.tint(["6a3a2c", "4a4a52", "7a6a50"][color % 3]); var z0 := f0 + .95
 	for e: float in [-.4, .4]: s.box("trimmat", Vector3(e, .52, z0 + .12), Vector3(.6, .2, .55), seat, "xXYzZ"); s.box("trimmat", Vector3(e, .85, z0 + .42), Vector3(.58, .62, .16), seat, "xXYzZ")
@@ -87,7 +92,7 @@ static func _make(type: String, color: int) -> Dictionary:
 	var blink := [Shape.new(), Shape.new()]
 	for k in 2:
 		var e := -1.0 if k == 0 else 1.0
-		blink[k].box("neon", Vector3(e * w * .955, b - .28, nose + .03), Vector3(.05, .13, .10), Shape.tint("ff8a10"), "xXyYz"); blink[k].box("neon", Vector3(e * w * .935, b - .27, L - .02), Vector3(.06, .12, .09), Shape.tint("ff8a10"), "xXyYZ")
+		blink[k].box("neon", Vector3(e * w * (.955 if not late else .86), lamp, nose + (.03 if not late else .08)), Vector3(.05, .13, .10), Shape.tint("ff8a10"), "xXyYz"); blink[k].box("neon", Vector3(e * w * .935, b - .27, L - .02), Vector3(.06, .12, .09), Shape.tint("ff8a10"), "xXyYZ")
 	return {"wheels": ws.mesh(), "blink": [blink[0].mesh(), blink[1].mesh()], "body": s.mesh(), "brake": brake.mesh(), "len": t.len, "w": t.w, "dash": Vector3(0, b - .06, f0 + .522), "eye": Vector3(-.4, b + .27, z0 + .20), "wheel": Vector3(-.4, b - .06, f0 + .62), "roof": h, "size": Vector3(t.w, h, t.len)}
 
 ## Forty feet of city bus: cream, a tired orange band, the line's name lit up over the glass, and people looking out.

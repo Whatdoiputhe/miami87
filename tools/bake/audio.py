@@ -295,6 +295,93 @@ put("bus_idle", loop(dz * wander(4, .9, 1.05, 3), .4), .5)
 put("bus_door", room(mix(1.7, (0, hp(white(.75), 1800) * env(.75, .01, 5.5)), (.42, bp(white(.10), 200, 2400) * env(.10, .001, 40) * 1.4), (.50, bp(white(.08), 300, 2800) * env(.08, .001, 50)), (.80, hp(white(.3), 2500) * env(.3, .02, 9) * .4)), .3, .15), .5)
 put("bus_brake", mix(1.5, (0, np.sin(2 * np.pi * np.cumsum(np.interp(t_(1.1), [0, 1.1], [2350, 1700])) / SR) * np.hanning(int(SR * 1.1)) * .22 * wander(1.1, .4, 1, 18)), (.95, hp(white(.5), 1500) * env(.5, .008, 8))), .35)
 
+
+# The rest of the records. Two of them have not been made yet in 1987.
+R2 = np.random.default_rng(1989)
+brush = bp(R2.normal(size=int(.12 * SR)), 5200, 10500) * env(.12, .002, 40) * .4
+def freestyle_b(at, s, bars):
+    ch = [(50, 53, 57), (58, 62, 65), (60, 64, 67), (57, 60, 64)]; mel = [74, 0, 0, 77, 0, 76, 74, 0, 72, 0, 74, 0, 69, 0, 0, 0]; up = [81, 0, 79, 0, 77, 0, 76, 77, 0, 0, 74, 0, 0, 0, 72, 0]
+    for b in range(bars):
+        o, c = b * 16, ch[b % 4]; full = b % 8 != 7
+        for k in (0, 3, 8, 11) if full else (0,): at(o + k, kick, 1.0)
+        for k in (4, 12): at(o + k, snare, .85); at(o + k, clap, .5)
+        if not full:
+            for k in (10, 11, 13, 14, 15): at(o + k, snare, .5 + .04 * k)
+        for k in range(0, 16, 2): at(o + k, hat, .5)
+        for k in (2, 6, 10, 14): at(o + k, ohat, .30)
+        for k in (0, 3, 6, 8, 11, 14): at(o + k, saw(c[0] - 12 - (12 if k in (0, 8) else 0), s * 1.6, 1000, 6), .9)
+        for k in (2, 5, 8, 13):
+            for n in c: at(o + k, saw(n + 12, s * 1.1, 3000, 12), .20)
+        m = mel if b % 8 < 4 else up
+        if b >= 4:
+            for k, n in enumerate(m):
+                if n: at(o + k, fm(n, s * 2.6, 2.0, 1.8, 5), .30); at(o + k + 3, fm(n, s * 2, 2.0, 1.2, 7), .10)
+def bass_b(at, s, bars):
+    line = [33, 0, 0, 33, 0, 0, 36, 0, 33, 0, 0, 31, 0, 28, 0, 0]
+    for b in range(bars):
+        o = b * 16
+        for k in ((0, 5, 6) if b % 4 != 3 else (0, 2, 3, 5, 6)): at(o + k, boom, 1.3)
+        at(o + 10, boom, 1.3)
+        for k in (4, 12): at(o + k, snare, .7); at(o + k, clap, .5)
+        for k in range(16): at(o + k, hat, [.5, .15, .32, .22][k % 4])
+        if b % 8 in (6, 7):
+            for k in (13, 14, 15): at(o + k, clap, .35 + .12 * (k - 13))
+        for k, n in enumerate(line):
+            if n and b % 8 < 6: at(o + k, saw(n + 12, s * 1.4, 700, 8), .55)
+        if b % 4 in (2, 3):
+            for k in (0, 3, 6, 9, 12, 14): at(o + k, fm([69, 72, 74, 69, 67, 64][k // 3 if k < 14 else 5], s, 3.5, 3, 16), .22)
+def merengue(at, s, bars):
+    ch = [(60, 64, 67), (55, 59, 62), (55, 59, 65), (60, 64, 67)]; riff = [0, 1, 2, 1, 2, 3, 2, 1, 0, 1, 2, 1, 3, 2, 1, 2]
+    for b in range(bars):
+        o, c = b * 16, ch[b % 4]; w = (*c, c[0] + 12)
+        for k in (0, 4, 8, 12): at(o + k, kick, .7)
+        for k in range(16): at(o + k, brush, [1.0, .5, .75, .5][k % 4])
+        for k in (6, 7, 10, 12, 14, 15): at(o + k, conga(300 if k % 2 else 230), .55)
+        for k, n in ((0, c[0] - 24), (4, c[2] - 24), (8, c[0] - 24), (12, c[2] - 24)): at(o + k, fm(n, s * 3.6, 1, 1.4, 5), .95)
+        for k, i in enumerate(riff): at(o + k, fm(w[i] + 12, s * 1.1, 1.0, 1.6, 14), .22)
+        if b % 8 in (2, 3, 6, 7):
+            for k, n in ((0, w[2]), (2, w[2]), (3, w[3]), (6, w[2]), (8, w[1]), (11, w[2])):
+                for q in (0, 12): at(o + k, saw(n + q, s * 1.7, 2800, 4), .24)
+def bolero(at, s, bars):
+    ch = [(57, 60, 64, 67), (50, 53, 57, 60), (55, 59, 62, 65), (60, 64, 67, 71)]; mel = [(0, 76, 6), (6, 74, 2), (8, 72, 7), (16, 77, 6), (22, 76, 2), (24, 74, 7), (32, 74, 4), (36, 71, 4), (40, 67, 7), (48, 72, 12)]
+    for b in range(bars):
+        o, c = b * 16, ch[b % 4]
+        for k in (0, 6, 8, 12): at(o + k, conga(200 if k in (12,) else 310), .5)
+        for k in range(0, 16, 2): at(o + k, brush, .55 if k % 4 == 2 else .3)
+        at(o, fm(c[0] - 12, s * 7, 1, .9, 1.8), .9); at(o + 8, fm(c[2] - 12, s * 4, 1, .9, 2.2), .6); at(o + 12, fm(c[1] - 12, s * 4, 1, .9, 2.2), .6)
+        for k, i in ((0, 0), (2, 1), (4, 2), (6, 3), (8, 2), (10, 1), (12, 2), (14, 3)): at(o + k, fm(c[i] + 12, s * 5, 3.0, .7, 3.2), .20)
+        if b % 4 == 0 and b % 8 < 8 and b >= 4:
+            for k, n, l in mel:
+                x = saw(n, s * l * 1.05, 2200, .7); at(o + k, x * np.interp(np.arange(len(x)) / SR, [0, .06], [0, 1]), .40)
+def house(at, s, bars):
+    ch = [(57, 60, 64, 67), (57, 60, 64, 67), (53, 57, 60, 64), (55, 59, 62, 65)]
+    for b in range(bars):
+        o, c = b * 16, ch[b // 2 % 4]
+        for k in (0, 4, 8, 12): at(o + k, kick, 1.15)
+        for k in (4, 12): at(o + k, clap, .55)
+        for k in (2, 6, 10, 14): at(o + k, ohat, .55)
+        for k in range(16): at(o + k, hat, .22)
+        for k in (0, 3, 6, 10, 13): at(o + k, saw(c[0] - 24, s * 1.5, 650, 6), 1.1)
+        if b % 8 >= 2:
+            for k in (0, 3, 6, 11, 14):
+                for n in c: at(o + k, fm(n + 12, s * 1.6, 1.0, 1.9, 8), .20)
+        if b >= 8 and b % 2 == 0: at(o, pad((c[0] + 12, c[2] + 12), s * 32, 1800), .35)
+def swing(at, s, bars):
+    ch = [(52, 55, 59, 62), (48, 52, 55, 59), (50, 54, 57, 60), (47, 51, 54, 57)]; w = lambda k: k + (.34 if k % 2 else 0)
+    for b in range(bars):
+        o, c = b * 16, ch[b % 4]
+        for k in ((0, 7, 10) if b % 2 == 0 else (0, 3, 7, 10, 15)): at(o + w(k), kick, 1.2)
+        for k in (4, 12): at(o + k, snare, 1.0); at(o + k, clap, .5)
+        for k in range(16): at(o + w(k), hat, [.55, .3, .45, .3][k % 4])
+        if b % 4 == 3:
+            for k in (13, 14, 15): at(o + w(k), snare, .45)
+        for k in (0, 7, 10, 13): at(o + w(k), saw(c[0] - 12, s * 1.7, 800, 6), .9)
+        for k in (2, 9):
+            for n in c: at(o + w(k), saw(n + 12, s * 1.2, 2600, 11), .20)
+        if b % 8 >= 4:
+            for k, n in ((0, 74), (3, 76), (5, 74), (8, 71), (11, 69), (13, 71)): at(o + w(k), fm(n, s * 2.2, 2, 1.4, 6), .28)
+for n_, bpm_, fn_, v_ in (("freestyle_b", 120, freestyle_b, .7), ("bass_b", 130, bass_b, .7), ("merengue", 148, merengue, .65), ("bolero", 84, bolero, .6), ("house", 122, house, .7), ("swing", 108, swing, .7)): put("music_" + n_, song(bpm_, 16, fn_), v_)
+
 if __name__ == "__main__":
     out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
     for name, x in OUT.items():

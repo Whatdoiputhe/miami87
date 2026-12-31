@@ -105,7 +105,7 @@ func day(sim: CitySim) -> void:
 	_let_rooms(sim, d, r); _fill_posts(sim, d, r)
 	if d % 7 == 3: _clothes(sim, r)
 	_whisper(sim, r)
-	_courts(sim, d, r); _write_day(sim, d)
+	_courts(sim, d, r); _brass(sim, d, r); _write_day(sim, d)
 	sim.weather.gale = maxf(0.0, sim.weather.gale - .55)
 
 ## People the case files talk about keep their place in them.
@@ -210,6 +210,16 @@ func _courts(sim: CitySim, d: int, r: RandomNumberGenerator) -> void:
 	if d - since > 160 and not told.has("tried%d" % a) and r.randf() < .02:
 		told["tried%d" % a] = true; sim.media.report("convicted", {"name": sim.people[a].name}); sim.player.stability = maxf(0.0, sim.player.stability - .08)
 		write(sim, "They gave %s life. Eleven hours, the jury was out. I looked at the picture a long time." % sim.people[a].name)
+
+## City Hall gives a detective about a year and a half, less if he keeps bringing in the wrong people.
+func _brass(sim: CitySim, d: int, r: RandomNumberGenerator) -> void:
+	var f := sim.cases
+	if f.bicycles >= 0:
+		if d - f.bicycles > 25 and not told.has("bicycles") and f.interviews.any(func(i: Dictionary) -> bool: return i.who == -1) and not sim.player.wanted: told["bicycles"] = d; sim.emit("FAREWELL", sim.home_pos(-1), {})
+		return
+	if sim.media.stage < 2 or f.arrested >= 0: return
+	var first: int = told.get_or_add("force", d); if d - first > 540 - 130 * mini(f.mistaken, 3) and r.randf() < .012 + .01 * sim.media.pressure:
+		f.hand_over(sim); sim.media.report("reassigned", {"dead": sim.media.killings}); write(sim, "Reyes was on page three with a box in his arms. They've given it to a man called Kinney.")
 
 func write(sim: CitySim, line: String) -> void:
 	var dt := sim.clock.date(); diary.append({"day": sim.clock.day_index(), "date": "%s %d" % [SimClock.MONTHS[dt.month].left(3), dt.day], "text": line})

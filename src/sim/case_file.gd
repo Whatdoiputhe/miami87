@@ -4,7 +4,8 @@ extends RefCounted
 
 const LAB_DAYS := {"blood": [3.0, 9.0], "print": [1.0, 4.0], "casing": [4.0, 12.0], "object": [1.0, 5.0], "tool": [2.0, 6.0]}
 
-var detective := {"name": "Det. Alan Reyes", "skill": .62, "stubborn": .5}
+var detective := {"full": "Alan Reyes", "skill": .62, "since": 0.0}
+var bicycles := -1          ## the day they took it off the first one
 var incidents: Array = []   ## {id, kind, time, pos, b, victim, weapon, reported, scene_done, hidden}
 var evidence: Array = []    ## {id, type, quality, time, pos, incident, source, data, ready, used, truth}
 var cases: Array = []       ## {id, incidents, beliefs, trail, suspects, status, serial}
@@ -172,6 +173,14 @@ func rank(c: Dictionary, sim: CitySim) -> Array:
 	for x: Array in list: x.append(exp(x[1]) / total)
 	c.ranked = [sign, list.slice(0, 40)]
 	return c.ranked[1]
+
+## Somebody new, who has no favourites yet and reads every page. What was believed is loosened; what was found is not.
+func hand_over(sim: CitySim) -> void:
+	detective = {"full": "Walter Kinney", "skill": .74, "since": sim.clock.seconds}; bicycles = sim.clock.day_index(); mistaken = mini(mistaken, 1); hours_free = 12.0
+	for c in cases:
+		if c.has("lean"): c.lean = {}; c.erase("ranked")
+		if c.status == "open": c.cold = false
+	cleared.erase("-1")
 
 ## One hour of detective work.
 func hour(sim: CitySim, rng: RandomNumberGenerator) -> void:

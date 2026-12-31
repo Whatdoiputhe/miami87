@@ -89,6 +89,13 @@ func place(c: Dictionary) -> void:
 		var d := _bez(k.p0, k.p1, k.p2, minf(t + .05, 1.0)) - _bez(k.p0, k.p1, k.p2, maxf(t - .05, 0.0))
 		c.heading = lerp_angle(c.heading, atan2(-d.x, -d.z), .4)
 
+## The year's traffic: rounder every autumn.
+static func late(year: int) -> float: return clampf(.05 + .08 * (year - 1987), 0.0, .42)
+var year := 1987
+func _make_of(rng: RandomNumberGenerator) -> String:
+	var t: String = TYPES[rng.randi() % TYPES.size()]
+	return ["aero", "aero", "minivan"][next_id % 3] if t not in ["taxi", "pickup"] and fposmod(next_id * .618034, 1.0) < late(year) else t
+
 func spawn(rng: RandomNumberGenerator, lane := -1, s := 0.0, drunk_odds := 0.0) -> bool:
 	if lane < 0:  # out of sight, but close enough to come by
 		for go in 12:
@@ -99,7 +106,7 @@ func spawn(rng: RandomNumberGenerator, lane := -1, s := 0.0, drunk_odds := 0.0) 
 	for o: Dictionary in l.cars: if absf(o.s - s) < 11.0 + (o.len - 5.2): return false
 	var mood: String = ["normal", "normal", "normal", "aggressive", "timid", "elderly"][rng.randi() % 6]
 	if rng.randf() < drunk_odds: mood = "drunk"
-	var c := {"id": next_id, "lane": lane, "link": -1, "s": s, "v": l.speed * .6, "type": TYPES[rng.randi() % TYPES.size()], "color": rng.randi() % 8, "mood": mood,
+	var c := {"id": next_id, "lane": lane, "link": -1, "s": s, "v": l.speed * .6, "type": _make_of(rng), "color": rng.randi() % 8, "mood": mood,
 		"v0": {"normal": 1.0, "aggressive": 1.18, "timid": .85, "elderly": .72, "drunk": .95}[mood] * rng.randf_range(.94, 1.06), "headway": {"normal": 1.5, "aggressive": 1.0, "timid": 1.9, "elderly": 2.0, "drunk": 1.3}[mood],
 		"polite": {"normal": .4, "aggressive": .1, "timid": .7, "elderly": .6, "drunk": .1}[mood], "choice": -1, "wait": 0.0, "pos": l.a, "heading": 0.0, "shift": 0.0, "shift_s": 0.0, "from_pos": l.a, "brake": false, "blink": 0, "len": 5.2}
 	next_id += 1

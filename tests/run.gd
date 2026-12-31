@@ -7,7 +7,7 @@ var failed := 0
 
 func _initialize() -> void:
 	var want := OS.get_cmdline_user_args()
-	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "fear", "manners", "shadow", "leavings", "buses", "campaign", "traffic", "life", "soak"]:
+	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "brass", "fear", "manners", "shadow", "leavings", "buses", "campaign", "traffic", "life", "soak"]:
 		if want.is_empty() and s != "campaign" or s in want:
 			var t := Time.get_ticks_msec()
 			call("t_" + s)
@@ -277,6 +277,25 @@ func t_cases() -> void:
 	ok("every belief names its evidence", untraced == 0 and s.cases.cases[0].trail.size() > 2, s.cases.cases[0].trail[0].text)
 
 ## One month-long pattern per line; tools/campaigns.sh runs many and judges the rates.
+## Taken off one detective and given to another: what was believed loosens, what was found stays, and he hears about it.
+func t_brass() -> void:
+	var days := []; var knocks := 0; var saved := 0; var lost := 0
+	var runs := int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 6; var base := int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 0
+	for k in range(base, base + runs):
+		var s := CitySim.new(900 + k); var heard := [0]; s.event.connect(func(kind: String, _p: Vector3, _d: Dictionary) -> void: if kind == "FAREWELL": heard[0] += 1)
+		var v: Npc = s.people[40 + k]; s.cases.open_incident("homicide", s.clock.seconds, v.pos, -1, v.id, "knife"); s.cases.incidents[0].reported = s.clock.seconds; s.cases.assign_case(0, s); s.cases._lean(s.cases.cases[0], 12, 2.0); s.cases.cleared["-1"] = true
+		s.cases.add_evidence("print", .4, s.clock.seconds, v.pos, 0, "a door", {"who": -1}); s.cases.interviews.append({"who": -1, "time": 0.0, "result": "answered"})
+		s.media.stage = 2; s.media.killings = 5; s.cases.mistaken = k % 3
+		for d in 1100:
+			s.media.stage = maxi(s.media.stage, 2); s.years.pass_day(s)
+			if s.cases.bicycles >= 0 and s.clock.day_index() > s.cases.bicycles + 30: break
+		if s.cases.bicycles < 0: continue
+		days.append(s.cases.bicycles); knocks += heard[0]
+		if not (s.cases.detective.full == "Walter Kinney" and s.cases.evidence.any(func(e: Dictionary) -> bool: return e.source == "a door")): lost += 1
+		var t := CitySim.new(1); t.load_state(s.save()); saved += int(t.cases.detective == s.cases.detective and t.cases.bicycles == s.cases.bicycles)
+	days.sort(); print("   handed over in %d of %d, days %s, farewells %d" % [days.size(), runs, days, knocks])
+	ok("a new man, nothing lost from the file, one farewell, all of it saved", days.size() >= runs * .7 and lost == 0 and knocks == days.size() and saved == days.size(), [days.size(), lost, knocks, saved])
+
 func t_campaign() -> void:
 	var part := int(OS.get_environment("PART"))
 	for k in 2:
