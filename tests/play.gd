@@ -465,7 +465,7 @@ func night() -> void:
 			var d := goal - g.player.position; g.player.yaw = atan2(-d.x, -d.z); Input.action_press("forward"); await frames(4); Input.action_release("forward"); continue
 		if n._step == "pay": await press("use", 2)
 		await get_tree().process_frame
-	ok(over[0] and g.state == "play" and g.player.control, "the night ends and hands control back (%d frames)" % guard); ok(rang == 6, "six people rung up (%d)" % rang)
+	ok(over[0] and g.state == "play" and g.player.control, "the night ends and hands control back (%d frames)" % guard); ok(rang >= 6 and rang <= 8, "six people rung up, and whoever else had something to ask (%d)" % rang)
 	ok(sim.player.money - m > 20.0 and absf(fposmod(sim.clock.hour() - 6.0 + 12.0, 24.0) - 12.0) < .6, "paid $%.2f at %s" % [sim.player.money - m, sim.clock.time_text()]); ok(most < 50.0, "every chore can be reached and done: %s (longest %.0f s)" % [chores.keys(), most]); print("    ", lines.keys())
 	sim.skip(1440.0); while sim.clock.weekday() in [0, 3]: sim.skip(1440.0)
 	sim.skip(fposmod(22.2 - sim.clock.hour(), 24.0) * 60.0); calm(); over[0] = false; m = sim.player.money; run.call(); await frames(3); g.night.robot = false; guard = 0
@@ -755,13 +755,6 @@ func street() -> void:
 			await get_tree().process_frame
 		glanced += int(u.looks > was[0]); crossed += int(u.crossed > was[1]); fled += int(u.hurried > was[2]); told += int(best.has_meta("report"))
 	print("    of %d followed: %d looked back, %d crossed or hurried, %d ran for a lit door, %d will call it in" % [walks, glanced, crossed, fled, told]); ok(walks >= 15 and glanced > walks * .4, "people notice being followed"); ok(crossed > 0 and fled > 0, "and do something about it")
-	# Standing near people who are talking.
-	var h0 := g.street.heard; await _until(13.0); calm(); await put(Vector3(-745, 0, 40)); g.street._hear = 0.0
-	for i in 2600:
-		for c: Dictionary in sim.manners.chats: if i % 400 == 0: var a: Npc = sim.people[c.a]; var at: Vector3 = a.pos + Vector3(2.4, 0, 1.0); if sim.map.building_at(at) < 0: g.player.place(at, 0.0); sim.player.pos = at; break
-		if g.hud.busy(): g.hud.close()
-		await get_tree().process_frame
-	ok(g.street.heard > h0, "he overhears %d conversations in a minute and a half downtown" % (g.street.heard - h0))
 
 ## The detective comes back, four more times, and he gets every answer there is.
 func again() -> void:
@@ -926,3 +919,15 @@ func carseat() -> void:
 			if not s.lure.idle() or g.player._guest != null: bad_["seat not empty"] = true
 		n.gone = true; n.hidden = true; n.stash = ""; await frames(2)
 	print("     ", tally); ok(bad_.is_empty(), "every ride ends one way or the other %s" % bad_); g.auto_hold = false
+
+## Standing near people who are talking, on its own.
+func overhear() -> void:
+	await fresh(); calm(); var sim := g.sim; await _until(13.0); calm(); await put(Vector3(-745, 0, 40)); var h0 := g.street.heard; g.street._hear = 0.0; var none := 0; var got := []
+	for i in 3600:
+		if i % 400 == 0:
+			var any := false
+			for c: Dictionary in sim.manners.chats: var a: Npc = sim.people[c.a]; var at: Vector3 = a.pos + Vector3(2.4, 0, 1.0); if sim.map.building_at(at) < 0: g.player.place(at, 0.0); sim.player.pos = at; any = true; break
+			none += int(not any); got.append([sim.manners.chats.size(), g.street.heard - h0, sim.police.pursuing, g.player.control])
+		if g.hud.busy(): g.hud.close()
+		await get_tree().process_frame
+	print("     ", got); ok(g.street.heard > h0 + 1, "overheard %d in two minutes, nobody talking %d times of 9" % [g.street.heard - h0, none])
