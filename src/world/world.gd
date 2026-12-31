@@ -334,6 +334,12 @@ func _outdoors() -> void:
 			prev = p; at += 27.0
 		add_child(wires.node())
 	for i in range(0, 40, 3): place.call(umb, map.off_path(map.beach_spots[i] + Vector3(1.4, StreetArt.ground(map.beach_spots[i]), 0), .7), r.randf() * TAU)
+	var junk := Clutter.layout(map, r); var made := {}
+	for q: Array in junk.items:
+		var key: String = q[0] + str(r.randi() % 2); if not made.has(key): made[key] = Clutter.item(q[0], r)
+		place.call(made[key], q[1], q[2], 70.0 if q[0] in ["weeds", "rubble"] else 130.0)
+	for q: Array in junk.lights:
+		var l := OmniLight3D.new(); l.position = q[0]; l.light_color = q[1]; l.omni_range = q[2]; l.light_cull_mask = 1; l.shadow_enabled = false; l.visible = false; l.set_meta("k", 3.0 if q[0].y > 3.0 else 2.2); add_child(l); underneath.append(l)
 	for i in 3: place.call(tower, Vector3(133, StreetArt.ground(Vector3(131, 0, 0)), 55 + i * 118.0), PI * .5, 200.0)
 	var nodes: Array = CityMap.roads().nodes
 	for i in nodes.size():
@@ -379,6 +385,7 @@ func _outdoors() -> void:
 func _float(s: Shape, at: Vector3, yaw: float) -> void:
 	var n := MeshInstance3D.new(); n.mesh = s.get_meta("mesh") if s.has_meta("mesh") else s.mesh(); s.set_meta("mesh", n.mesh); n.position = at; n.rotation.y = yaw; n.visibility_range_end = 260.0; add_child(n); boats.append(n)
 var boats: Array[Node3D] = []
+var underneath: Array[OmniLight3D] = []  ## under the highway, and fires in drums
 
 func _side(p: Vector3) -> float:
 	var best := 1e9; var s := 1.0
@@ -393,6 +400,15 @@ func _block(s: Shape, at: Vector3, size: Vector3, r: RandomNumberGenerator, face
 		for k in int(w / 2.6):
 			var p := o + t * (-w * .5 + 1.4 + k * 2.6) + Vector3(0, 1.6 + f * 3.1, 0)
 			s.quad("window", p - t * .6, p + t * .6, p + t * .6 + Vector3(0, 1.4, 0), p - t * .6 + Vector3(0, 1.4, 0), Shape.tint("a8a098"), [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)], null, Vector2(r.randf(), 0))
+	# The ground floor is what anybody sees: a loading door, a steel door, a pipe, a name.
+	var q := func(x: float, y0: float, w2: float, h: float, mat: String, c: Color, off := 0.0) -> void: var p := o + t * x + n * off; s.quad(mat, p - t * w2 * .5 + Vector3(0, y0, 0), p + t * w2 * .5 + Vector3(0, y0, 0), p + t * w2 * .5 + Vector3(0, y0 + h, 0), p - t * w2 * .5 + Vector3(0, y0 + h, 0), c)
+	q.call(0.0, 0.0, w, .55, "concrete", Shape.tint("6a665e", .7), .01)
+	if w > 9.0:
+		var side := 1.0 if r.randf() < .5 else -1.0; q.call(side * w * .22, 0.0, 3.4, 3.0, "metal", Shape.tint(["6a7478", "7a5a3a", "4a5a4e", "8a8478"][r.randi() % 4]), .02)
+		for k in 9: q.call(side * w * .22, .2 + k * .32, 3.4, .03, "trimmat", Shape.tint("2a2c2e"), .03)
+		q.call(-side * w * .24, 0.0, 1.1, 2.15, "trimmat", Shape.tint(["5a3a2e", "3a4a5a", "3a3a3c"][r.randi() % 3]), .02); q.call(-side * w * .24, 2.2, 1.7, .14, "concrete", Shape.tint("9a948a"), .10)
+	for k in 1 + r.randi() % 2: var x := r.randf_range(-w * .46, w * .46); s.rod("metal", o + t * x + n * .09, o + t * x + n * .09 + Vector3(0, size.y - .1, 0), .05, .05, 6, Shape.tint("7a6a5a"))
+	s.box("concrete", at + Vector3(0, size.y + .16, 0), Vector3(size.x + .3, .34, size.z + .3), Shape.tint("a8a094", .75), "xXzZY")
 
 func _rain() -> void:
 	rain = GPUParticles3D.new()
@@ -504,5 +520,7 @@ func _light(dt: float) -> void:
 	for i in range(_n % 4, lamps.size(), 4) if _n > 8 else range(lamps.size()):
 		var near := lamps[i].position.distance_squared_to(_eye) < 10000.0
 		lamps[i].visible = on and near; lamps[i].light_energy = (3.4 if lamps[i].has_meta("bulb") else 8.0) * (1.0 if i % 17 != 5 else (.2 if fmod(_t * .9 + i, 4.0) < .5 else 1.0)); halos[i].visible = on
+	for i in range(_n % 4, underneath.size(), 4) if _n > 8 else range(underneath.size()):
+		var u := underneath[i]; u.visible = on and u.position.distance_squared_to(_eye) < 6400.0 and i % 5 != 3; if u.visible: u.light_energy = (u.get_meta("k") as float) * (1.0 if u.position.y > 3.0 else .75 + .25 * sin(_t * 11.0 + i) * sin(_t * 7.3))
 	rain.emitting = w.rain > .04; rain.amount_ratio = clampf(w.rain * 1.4, .05, 1.0); rain.position = _eye + Vector3(0, 7, 0)
 	rain.visible = map.building_at(_eye) < 0

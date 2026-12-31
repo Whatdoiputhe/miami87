@@ -60,6 +60,11 @@ func traffic() -> void:
 func perf() -> void:
 	await at(20.5, Vector3(73.5, 0, 110), 0.0); g.sim.skip(3); await _cost()
 	await at(12.4, Vector3(-745.0, 0, 40), 0.0); g.sim.weather.rain = 0.0; g.sim.clock.seconds += 86400.0 * 4; g.sim.passers.beat(g.sim, true); await _cost(); await snap("downtown", 20)
+func spots() -> void:  # SPOTS="name,x,z,yaw degrees,hour;..."
+	for t: String in OS.get_environment("SPOTS").split(";", false):
+		var q := t.split(","); var p := Vector3(float(q[1]), 0, float(q[2])); await at(float(q[4]), p, deg_to_rad(float(q[3])), -.04); g.sim.weather.rain = 0.0; g.sim.weather.wetness = 0.0; g.world.settle(p); g.player.place(p, deg_to_rad(float(q[3]))); g.sim.player.pos = p; g.sim._reach(); g.sim.passers.beat(g.sim, true)
+		g.player.first = true; g.player.pitch = -.04; await snap(q[0], 40)
+
 func crowd() -> void:  # the same city at the hours people use it
 	for q: Array in [["dt", 12.4, Vector3(-745.0, 0, 40), 0, 3], ["dt2", 17.5, Vector3(-790.0, 0, 110), 1, 3], ["beach", 13.0, Vector3(112, 0, 110), 9, 1], ["beach2", 13.0, Vector3(134, 0, 160), 8, 1], ["ocean", 21.5, Vector3(66, 0, 130), 0, 1], ["ave", 11.0, Vector3(-28, 0, 170), 1, 1], ["lh", 12.5, Vector3(-930, 0, 205), 0, 1], ["lh2", 17.5, Vector3(-1000, 0, 235), 1, 1], ["ot", 17.5, Vector3(-930, 0, 40), 0, 3], ["alton", 15.0, Vector3(-340, 0, 160), 0, 1]]:
 		var yaw := -1.2 if q[3] == 9 else .15
