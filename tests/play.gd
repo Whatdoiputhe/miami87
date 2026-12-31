@@ -59,13 +59,13 @@ func walk() -> void:
 		var at := g.sim.map.building_at(p.position)
 		if at != b.id and p.position.distance_to(b.door) > 5.0 and at < 0 and (b.plan.get("back", {}).is_empty() or true):
 			var l := CityMap.to_local(b, p.position)
-			if absf(l.x) > b.room * .5 + .3 and l.y > .5 and l.y < Plans.DEPTH - .5: through += 1
+			if absf(l.x) > b.room * .5 + .3 and l.y > .5 and l.y < b.plan.depth - .5: through += 1
 	ok(through == 0, "no wall lets you through sideways (%d)" % through)
 	await put(Vector3(150, 0, 100), -PI / 2); await press("forward", 400); ok(p.position.x < 175.0, "the ocean stops you at x %.1f" % p.position.x)
 	var inside := true
-	for q: Array in [[Vector3(0, 0, CityMap.NORTH + 5), 0.0], [Vector3(0, 0, CityMap.SOUTH - 5), PI], [Vector3(CityMap.WEST + 6, 0, 100), PI / 2]]:
+	for q: Array in [[Vector3(-20, 0, -40), 0.0], [Vector3(-20, 0, 368), PI], [Vector3(CityMap.WEST + 6, 0, 110), PI / 2], [Vector3(-800, 0, CityMap.NORTH + 5), 0.0], [Vector3(-800, 0, CityMap.SOUTH - 5), PI], [Vector3(-392, 0, 60), PI / 2], [Vector3(-520, 0, 116), PI], [Vector3(-800 + 8, 0, 238), PI], [Vector3(-740, 0, 236), PI], [Vector3(-645, 0, 60), -PI / 2]]:
 		await put(q[0], q[1]); Input.action_press("run"); await press("forward", 150); Input.action_release("run")
-		if p.position.x < CityMap.WEST - 4.0 or p.position.z < CityMap.NORTH - 4.0 or p.position.z > CityMap.SOUTH + 4.0: inside = false; print("    left the world at ", p.position)
+		if p.position.x < CityMap.WEST - 4.0 or p.position.z < CityMap.NORTH - 4.0 or p.position.z > CityMap.SOUTH + 4.0 or CityMap.kind_at(p.position.x, p.position.z) == "water": inside = false; print("    left the world at ", p.position)
 	ok(inside, "the edges of the district hold")
 	calm()
 
@@ -425,7 +425,7 @@ func edges() -> void:
 	sim.media.editions.append({"day": 1, "date": "x", "headline": "x", "stories": [], "weather": "clear", "temp": 88, "sketch": {"face": [.6, .4, .5, .7], "beliefs": {"hair": [0, 1, 0, 0], "beard": [0, 1], "glasses": [1, 0]}}}); g.fx.refresh_notices(); var reach := 0
 	for q: Vector3 in g.fx.notices:
 		for b in sim.map.buildings:
-			if CityMap.local(b, b.plan.door + 1.55, -.05, 1.62).distance_to(q) < .01: await put(q + Vector3(b.face, 0, 0) * .9 - Vector3(0, q.y, 0)); if not _act("Read the notice").is_empty(): reach += 1
+			if CityMap.local(b, b.plan.door + 1.55, -.05, 1.62).distance_to(q) < .01: await put(q + b.out * .9 - Vector3(0, q.y, 0)); if not _act("Read the notice").is_empty(): reach += 1
 	ok(reach == g.fx.notices.size(), "every notice can be read (%d of %d)" % [reach, g.fx.notices.size()]); g.notice(); await frames(3); ok(g.hud.busy(), "it opens"); g.hud.close(); await frames(3); ok(g.player.control, "and closes")
 	g.marks.wall(6, Vector3(60, 1.4, 150), Vector3(1, 0, 0), .8); g.marks.wall(7, Vector3(60, 1.6, 150), Vector3(1, 0, 0), .05); sim.player.car_damage = .8; ok(g.save_game(true), "saves"); var k := sim.marks.size(); await g.resume(); sim = g.sim; ok(sim.marks.size() == k and not g.fx.notice.is_empty() and sim.player.car_damage > .79, "wall marks, notices and dents survive a save")
 	sim.player.car_damage = 0.0; sim.skip(fposmod(22.2 - sim.clock.hour(), 24.0) * 60.0); while sim.clock.weekday() in [0, 3]: sim.skip(1440.0)

@@ -26,10 +26,11 @@ class Unit:
 
 static func make(p: Dictionary, style: String, w: float, d: float, seed_: int) -> void:
 	var r := RandomNumberGenerator.new(); r.seed = hash("%s/%d" % [style, seed_])
-	p.units = []; p.floor = "wood"; p.glass = false; p.lit = "hall"; p.depth = d; p.open = []; p.halls = []
+	p.units = []; p.rooms = []; p.windows = []; p.floor = "wood"; p.glass = false; p.lit = "hall"; p.depth = d; p.open = []; p.halls = []
 	var t: Array = TASTE[style].duplicate()
 	for i in range(t.size() - 1, 0, -1): var j := r.randi_range(0, i); var q: String = t[i]; t[i] = t[j]; t[j] = q
-	var taste := func() -> String: return t[p.units.size() % t.size()]
+	var his := seed_ == 38 and style == "walkup"  # the rooms at the Seabreeze: a night clerk owns very little
+	var taste := func() -> String: return "poor" if his and p.units.size() == 2 else t[p.units.size() % t.size()]
 	match style:
 		"walkup": _walkup(p, w, d, r, taste)
 		"court": _court(p, w, d, r, taste)
@@ -42,6 +43,45 @@ static func make(p: Dictionary, style: String, w: float, d: float, seed_: int) -
 		_:
 			unit(p, 0, 0, w, d, 0, r, taste.call(), w * (.5 if style == "shotgun" else r.randf_range(.3, .7)), style)
 			p.door = p.units[0].door.x
+	if style != "tower": _windows(p, w, d if style != "walkup" else 15.0, r)
+
+## Outside walls of the footprint: [from, to, outward], with the court counted as outside.
+static func edges(p: Dictionary, w: float, d: float) -> Array:
+	var o := []
+	if p.get("open", []).is_empty(): o.append([Vector2(0, 0), Vector2(w, 0), Vector2(0, -1)])
+	else:
+		var c: Rect2 = p.open[0]
+		o.append([Vector2(0, 0), Vector2(c.position.x, 0), Vector2(0, -1)]); o.append([Vector2(c.end.x, 0), Vector2(w, 0), Vector2(0, -1)])
+		o.append([Vector2(c.position.x, 0), Vector2(c.position.x, c.end.y), Vector2(1, 0)]); o.append([Vector2(c.end.x, 0), Vector2(c.end.x, c.end.y), Vector2(-1, 0)]); o.append([Vector2(c.position.x, c.end.y), Vector2(c.end.x, c.end.y), Vector2(0, -1)])
+	o.append([Vector2(0, 0), Vector2(0, d), Vector2(-1, 0)]); o.append([Vector2(w, 0), Vector2(w, d), Vector2(1, 0)]); o.append([Vector2(0, d), Vector2(w, d), Vector2(0, 1)])
+	return o
+
+const TALL := ["fridge", "wardrobe", "bookcase", "china", "surfboard", "stairs", "mailboxes", "elevator", "floorlamp", "vending", "keys", "stove", "kitchenette"]
+
+## Real openings: what can be seen in or out of depends on who has drawn the curtains.
+static func _windows(p: Dictionary, w: float, d: float, r: RandomNumberGenerator) -> void:
+	var tall: Array[Rect2] = []
+	for i: Dictionary in p.items: if i.k in TALL: tall.append(Rect2(i.u - i.w * .5, i.v - i.d * .5, i.w, i.d).grow(.12))
+	for e: Array in edges(p, w, d):
+		var along: Vector2 = (e[1] - e[0]).normalized()
+		for room: Dictionary in p.rooms:
+			var c: Rect2 = room.r; var gap: float = absf((c.get_center() - e[0]).dot(e[2])) - absf((c.size * .5).dot(e[2].abs()))
+			if gap > .4: continue
+			var t0: float = minf((c.position - e[0]).dot(along), (c.end - e[0]).dot(along)); var t1: float = maxf((c.position - e[0]).dot(along), (c.end - e[0]).dot(along))
+			if t1 < .2 or t0 > e[0].distance_to(e[1]) - .2: continue
+			var bath: bool = room.k == "bath"; var half := .3 if bath else .6 if t1 - t0 > 2.6 else .45; var n := 1 if t1 - t0 < 5.0 else 2
+			for k in n:
+				var base := lerpf(t0, t1, (k + .5) / n)
+				for slide: float in [0.0, .4, -.4, .8, -.8, 1.2, -1.2, 1.7, -1.7]:
+					var t := base + slide; if t - half < t0 + .12 or t + half > t1 - .12: continue
+					var m: Vector2 = e[0] + along * t; var box := Rect2(m, Vector2.ZERO).expand(m + along * half).expand(m - along * half).expand(m - e[2] * .5); var bad := false
+					for u: Dictionary in p.units: if u.door.distance_to(m) < half + .7: bad = true
+					for o in tall: if o.intersects(box) and not bath: bad = true
+					for o: Dictionary in p.windows: if o.m.distance_to(m) < half + o.half + .3: bad = true
+					if bad: continue
+					p.windows.append({"m": m, "along": along, "n": e[2], "half": half, "y0": 1.55 if bath else .92, "y1": 2.1, "unit": room.unit, "bath": bath, "habit": r.randf()}); break
+	for u: Dictionary in p.windows:
+		for i in range(p.items.size() - 1, -1, -1): if p.items[i].k == "poster" and Vector2(p.items[i].u, p.items[i].v).distance_to(u.m) < u.half + .6: p.items.remove_at(i)
 
 static func _walkup(p: Dictionary, w: float, d: float, r: RandomNumberGenerator, taste: Callable) -> void:
 	# A hall down the middle, but no two halls cut the floor the same way.
@@ -139,6 +179,7 @@ static func unit(p: Dictionary, u0: float, v0: float, u1: float, v1: float, side
 		var at := q.at(e, 0.0)
 		if _reach(q, items, spots, walls, Rect2(u0, v0, u1 - u0, v1 - v0), at) or go == 23:
 			var into := q.y
+			for a: Array in q.rooms: var c := q.at(a[1].position.x, a[1].position.y); p.rooms.append({"k": a[0], "r": Rect2(c, Vector2.ZERO).expand(q.at(a[1].end.x, a[1].end.y)), "unit": n})
 			if go == 23: push_warning("a unit stayed cramped: %s %s %.1f x %.1f" % [taste, shape, q.w, q.d])
 			p.units.append({"id": n, "u0": u0, "v0": v0, "u1": u1, "v1": v1, "door": at, "in": into, "side": side, "taste": taste, "beds": p.items.slice(items).filter(func(i: Dictionary) -> bool: return i.k in ["bed", "mattress"]).reduce(func(a: int, i: Dictionary) -> int: return a + (2 if i.get("two", false) else 1), 0)})
 			return

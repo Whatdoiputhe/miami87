@@ -5,127 +5,223 @@ const CURB := .13
 
 ## Height of whatever is underfoot. Characters and cars stand on this, so nobody can fall through the world.
 static func ground(p: Vector3) -> float:
-	var road := 0.0
-	for a in CityMap.AVENUES: road = maxf(road, 1.0 - smoothstep(-.0, .16, absf(p.x - a.x) - a.w * .5))
-	if p.x < CityMap.AVENUES[2].x:
-		for s in CityMap.STREETS: road = maxf(road, 1.0 - smoothstep(0.0, .16, absf(p.z - s.z) - CityMap.STREET_W * .5))
-	if road > 0.0:
-		var ramp := 0.0  # curb cuts at crossings
-		for s in CityMap.STREETS:
-			var dz := absf(absf(p.z - s.z) - (CityMap.STREET_W * .5 + CityMap.WALK * .5))
-			if dz < 1.3: ramp = 1.0
-		return -CURB * road * (1.0 if ramp < .5 else .6)
+	var road := 0.0; var ramp := false
+	for a in CityMap.AVENUES:
+		var d: float = absf(p.x - a.x) - a.w * .5
+		if d < .16 and p.z > a.z0 - 40.0 and p.z < a.z1 + 40.0: road = maxf(road, 1.0 - smoothstep(0.0, .16, d))
+	for s in CityMap.STREETS:
+		if p.x > s.x1 or p.x < s.x0 - 30.0: continue
+		var d := absf(p.z - s.z)
+		if d < CityMap.STREET_W * .5 + .16: road = maxf(road, 1.0 - smoothstep(0.0, .16, d - CityMap.STREET_W * .5))
+		if absf(d - CityMap.STREET_W * .5 - CityMap.WALK * .5) < 1.3: ramp = true  # curb cuts at crossings
+	if road > 0.0: return -CURB * road * (.6 if ramp else 1.0)
 	if p.x > 106.0: return -.05 - 1.25 * smoothstep(126.0, 166.0, p.x) + sin(p.x * .7 + p.z * .13) * .035 * smoothstep(106, 112, p.x)
+	if p.x < -390.0 and CityMap.in_water(p.x, p.z) and CityMap.kind_at(p.x, p.z) == "water": return -1.7
 	return 0.0
 
 ## What it sounds and stains like underfoot.
 static func surface(map: CityMap, p: Vector3) -> String:
 	var b := map.building_at(p)
-	if b >= 0: return {"check": "tile", "terrazzo": "tile"}.get(map.buildings[b].plan.floor, map.buildings[b].plan.floor)
-	if ground(p) < -.02 and p.x < 90.0: return "asphalt"
-	if p.x > 106.0: return "sand"
-	if p.x > 89.0 and absf(p.x - 96.0) > 1.6: return "grass"
-	for i in 2: if absf(p.x - CityMap.alley_x(i)) < 5.0: return "asphalt"
+	if b >= 0 and not map.open_air(p): return {"check": "tile", "terrazzo": "tile"}.get(map.buildings[b].plan.floor, map.buildings[b].plan.floor)
+	match CityMap.kind_at(p.x, p.z):
+		"road", "bridge", "alley": return "asphalt"
+		"sand": return "sand"
+		"grass", "dirt": return "grass"
+		"lot": return "grass" if green(p) else "concrete"
 	return "concrete"
 
-static func ground_shapes() -> Array[Shape]:
-	var out: Array[Shape] = []
-	var con := Shape.tint("a39c90"); var road := Shape.tint("6a686e"); var alley := Shape.tint("8a8480")
-	var z := CityMap.NORTH - 30.0
-	# Slabs in 22 m rows keep each mesh under the light limit.
-	while z < CityMap.SOUTH + 30.0:
-		var z1 := z + 22.0
-		var xs := [CityMap.WEST - 22.0, -156.0]
-		for a in CityMap.AVENUES: xs.append_array([a.x - a.w * .5, a.x, a.x + a.w * .5])
-		xs.append_array([-100.0, CityMap.alley_x(0) - 5.0, CityMap.alley_x(0) + 5.0, -48.0, 5.0, CityMap.alley_x(1) - 6.0, CityMap.alley_x(1) + 6.0, 55.0, 89.0, 94.4, 97.6, 106.0])
-		xs.sort()
-		for i in xs.size() - 1:
-			var x0: float = xs[i]; var x1: float = xs[i + 1]
-			var s := Shape.new(); var c := (x0 + x1) * .5
-			var avenue := false
-			for a in CityMap.AVENUES: if absf(c - a.x) < a.w * .5: avenue = true
-			var cuts := [z, z1]
-			if c < 85.0:
-				for q in CityMap.STREETS:
-					for e: float in [-1.0, 1.0]:
-						var v: float = q.z + e * CityMap.STREET_W * .5
-						if v > z and v < z1: cuts.append(v)
-			cuts.sort()
-			for k in cuts.size() - 1:
-				var a0: float = cuts[k]; var a1: float = cuts[k + 1]; var m := (a0 + a1) * .5
-				var street := false
-				if c < 85.0:
-					for q in CityMap.STREETS: if absf(m - q.z) < CityMap.STREET_W * .5: street = true
-				var y := -CURB if avenue or street else 0.0
-				var mat := "asphalt" if avenue or street else "concrete"; var col := road if avenue or street else con
-				if not (avenue or street):
-					for q in 2: if absf(c - CityMap.alley_x(q)) < 5.5: mat = "asphalt"; col = alley
-					if (c > 89.0 and c < 94.4) or (c > 97.6 and c < 106.0): mat = "grass"; col = Shape.tint("4f7a38")
-				s.quad(mat, Vector3(x0, y, a1), Vector3(x1, y, a1), Vector3(x1, y, a0), Vector3(x0, y, a0), col)
-				if avenue or street:  # curbs around this patch
-					var cc := Shape.tint("b5ad9e")
-					for e: float in [-1.0, 1.0]:
-						var bx := x0 if e < 0 else x1
-						if not _road(Vector2(bx + e * .3, m)): s.box("concrete", Vector3(bx - e * .001, -CURB * .5, m), Vector3(.02, CURB, a1 - a0), cc, "X" if e < 0 else "x")
-						var bz := a0 if e < 0 else a1
-						if not _road(Vector2(c, bz + e * .3)): s.box("concrete", Vector3(c, -CURB * .5, bz), Vector3(x1 - x0, CURB, .02), cc, "Z" if e < 0 else "z")
-			out.append(s)
-		var sand := Shape.new()
+## Land between buildings: scrub and lawn where people live, paving where they trade.
+static func green(p: Vector3) -> bool:
+	return p.x < -858.0 or p.x > -292.0 and p.x < -188.0 or p.x < -640.0 and p.z > 286.0
+
+const SQ := 36.0
+## The ground in squares, so only what is near is drawn and each piece stays under the light limit.
+static func squares() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	var x := -1112.0
+	while x < 90.0:
+		var z := -178.0
+		while z < 498.0:
+			var q := Rect2(x, z, SQ, SQ); var land := false
+			for l: Rect2 in CityData.LAND: if l.grow(38.0).intersects(q): land = true
+			for s in CityMap.STREETS: if s.has("bridge") and absf(s.z - q.get_center().y) < 26.0 and x > -680.0 and x < -340.0: land = true
+			if land: out.append(q)
+			z += SQ
+		x += SQ
+	return out
+
+static func ground_square(q: Rect2) -> Shape:
+	var s := Shape.new(); var xs := [q.position.x, q.end.x]; var zs := [q.position.y, q.end.y]
+	var cut := func(list: Array, a: float, b: float, v: float) -> void: if v > a + .05 and v < b - .05 and not list.any(func(o: float) -> bool: return absf(o - v) < .05): list.append(v)
+	for a in CityMap.AVENUES:
+		for v: float in [a.x - a.w * .5 - CityMap.WALK, a.x - a.w * .5, a.x, a.x + a.w * .5, a.x + a.w * .5 + CityMap.WALK]: cut.call(xs, q.position.x, q.end.x, v)
+		if absf(a.x - q.get_center().x) < 40.0: for v: float in [a.z0 - 40.0, a.z1 + 40.0]: cut.call(zs, q.position.y, q.end.y, v)
+	for t in CityMap.STREETS:
+		if t.x1 < q.position.x - 12.0 or t.x0 > q.end.x + 40.0: continue
+		for v: float in [t.z - 8.0, t.z - 4.5, t.z + 4.5, t.z + 8.0]: cut.call(zs, q.position.y, q.end.y, v)
+		for v: float in [t.x0, t.x1, t.x1 + 6.0]: cut.call(xs, q.position.x, q.end.x, v)
+	for k in CityData.ALLEYS.size():
+		var l: Dictionary = CityData.ALLEYS[k]; var h := 6.0 if k == 1 else 5.0
+		if l.z1 > q.position.y and l.z0 < q.end.y: for v: float in [l.x - h, l.x + h]: cut.call(xs, q.position.x, q.end.x, v)
+	for v: float in [89.0, 94.4, 97.6, 106.0, -879.0, -857.0, -678.5, -662.6, -659.4, -646.0, -640.0, -396.0, -292.0, -188.0]: cut.call(xs, q.position.x, q.end.x, v)
+	for v: float in [228.0, 236.0, 241.0, 281.0, 286.0]: if q.position.x < -640.0: cut.call(zs, q.position.y, q.end.y, v)
+	xs.sort(); zs.sort()
+	var tone := 1.0 + .05 * sin(q.position.x * 1.7 + q.position.y * .9)
+	var looks := {"road": ["asphalt", Shape.tint("6a686e", tone)], "bridge": ["asphalt", Shape.tint("76747a")], "span": ["concrete", Shape.tint("b0a89a")], "walk": ["concrete", Shape.tint("a39c90", tone)], "grass": ["grass", Shape.tint("4f7a38")], "alley": ["asphalt", Shape.tint("8a8480")], "dirt": ["sand", Shape.tint("7a6e58", .8)], "quay": ["concrete", Shape.tint("8e887c")]}
+	for i in xs.size() - 1:
+		for j in zs.size() - 1:
+			var x0: float = xs[i]; var x1: float = xs[i + 1]; var z0: float = zs[j]; var z1: float = zs[j + 1]; var c := Vector2((x0 + x1) * .5, (z0 + z1) * .5); var k := CityMap.kind_at(c.x, c.y)
+			if k in ["water", "sand"]: continue
+			var look: Array = looks.get(k, [])
+			if k == "lot": look = ["grass", Shape.tint(["6a8444", "7a8450", "8a8458"][absi(int(c.x / 36.0) + int(c.y / 36.0)) % 3])] if green(Vector3(c.x, 0, c.y)) else ["concrete", Shape.tint("968f84", tone)]
+			var low: bool = k in ["road", "bridge"]; var y := -CURB if low else 0.0
+			s.quad(look[0], Vector3(x0, y, z1), Vector3(x1, y, z1), Vector3(x1, y, z0), Vector3(x0, y, z0), look[1])
+			if low:  # curbs
+				var cc := Shape.tint("b5ad9e")
+				for e: float in [-1.0, 1.0]:
+					var bx := x0 if e < 0 else x1; var bz := z0 if e < 0 else z1
+					if not _road(bx + e * .3, c.y): s.box("concrete", Vector3(bx, -CURB * .5, c.y), Vector3(.02, CURB, z1 - z0), cc, "X" if e < 0 else "x")
+					if not _road(c.x, bz + e * .3): s.box("concrete", Vector3(c.x, -CURB * .5, bz), Vector3(x1 - x0, CURB, .02), cc, "Z" if e < 0 else "z")
+	return s
+
+static func sand() -> Array[Shape]:
+	var out: Array[Shape] = []; var z := CityMap.NORTH
+	while z < CityMap.SOUTH + 20.0:
+		var s := Shape.new()
 		for i in 14:
-			for k in 2:
+			for k in 3:
 				var x0 := 106.0 + i * 5.0; var a0 := z + k * 11.0
 				var q := func(x: float, zz: float) -> Vector3: return Vector3(x, ground(Vector3(x, 0, zz)), zz)
 				var c0 := Shape.tint("d8c39a").lerp(Shape.tint("8d7a5e"), smoothstep(148, 158, x0)); var c1 := Shape.tint("d8c39a").lerp(Shape.tint("8d7a5e"), smoothstep(148, 158, x0 + 5.0))
-				sand.quad("sand", q.call(x0, a0 + 11.0), q.call(x0, a0), q.call(x0 + 5.0, a0), q.call(x0 + 5.0, a0 + 11.0), c0, [], c1)
-		for p: Shape.Part in sand.parts.values():  # wound for the other handedness: flip to face up
+				s.quad("sand", q.call(x0, a0 + 11.0), q.call(x0, a0), q.call(x0 + 5.0, a0), q.call(x0 + 5.0, a0 + 11.0), c0, [], c1)
+		for p: Shape.Part in s.parts.values():  # wound for the other handedness: flip to face up
 			for k in range(0, p.i.size(), 3): var t := p.i[k + 1]; p.i[k + 1] = p.i[k + 2]; p.i[k + 2] = t
 			for k in p.n.size(): p.n[k] = Vector3(.02, 1, 0).normalized()
 			for k in p.v.size(): p.uv[k] = Vector2(p.v[k].x, p.v[k].z)
-		out.append(sand)
-		z = z1
+		out.append(s); z += 33.0
 	return out
 
-static func _road(p: Vector2) -> bool:
-	for a in CityMap.AVENUES: if absf(p.x - a.x) < a.w * .5: return true
-	if p.x < 80.0: for s in CityMap.STREETS: if absf(p.y - s.z) < CityMap.STREET_W * .5: return true
-	return false
+static func _road(x: float, z: float) -> bool:
+	return CityMap.kind_at(x, z) in ["road", "bridge"]
 
-static func markings() -> Shape:
+## Land, roads and shore past the squares: a crude sheet a hand's width lower.
+static func distance() -> Shape:
 	var s := Shape.new()
+	for q: Array in [[-396.0, 90.0, -900.0, 1300.0, "8a867c"], [-1900.0, -640.0, -900.0, 241.0, "7c8068"], [-1900.0, -640.0, 281.0, 1300.0, "76805c"], [90.0, 106.0, -900.0, 1300.0, "66804a"]]: s.quad("concrete", Vector3(q[0], -.5, q[3]), Vector3(q[1], -.5, q[3]), Vector3(q[1], -.5, q[2]), Vector3(q[0], -.5, q[2]), Shape.tint(q[4], .8))
+	for a in CityMap.AVENUES: s.quad("asphalt", Vector3(a.x - a.w * .5, -.44, 1200), Vector3(a.x + a.w * .5, -.44, 1200), Vector3(a.x + a.w * .5, -.44, -800), Vector3(a.x - a.w * .5, -.44, -800), Shape.tint("5c5a60"))
+	for t in CityMap.STREETS: var x0: float = t.x0 if t.x0 > -1080.0 else -1800.0; s.quad("asphalt", Vector3(x0, -.43, t.z + 4.5), Vector3(t.x1, -.43, t.z + 4.5), Vector3(t.x1, -.43, t.z - 4.5), Vector3(x0, -.43, t.z - 4.5), Shape.tint("5c5a60"))
+	return s
+
+## Paint on the road, filed under the ground square it lies in.
+static func markings() -> Dictionary:
+	var out := {}
 	var white := Shape.tint("c9c6bb", .8); var yellow := Shape.tint("c89a2c", .85); var y := -CURB + .006
-	var strip := func(x: float, z: float, w: float, l: float, c: Color) -> void: s.quad("concrete", Vector3(x - w * .5, y, z + l * .5), Vector3(x + w * .5, y, z + l * .5), Vector3(x + w * .5, y, z - l * .5), Vector3(x - w * .5, y, z - l * .5), c)
+	var strip := func(x: float, z: float, w: float, l: float, c: Color) -> void:
+		var key := Vector2i(floori((x + 1112.0) / SQ), floori((z + 178.0) / SQ)); if not out.has(key): out[key] = Shape.new()
+		out[key].quad("concrete", Vector3(x - w * .5, y, z + l * .5), Vector3(x + w * .5, y, z + l * .5), Vector3(x + w * .5, y, z - l * .5), Vector3(x - w * .5, y, z - l * .5), c)
+	var nodes: Array = CityMap.roads().nodes
 	for a in CityMap.AVENUES:
-		var z := CityMap.NORTH - 24.0
-		while z < CityMap.SOUTH + 24.0:
-			var cross := false
-			for q in CityMap.STREETS: if absf(z - q.z) < 10.5: cross = true
-			if not cross:
+		var z: float = a.z0 - 38.0
+		while z < a.z1 + 38.0:
+			if not nodes.any(func(n: Dictionary) -> bool: return absf(n.x - a.x) < 1.0 and absf(n.z - z) < 10.5):
 				for e: float in [-.13, .13]: strip.call(a.x + e, z, .1, 2.0, yellow)
-				if a.lanes == 2 and fmod(absf(z), 8.0) < 3.0: for e: float in [-3.55, 3.55]: strip.call(a.x + e, z, .11, 2.0, white)
+				if a.lanes == 2 and fposmod(z, 8.0) < 3.0: for e: float in [-3.55, 3.55]: strip.call(a.x + e, z, .11, 2.0, white)
 			z += 2.0
-		for q in CityMap.STREETS:
-			for e: float in [-1.0, 1.0]:
-				var cz: float = q.z + e * (CityMap.STREET_W * .5 + CityMap.WALK * .5)
-				var n := int(a.w / 1.0)
-				for k in n: strip.call(a.x - a.w * .5 + (k + .5) * a.w / n, cz, .5, 2.4, white)
-				strip.call(a.x - e * a.w * .25, cz + e * 2.0, a.w * .46, .35, white)
+	for n: Dictionary in nodes:
+		var a: Dictionary = CityMap.AVENUES[n.ave]
+		for e: float in [-1.0, 1.0]:
+			var cz: float = n.z + e * (CityMap.STREET_W * .5 + CityMap.WALK * .5)
+			for k in int(a.w): strip.call(a.x - a.w * .5 + (k + .5) * a.w / int(a.w), cz, .5, 2.4, white)
+			strip.call(a.x - e * a.w * .25, cz + e * 2.0, a.w * .46, .35, white)
+			var cx: float = a.x + e * (a.w * .5 + CityMap.WALK * .5)
+			if _road(cx + e * 3.0, n.z): for k in 9: strip.call(cx, n.z - 4.0 + k, 2.4, .5, white)
 	for q in CityMap.STREETS:
-		var x := CityMap.WEST - 20.0
-		while x < 74.0:
-			var cross := false
-			for a in CityMap.AVENUES: if absf(x - a.x) < a.w * .5 + 5.0: cross = true
-			if not cross: strip.call(x, q.z, 1.8, .11, yellow)
+		var x: float = q.x0 - (20.0 if q.x0 < -1080.0 else 0.0)
+		while x < q.x1 - 6.0:
+			if not nodes.any(func(n: Dictionary) -> bool: return absf(n.z - q.z) < 1.0 and absf(n.x - x) < n.w * .5 + 5.0): strip.call(x, q.z, 1.8, .11, yellow)
 			x += 3.2
-		for a in CityMap.AVENUES:
-			for e: float in [-1.0, 1.0]:
-				if a.x + e * 8 > 80.0: continue
-				var cx: float = a.x + e * (a.w * .5 + CityMap.WALK * .5)
-				for k in 9: strip.call(cx, q.z - 4.0 + k, 2.4, .5, white)
 	# Oil stains where cars stop, patches where the road was dug up.
 	var r := RandomNumberGenerator.new(); r.seed = 41
-	for k in 160:
-		var a: Dictionary = CityMap.AVENUES[r.randi() % 3]
-		strip.call(a.x + r.randf_range(-.4, .4) * a.w, r.randf_range(-20, 350), r.randf_range(.6, 2.6), r.randf_range(.8, 4.0), Shape.tint("3a393c", r.randf_range(.7, 1.2)))
+	for k in 420:
+		var a: Dictionary = CityMap.AVENUES[r.randi() % CityMap.AVENUES.size()]; strip.call(a.x + r.randf_range(-.4, .4) * a.w, r.randf_range(a.z0, a.z1), r.randf_range(.6, 2.6), r.randf_range(.8, 4.0), Shape.tint("3a393c", r.randf_range(.7, 1.2)))
+		var t: Dictionary = CityMap.STREETS[r.randi() % CityMap.STREETS.size()]; strip.call(r.randf_range(t.x0, t.x1 - 4.0), t.z + r.randf_range(-3.6, 3.6), r.randf_range(.8, 4.0), r.randf_range(.6, 1.8), Shape.tint("3a393c", r.randf_range(.7, 1.2)))
+	return out
+
+## Sea walls, bridge rails, pilings, the quay. Solids keep people and cars out of the water.
+static func shores() -> Array[Shape]:
+	var out: Array[Shape] = []; var stone := Shape.tint("a89f8c"); var steel := Shape.tint("8a9a98")
+	var edge := func(a: Vector3, b: Vector3, n: Vector3) -> void:  # n points at the water
+		var len := a.distance_to(b); var d := (b - a) / len; var t := 0.0
+		while t < len:
+			var u := minf(12.0, len - t); var m := a + d * (t + u * .5); t += u
+			var kind := CityMap.kind_at(m.x - n.x * .6, m.z - n.z * .6); if CityMap.kind_at(m.x + n.x * 1.5, m.z + n.z * 1.5) != "water": continue
+			var s := Shape.new(); var size := Vector3(absf(d.x) * u + absf(n.x) * .5, 0, absf(d.z) * u + absf(n.z) * .5)
+			s.box("concrete", m + n * .1 + Vector3(0, -.75, 0), size + Vector3(0, 2.3, 0), stone, "xXzZY", false, .5); s.solid(m + Vector3(0, .8, 0), size + Vector3(0, 1.6, 0))
+			if kind == "quay": for k in 3: var p := m + d * (k - 1) * u * .33 + n * .5; s.rod("bark", p + Vector3(0, -2.0, 0), p + Vector3(0, 1.0, 0), .16, .15, 8, Shape.tint("5a4a3c"))
+			out.append(s)
+	for q: Rect2 in CityData.WATER:
+		var c0 := q.position; var c1 := q.end
+		if q.size.x > q.size.y or q.position.x < -1000.0: edge.call(Vector3(-1112, 0, c0.y), Vector3(-640, 0, c0.y), Vector3(0, 0, 1)); edge.call(Vector3(-1112, 0, c1.y), Vector3(-640, 0, c1.y), Vector3(0, 0, -1))
+		else: edge.call(Vector3(c1.x, 0, -60), Vector3(c1.x, 0, 396), Vector3(-1, 0, 0)); edge.call(Vector3(c0.x, 0, -178), Vector3(c0.x, 0, CityData.RIVER.x), Vector3(1, 0, 0)); edge.call(Vector3(c0.x, 0, CityData.RIVER.y), Vector3(c0.x, 0, 498), Vector3(1, 0, 0))
+	# Bridges: the causeway, and four over the river.
+	var deck := func(a: Vector3, b: Vector3, half: float, name: String) -> void:
+		var len := a.distance_to(b); var d := (b - a) / len; var side := Vector3(-d.z, 0, d.x); var t := 0.0
+		while t < len - .1:
+			var u := minf(16.0, len - t); var p := a + d * t; var q := p + d * u; var m := (p + q) * .5; t += u; var s := Shape.new(); var x := absf(d.x) > .5
+			s.box("concrete", m + Vector3(0, -.42, 0), Vector3(u if x else half * 2 + .3, .55, half * 2 + .3 if x else u), Shape.tint("9a9488"), "xXzZy"); s.solid(m + Vector3(0, .9, 0) + side * (half + .1), Vector3(u if x else .2, 1.8, .2 if x else u)); s.solid(m + Vector3(0, .9, 0) - side * (half + .1), Vector3(u if x else .2, 1.8, .2 if x else u))
+			for e: float in [-1.0, 1.0]:
+				var o := side * e * (half + .05); s.box("concrete", m + o + Vector3(0, .22, 0), Vector3(u if x else .28, .44, .28 if x else u), Shape.tint("b8b0a0")); for h: float in [.72, 1.02]: s.rod("metal", p + o + Vector3(0, h, 0), q + o + Vector3(0, h, 0), .035, .035, 5, steel, false)
+				for k in 6: var z := p + d * (k * u / 6.0) + o; s.box("metal", z + Vector3(0, .74, 0), Vector3(.07, .62, .07), steel)
+				s.rod("concrete", p + side * e * half * .7 + Vector3(0, -3.2, 0), p + side * e * half * .7 + Vector3(0, -.6, 0), .5, .5, 8, Shape.tint("8a8478"))
+			out.append(s)
+		if name == "river":  # a little bridge-tender's house, and lamps that flash when it lifts
+			var s := Shape.new(); var at := a.lerp(b, .5) + side * (half + 1.6); s.rod("concrete", at + Vector3(0, -3, 0), at, 1.2, 1.2, 10, Shape.tint("8a8478")); s.box("plaster", at + Vector3(0, 1.4, 0), Vector3(2.4, 2.8, 2.4), Shape.tint("d8cdb0")); HomeArt.hip(_at(s, at), Rect2(-1.2, -1.2, 2.4, 2.4), 2.8, .9, .35, "rooftile", Shape.tint("b0603c"), Shape.tint("e8e0cc")); s.xf = Transform3D.IDENTITY; out.append(s)
+	deck.call(Vector3(-640, 0, 110), Vector3(-396, 0, 110), CityMap.STREET_W * .5 + CityMap.WALK, "bay")
+	for a in CityMap.AVENUES: if a.x < -700.0: deck.call(Vector3(a.x, 0, 241), Vector3(a.x, 0, 281), a.w * .5 + CityMap.WALK, "river")
+	return out
+
+static func _at(s: Shape, p: Vector3) -> Shape:
+	s.xf = Transform3D(Basis.IDENTITY, p); return s
+
+## The highway on stilts: deck, parapets, columns, and the dark strip under it.
+static func highway() -> Array[Shape]:
+	var out: Array[Shape] = []; var con := Shape.tint("a49c8e"); var x := CityData.RAIL_X; var z := -190.0; var y := 7.2
+	while z < 510.0:
+		var s := Shape.new(); var m := z + 15.0
+		s.box("concrete", Vector3(x, y, m), Vector3(17.0, .9, 30.0), con, "xXyY", false, .5); s.quad("asphalt", Vector3(x - 8.0, y + .47, m + 15), Vector3(x + 8.0, y + .47, m + 15), Vector3(x + 8.0, y + .47, m - 15), Vector3(x - 8.0, y + .47, m - 15), Shape.tint("6a686e"))
+		for e: float in [-1.0, 1.0]: s.box("concrete", Vector3(x + e * 8.3, y + .9, m), Vector3(.3, 1.0, 30.0), con, "xXY"); s.box("concrete", Vector3(x + e * 5.0, y - .8, m), Vector3(.9, .8, 30.0), con, "xXy", false, .5)
+		var at := z + 2.0; var clear := true
+		for t in CityMap.STREETS: if t.x0 < x and t.x1 > x and absf(t.z - at) < 10.0: clear = false
+		if not clear: at += 11.5
+		if not CityMap.in_water(x, at):
+			s.box("concrete", Vector3(x, y - 1.35, at), Vector3(15.0, 1.1, 1.4), con, "xXyzZ", false, .7)
+			for e: float in [-1.0, 1.0]: s.rod("concrete", Vector3(x + e * 5.2, 0, at), Vector3(x + e * 5.2, y - 1.8, at), .62, .62, 12, con, false); s.solid(Vector3(x + e * 5.2, 1.5, at), Vector3(1.1, 3, 1.1))
+			var r := RandomNumberGenerator.new(); r.seed = int(at)  # names on the columns
+			var tag: String = ["REY 305", "SMOKE", "TONE", "LIL D", "CRES", "MUTTI"][r.randi() % 6]; var old := s.xf; s.xf = Transform3D(Basis(Vector3.UP, PI * .5 * (r.randi() % 4)), Vector3(x + 5.2, 0, at)); StrokeFont.draw(s, "concrete", tag, Vector3(0, 1.5, .65), .34, .035, Shape.tint(["b83a5a", "2a6aa8", "1c1c20", "c8a030"][r.randi() % 4])); s.xf = old
+		out.append(s); z += 30.0
+	return out
+
+static func boat(kind: int, r: RandomNumberGenerator) -> Shape:
+	var s := Shape.new(); var hull := Shape.tint(["e8e4d8", "3a5a78", "d8d0b8", "5a7a68", "8a3a34"][r.randi() % 5]); var L: float = [7.0, 9.5, 12.0][kind]; var w := L * .16; var white := Shape.tint("e4e0d4")
+	var ring := []; for k in 9: var t := k / 8.0; ring.append([lerpf(-L * .5, L * .5, t), w * (1.0 if t < .55 else sqrt(maxf(0.0, 1.0 - pow((t - .55) / .45, 2.0))))])
+	for k in 8:
+		for e: float in [-1.0, 1.0]:
+			var a := Vector3(ring[k][1] * e, .75 + ring[k][0] * .03, -ring[k][0]); var b := Vector3(ring[k + 1][1] * e, .75 + ring[k + 1][0] * .03, -ring[k + 1][0]); var a1 := Vector3(a.x * .55, -.4, a.z); var b1 := Vector3(b.x * .55, -.4, b.z)
+			if e < 0: s.quad("i.label", b1, a1, a, b, hull)
+			else: s.quad("i.label", a1, b1, b, a, hull)
+		s.quad("wood", Vector3(-ring[k][1], .62, -ring[k][0]), Vector3(ring[k][1], .62, -ring[k][0]), Vector3(ring[k + 1][1] + .001, .62, -ring[k + 1][0]), Vector3(-ring[k + 1][1], .62, -ring[k + 1][0]), Shape.tint("b09468"))
+	s.box("i.label", Vector3(0, .15, L * .5), Vector3(w * 1.7, 1.1, .08), hull)
+	match kind:
+		0: s.box("i.label", Vector3(0, 1.0, .4), Vector3(w * 1.2, .7, 1.2), white); s.quad("glass", Vector3(-w * .6, 1.3, -.2), Vector3(w * .6, 1.3, -.2), Vector3(w * .5, 1.8, .1), Vector3(-w * .5, 1.8, .1), Color.WHITE); s.box("metal", Vector3(0, .7, L * .5 + .25), Vector3(.45, 1.1, .4), Shape.tint("2a2a2c"))
+		1: s.rod("metal", Vector3(0, .6, -.6), Vector3(0, 11.0, -.6), .07, .05, 6, white); s.rod("metal", Vector3(0, 1.8, -.6), Vector3(0, 1.7, L * .42), .05, .05, 6, white); s.rod("fabric", Vector3(0, 1.95, -.4), Vector3(0, 1.85, L * .38), .16, .1, 7, Shape.tint("3a6a8a")); s.box("i.label", Vector3(0, .9, -.8), Vector3(w * 1.1, .6, 2.6), white); for q: float in [-L * .48, L * .48]: s.rod("metal", Vector3(0, 10.9, -.6), Vector3(0, .8, q), .008, .008, 3, Shape.tint("8a8a8a"), false)
+		2: s.box("i.label", Vector3(0, 1.7, -L * .12), Vector3(w * 1.3, 2.2, 3.0), white); s.box("i.label", Vector3(0, 2.9, -L * .12), Vector3(w * 1.6, .12, 3.6), Shape.tint("8a3a34")); s.box("window", Vector3(0, 2.1, -L * .12 - 1.52), Vector3(w * 1.1, .7, .02), Shape.tint("8a867c"), "z"); s.rod("metal", Vector3(0, 2.9, 0), Vector3(0, 6.5, .6), .06, .04, 5, Shape.tint("6a6e68")); for k in 6: s.box("wood", Vector3(w * (.4 if k % 2 else -.4), .85 + (k / 2) * .36, L * .28), Vector3(.7, .34, .9), Shape.tint("9a8260"))
+	return s
+
+static func barricade() -> Shape:
+	var s := Shape.new()
+	for k in 3: s.box("wood", Vector3(0, .55 + k * .38, 0), Vector3(3.0, .24, .05), Shape.tint("e4dfd0")); for q in 5: s.box("wood", Vector3(-1.2 + q * .6, .55 + k * .38, .03), Vector3(.26, .24, .01), Shape.tint("d86a28"), "Z")
+	for e: float in [-1.3, 1.3]: s.box("wood", Vector3(e, .75, 0), Vector3(.09, 1.5, .09), Shape.tint("8a7a60")); s.box("wood", Vector3(e, .05, 0), Vector3(.09, .09, 1.1), Shape.tint("8a7a60"))
+	s.rod("i.label", Vector3(1.3, 1.55, 0), Vector3(1.3, 1.78, 0), .1, .1, 8, Shape.tint("ffb030", 1.0, .7)); s.solids.append([Transform3D(Basis.IDENTITY, Vector3(0, .8, 0)), Vector3(3.0, 1.6, .3)])
 	return s
 
 static func palm(r: RandomNumberGenerator) -> Dictionary:
@@ -202,6 +298,12 @@ static func small(kind: String) -> Shape:
 			s.rod("metal", Vector3.ZERO, Vector3(0, .85, 0), .27, .3, 12, Shape.tint("5a7060")); s.rod("metal", Vector3(0, .85, 0), Vector3(0, 1.02, 0), .31, .16, 12, Shape.tint("48584c")); s.solids.append([Transform3D(Basis.IDENTITY, Vector3(0, .5, 0)), Vector3(.5, 1, .5)])
 		"hydrant":
 			s.rod("metal", Vector3.ZERO, Vector3(0, .55, 0), .12, .11, 9, Shape.tint("c8a02c")); s.rod("metal", Vector3(0, .55, 0), Vector3(0, .72, 0), .14, .04, 9, Shape.tint("c8a02c")); s.rod("metal", Vector3(-.2, .42, 0), Vector3(.2, .42, 0), .055, .055, 7, Shape.tint("a88420")); s.solids.append([Transform3D(Basis.IDENTITY, Vector3(0, .4, 0)), Vector3(.3, .8, .3)])
+		"mailbox": s.box("metal", Vector3(0, .75, 0), Vector3(.5, .75, .5), Shape.tint("24447a")); s.rod("metal", Vector3(-.25, 1.12, 0), Vector3(.25, 1.12, 0), .25, .25, 14, Shape.tint("24447a")); for x: float in [-.2, .2]: for z: float in [-.2, .2]: s.box("metal", Vector3(x, .19, z), Vector3(.05, .38, .05), Shape.tint("1c3258")); s.box("i.label", Vector3(0, .85, .255), Vector3(.3, .16, .01), Shape.tint("e4e0d4"), "Z"); s.solids.append([Transform3D(Basis.IDENTITY, Vector3(0, .6, 0)), Vector3(.5, 1.2, .5)])
+		"stop": s.rod("metal", Vector3.ZERO, Vector3(0, 2.6, 0), .035, .035, 6, Shape.tint("8a8e88")); s.box("metal", Vector3(0, 2.4, 0), Vector3(.5, .6, .03), Shape.tint("2a5a8a")); StrokeFont.draw(s, "i.label", "BUS", Vector3(0, 2.45, .02), .18, .016, Shape.tint("f0ece0")); StrokeFont.draw(s, "i.label", "BUS", Vector3(0, 2.45, -.02), .18, .016, Shape.tint("f0ece0"))
+		"domino":
+			s.box("i.wood", Vector3(0, .74, 0), Vector3(1.0, .05, 1.0), Shape.tint("e0d4b8")); s.rod("metal", Vector3.ZERO, Vector3(0, .74, 0), .06, .06, 7, Shape.tint("3a3c3a")); for k in 9: s.box("i.label", Vector3(-.3 + (k % 5) * .13, .775, -.1 + (k / 5) * .16 + (k % 2) * .05), Vector3(.05, .016, .1) if k % 2 else Vector3(.1, .016, .05), Shape.tint("f0ece0"))
+			for k in 4: var a := k * PI * .5; var c := Vector3(sin(a), 0, cos(a)) * .85; s.box("wood", c + Vector3(0, .44, 0), Vector3(.42, .05, .42), Shape.tint("8a5a34")); for e: float in [-.17, .17]: for q: float in [-.17, .17]: s.box("wood", c + Vector3(e, .22, q), Vector3(.04, .44, .04), Shape.tint("6a4428"))
+			s.solids.append([Transform3D(Basis.IDENTITY, Vector3(0, .4, 0)), Vector3(1.0, .8, 1.0)])
 		"pole":
 			s.rod("bark", Vector3.ZERO, Vector3(0, 9.5, 0), .16, .11, 7, Shape.tint("5f4c3a")); s.box("wood", Vector3(0, 8.9, 0), Vector3(2.4, .12, .1), Shape.tint("5a4736")); s.rod("metal", Vector3(.35, 7.4, .1), Vector3(.35, 8.3, .1), .22, .22, 9, Shape.tint("8a9090"))
 			for x: float in [-1.0, 0.0, 1.0]: s.rod("label", Vector3(x, 8.95, 0), Vector3(x, 9.1, 0), .04, .03, 6, Shape.tint("4a6a5a"))

@@ -75,20 +75,27 @@ func rod(mat: String, a: Vector3, b: Vector3, r0: float, r1: float, seg: int, co
 func tube(mat: String, points: Array, r: float, col: Color, seg := 5) -> void:
 	for k in points.size() - 1: rod(mat, points[k], points[k + 1], r, r, seg, col, false)
 
-func mesh(only := "") -> ArrayMesh:
-	var m := ArrayMesh.new()
+var baked := {}
+## The slow half of making a mesh. Safe on a worker thread.
+func bake() -> Shape:
 	for key: String in parts:
-		if only != "" and key != only: continue
 		var p: Part = parts[key]
-		if p.v.is_empty(): continue
+		if p.v.is_empty() or baked.has(key): continue
 		var a := []; a.resize(Mesh.ARRAY_MAX)
 		a[Mesh.ARRAY_VERTEX] = p.v; a[Mesh.ARRAY_NORMAL] = p.n; a[Mesh.ARRAY_TEX_UV] = p.uv; a[Mesh.ARRAY_TEX_UV2] = p.uv2; a[Mesh.ARRAY_COLOR] = p.c; a[Mesh.ARRAY_INDEX] = p.i
-		var tan := PackedFloat32Array(); tan.resize(p.v.size() * 4)
+		var tan := PackedFloat32Array(); tan.resize(p.v.size() * 4); var last := Vector3.ZERO; var t := Vector3.RIGHT
 		for k in p.v.size():
-			var n := p.n[k]; var t := (Vector3.UP if absf(n.y) < .9 else Vector3.BACK).cross(n).normalized()
+			var n := p.n[k]
+			if n != last: last = n; t = (Vector3.UP if absf(n.y) < .9 else Vector3.BACK).cross(n).normalized()
 			tan[k * 4] = t.x; tan[k * 4 + 1] = t.y; tan[k * 4 + 2] = t.z; tan[k * 4 + 3] = 1.0
-		a[Mesh.ARRAY_TANGENT] = tan
-		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+		a[Mesh.ARRAY_TANGENT] = tan; baked[key] = a
+	return self
+
+func mesh(only := "") -> ArrayMesh:
+	var m := ArrayMesh.new(); bake()
+	for key: String in baked:
+		if only != "" and key != only: continue
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, baked[key])
 		m.surface_set_material(m.get_surface_count() - 1, Mats.get_mat(key))
 	return m
 

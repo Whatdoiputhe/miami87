@@ -38,20 +38,37 @@ func blob() -> MeshInstance3D:
 	var b := MeshInstance3D.new(); b.mesh = _blob; b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; b.layers = 3
 	return b
 
+## Cars at the kerb and in driveways. Only those nearby have a body.
 func _park() -> void:
-	var r := RandomNumberGenerator.new(); r.seed = 1987
-	for a: Array in [[1, -1.0, 4.85], [1, 1.0, 4.85], [2, -1.0, 4.0], [2, 1.0, 4.0]]:
-		var z := 16.0
-		while z < 322.0:
-			z += 6.4
-			var bad: bool = r.randf() > .34 or (a[0] == 1 and a[1] > 0 and absf(z - 72.0) < 9.0)
-			for s in CityMap.STREETS: if absf(z - s.z) < 14.0: bad = true
-			if bad: continue
-			parked.append([Vector3(CityMap.AVENUES[a[0]].x + a[1] * a[2], 0, z), PI if a[1] < 0 else 0.0, ["sedan", "wagon", "coupe", "compact", "pickup", "sedan", "van"][r.randi() % 7], r.randi() % 8])
-	for i in 2:
-		for k in 9:
-			if r.randf() < .6: parked.append([Vector3(CityMap.alley_x(i) + 6.3, 0, 20.0 + k * 34.0), PI * .5, ["sedan", "van", "pickup", "coupe"][r.randi() % 4], r.randi() % 8])
-	for i in parked.size(): car("p%d" % i, parked[i][2], parked[i][3], parked[i][0], parked[i][1], 0.0, false)
+	var r := RandomNumberGenerator.new(); r.seed = 1987; var types := ["sedan", "wagon", "coupe", "compact", "pickup", "sedan", "van"]
+	for a in CityMap.AVENUES.size():
+		var av: Dictionary = CityMap.AVENUES[a]; if av.lanes > 1: continue
+		for e: float in [-1.0, 1.0]:
+			var z: float = maxf(av.z0 + 4.0, -20.0 if a < 5 else -200.0)
+			while z < av.z1 - 14.0:
+				z += 6.4
+				var bad: bool = r.randf() > .34 or a == 1 and e > 0 and absf(z - 72.0) < 9.0 or CityMap.in_water(av.x, z, 6.0)
+				for s in CityMap.STREETS: if absf(z - s.z) < 14.0 and av.x > s.x0 - 1.0 and av.x < s.x1 + 1.0: bad = true
+				if bad: continue
+				parked.append([Vector3(av.x + e * (av.w * .5 - 1.1), 0, z), PI if e < 0 else 0.0, types[r.randi() % 7], r.randi() % 8])
+	for l: Dictionary in CityData.ALLEYS:
+		var z: float = l.z0 + 20.0
+		while z < l.z1 - 8.0:
+			if r.randf() < .5: parked.append([Vector3(l.x + (6.3 if l.x == 30.5 else 5.6), 0, z), PI * .5, ["sedan", "van", "pickup", "coupe"][r.randi() % 4], r.randi() % 8])
+			z += 34.0
+	for b in map.buildings:
+		if b.style == "motel":  # one car to a room, for about half of them
+			for k in int((b.width - 6.0) / 2.9): if r.randf() < .45: parked.append([CityMap.local(b, 7.8 + k * 2.9, -4.6), CityMap.heading(b, 0) + (PI if r.randf() < .3 else 0.0), types[r.randi() % 7], r.randi() % 8])
+		elif b.style in ["bungalow", "spanish", "duplex", "block", "shotgun"] and r.randf() < .5:
+			var m: float = (b.lot.y - b.lot.x - b.width) * .5; if m > 1.4: parked.append([CityMap.local(b, b.width + m * .5 + .3, -b.setback * .5 + .6), CityMap.heading(b, 0), types[r.randi() % 7], r.randi() % 8])
+		elif b.kind == "garage": for k in 2: parked.append([CityMap.local(b, 3.0 + k * (b.width - 7.0), -3.2), CityMap.heading(b, 0) + PI * r.randi_range(0, 1), types[r.randi() % 7], r.randi() % 8])
+
+func _curbs(eye: Vector3) -> void:
+	for i in range(_frame % 10, parked.size(), 10):
+		var key := "p%d" % i; var d := (parked[i][0] as Vector3).distance_squared_to(eye)
+		if cars.has(key):
+			if d > 210.0 * 210.0: cars[key].node.queue_free(); cars.erase(key)
+		elif d < 170.0 * 170.0: car(key, parked[i][2], parked[i][3], parked[i][0], parked[i][1], 0.0, false)
 
 func car(key: String, type: String, color: int, pos: Vector3, yaw: float, dt: float, brake: bool, blink := 0) -> Node3D:
 	var c: Dictionary
@@ -93,6 +110,7 @@ func update(dt: float, eye: Vector3) -> void:
 	_t += dt; _frame += 1; _scan -= dt
 	if _scan <= 0.0: _scan = .2; _pick(eye)
 	for id: int in people: _person(id, people[id], dt, eye)
+	_curbs(eye)
 	_traffic(dt, eye)
 	_police(dt, eye)
 

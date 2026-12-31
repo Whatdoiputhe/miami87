@@ -89,6 +89,10 @@ func tour() -> void:
 	var k := 0
 	for q: Array in [[9.0, Vector3(73.5, 0, 60), .5], [18.8, Vector3(80, 0, 230), 0.3], [22.0, Vector3(CityMap.AVENUES[1].x - 9.0, 0, 90), -.35], [23.0, Vector3(CityMap.alley_x(1), 0, 60), 0.0], [12.0, Vector3(120, 0, 120), 1.2], [21.0, Vector3(-15, 0, 215), -1.2]]:
 		await at(q[0], q[1], q[2], .02); g.player.first = true; await snap("tour%d" % k, 20); k += 1
+func city() -> void:
+	var k := 0
+	for q: Array in [[10.0, Vector3(-227, 0, 40), .4], [16.5, Vector3(-331, 0, 150), .5], [18.9, Vector3(-430, 0, 104), 1.45], [9.5, Vector3(-662, 0, 60), 1.0], [21.5, Vector3(-790, 0, 150), .15], [12.0, Vector3(-926, 0, -40), .3], [17.0, Vector3(-960, 0, 322), 1.3], [11.0, Vector3(-1042, 0, 420), .4], [22.0, Vector3(-868, 0, 60), 0.0], [15.0, Vector3(-740, 0, 234), 1.2], [13.0, Vector3(-815, 0, 400), -.4], [23.0, Vector3(-700, 0, 30), 0.0]]:
+		await at(q[0], q[1], q[2], .02); g.player.first = true; await snap("city%d" % k, 20); k += 1
 func rain() -> void:
 	await at(21.5, Vector3(CityMap.AVENUES[1].x - 9.0, 0, 90), -.35, .0); g.sim.weather.rain = 1.0; g.sim.weather.wetness = 1.0; g.sim.weather.cloud = 1.0; g.player.first = true; await snap("rain", 6)
 func rooms() -> void:

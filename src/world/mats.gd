@@ -1,7 +1,7 @@
 class_name Mats
 ## Shared materials. Names: "<texture>" outdoors, "i.<texture>" indoors, plus a few special ones.
 
-const SCALE := {"asphalt": .22, "concrete": .33, "plaster": .30, "tile": .55, "wood": .55, "carpet": .8, "grass": .35, "sand": .25, "brick": .8, "metal": .8, "ceiling": .5, "terrazzo": .7, "siding": .5, "bark": .9, "fabric": 1.2, "goods": 1.0, "label": .4}
+const SCALE := {"rooftile": .45, "shingle": .55, "block": .62, "wallpaper": 1.3, "stripes": 1.0, "lino": .8, "plank": .75, "asphalt": .22, "concrete": .33, "plaster": .30, "tile": .55, "wood": .55, "carpet": .8, "grass": .35, "sand": .25, "brick": .8, "metal": .8, "ceiling": .5, "terrazzo": .7, "siding": .5, "bark": .9, "fabric": 1.2, "goods": 1.0, "label": .4}
 static var _made := {}
 
 static func get_mat(key: String) -> Material:
@@ -34,7 +34,7 @@ static func get_mat(key: String) -> Material:
 			m.set_shader_parameter("indoor_ambient", 1.0 if indoor else 1.0)
 			m.set_shader_parameter("bump", .22 if t in ["plaster", "label", "fabric"] else .5)
 			if t == "goods": m.set_shader_parameter("raw", 1.0)
-			if indoor and t in ["tile", "terrazzo"]: m.set_shader_parameter("gloss", .55)
+			if indoor and t in ["tile", "terrazzo", "lino"]: m.set_shader_parameter("gloss", .55)
 	m.set_shader_parameter("noise_tex", noise)
 	_made[key] = m
 	return m

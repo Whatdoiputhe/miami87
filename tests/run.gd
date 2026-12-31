@@ -97,7 +97,7 @@ func t_map() -> void:
 	ok("every spot is inside its building", bad.is_empty(), bad.slice(0, 4)); ok("every spot can be walked to from the street", blocked.is_empty(), blocked.slice(0, 6))
 	var r2 := rng(3); var fails := 0
 	for i in 300:
-		var a := m.buildings[r2.randi() % 60]; var b := m.buildings[r2.randi() % 60]
+		var a := m.buildings[r2.randi() % m.buildings.size()]; var b := m.buildings[r2.randi() % m.buildings.size()]
 		var p := m.route(m.spot_pos(a, r2.randi() % a.plan.spots.size()), m.spot_pos(b, r2.randi() % b.plan.spots.size()))
 		if p.size() < 1: fails += 1
 	ok("300 random building-to-building routes", fails == 0, fails)
@@ -108,7 +108,7 @@ func t_map() -> void:
 
 func t_people() -> void:
 	var s := CitySim.new(5)
-	ok("residents", s.people.size() == CitySim.RESIDENTS)
+	between("residents", s.people.size(), 600, 900)
 	var minors := 0; var hs := []; var unlogged := 0
 	for n in s.people:
 		if n.minor or n.age < 18: minors += 1
@@ -138,7 +138,7 @@ func t_day() -> void:
 	print("     a day for %s, %s: %s" % [who.name, who.job, "; ".join(who.log.slice(-10))])
 	var lost := 0; var stuck := 0
 	for n in s.people:
-		if not is_finite(n.pos.x) or n.pos.x < -200 or n.pos.x > 175 or n.pos.z < -40 or n.pos.z > 370: lost += 1
+		if not is_finite(n.pos.x) or n.pos.x < -1115 or n.pos.x > 175 or n.pos.z < -170 or n.pos.z > 490 or n.place < 0 and not n.hidden and n.ride.is_empty() and CityMap.kind_at(n.pos.x, n.pos.z) == "water": lost += 1
 		if n.alarm != "" and n.alarm_t > 200: stuck += 1
 	ok("nobody left the map", lost == 0, lost); ok("nobody is stuck in alarm", stuck == 0, stuck)
 	ok("nobody phoned the police on a quiet day", s.stats.calls == 0, s.stats.calls)
@@ -167,7 +167,7 @@ func t_witness() -> void:
 	var bins := {}; var near := 0; var far := 0; var nn := 0; var nf := 0
 	var r := rng(8)
 	for k in 100:
-		var p := s._on_walk(r)
+		var p := s._on_walk(r, Vector3(-25 if k % 2 else -800, 0, 160))
 		for n in s.people:
 			var d := n.pos.distance_to(p); var w: int = s.map.barrier(n.pos, p).walls if d < 160 else 1
 			var pr := Senses.p_hear(Senses.heard_db(155, d, w + (1 if n.hidden else 0)), s.ambient(n.pos) + (14.0 if n.act == "sleep" else 0.0))

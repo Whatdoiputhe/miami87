@@ -284,7 +284,8 @@ func _drive(dt: float) -> void:
 					if not ok: car.transform = keep
 		if not ok: car.transform = was
 		car_v *= .94
-	car.position.x = clampf(car.position.x, CityMap.WEST + 1.5, 154.0); car.position.z = clampf(car.position.z, CityMap.NORTH + 2.0, CityMap.SOUTH - 2.0)
+	var beach := car.position.x > -520.0
+	car.position.x = clampf(car.position.x, CityMap.WEST + 1.5, 154.0); car.position.z = clampf(car.position.z, World.BEACH_N + 2.0 if beach else CityMap.NORTH + 2.0, World.BEACH_S - 2.0 if beach else CityMap.SOUTH - 2.0)
 	car.position.y = lerpf(car.position.y, StreetArt.ground(car.position), 1.0 - exp(-14.0 * dt))
 	st.gas = maxf(0.0, st.gas - absf(car_v) * dt * .000018)
 	_brake.visible = brk > .1 and car_v > .3 or hand

@@ -160,10 +160,56 @@ def label():
     n = noise(41, 1.5)
     return .95 + .015 * n, n * .1, .7 + 0 * n
 
+def rooftile():
+    """Barrel tile: half-round ridges running down the slope, overlapping in courses."""
+    x = X * 8 % 1; y = (Y * 6 + (np.floor(X * 8) % 2) * .15) % 1
+    h = np.sqrt(np.clip(1 - (x * 2 - 1) ** 2, 0, 1))
+    cell = (np.floor(X * 8) * 31 + np.floor(Y * 6) * 17).astype(int)
+    return .55 + .28 * h - .22 * (y < .10) + per_cell(cell, 60, .06) - .08 * np.clip(noise(61, 2, 1, 12), 0, 2), h * 5 - 3 * (y < .1), .85 + 0 * h
+
+def shingle():
+    g, cell = grid(6, 12, 1.4, True)
+    n = noise(62, .3, 30, 120)
+    return .60 + per_cell(cell, 63, .07) + .04 * n - .3 * g, -g * 2 + n * .4, .95 + 0 * n
+
+def block():
+    """Painted concrete block."""
+    g, cell = grid(3, 6, 2.0, True)
+    n = noise(64, .6, 15, 120)
+    return .83 + per_cell(cell, 65, .012) + .02 * n - .13 * g - .05 * np.clip(noise(66, 2.2, 1, 8) - .4, 0, 2), -g * 2.4 + n * .5, .9 + 0 * n
+
+def wallpaper():
+    a = np.full((N, N), .84)
+    for ox, oy in ((.25, .25), (.75, .75)):
+        dx, dy = (X - ox + .5) % 1 - .5, (Y - oy + .5) % 1 - .5
+        r, t = np.hypot(dx, dy), np.arctan2(dy, dx)
+        a = np.where(r < .085 + .035 * np.cos(5 * t), .70, a); a = np.where(r < .03, .95, a)
+        for q in (-1, 1): a = np.where((np.abs(dx - q * .10 - .06 * np.sin(dy * 9)) < .012) & (np.abs(dy) < .24), .74, a)
+        a = np.where((np.hypot((np.abs(dx) - .14) * 1.7, (np.abs(dy) - .13)) < .035), .73, a)
+    return a + .012 * noise(67, 1.5) - .05 * np.clip(noise(68, 2.3, 1, 7) - .8, 0, 2), 0 * a, .92 + 0 * a
+
+def stripes():
+    x = X * 8 % 1
+    return .86 - .10 * (x < .5) - .10 * (np.abs(x - .5) < .04) + .01 * noise(69, 1.5), 0 * x, .92 + 0 * x
+
+def lino():
+    g, cell = grid(4, 4, .8)
+    odd = ((np.floor(X * 4) + np.floor(Y * 4)) % 2)
+    n = noise(70, 1.2, 4, 80)
+    wear = np.clip(noise(71, 2.2, 1, 6), 0, 2) * .05
+    return .80 - .17 * odd + .025 * n - .12 * g - wear, -g, .45 + wear * 3
+
+def plank():
+    x = X * 8 % 1
+    e = np.clip(1 - np.minimum(x, 1 - x) * 32 / 2.2, 0, 1)
+    cell = np.floor(X * 8).astype(int)
+    s = gaussian_filter(np.random.default_rng(72).normal(size=(N, N)), (30, .8), mode="wrap") * 12
+    return .66 + .07 * s + per_cell(cell, 73, .06) - .38 * e, s * .3 - e * 3, .5 + 0 * x
+
 
 if __name__ == "__main__":
     out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
-    for fn in (asphalt, concrete, plaster, tile, wood, carpet, grass, sand, brick, metal, ceiling, terrazzo, siding, bark, fabric, goods, window, label):
+    for fn in (asphalt, concrete, plaster, tile, wood, carpet, grass, sand, brick, metal, ceiling, terrazzo, siding, bark, fabric, goods, window, label, rooftile, shingle, block, wallpaper, stripes, lino, plank):
         a, h, r = fn()
         if a.ndim == 2: a = np.repeat(a[..., None], 3, 2)
         img = np.clip(np.dstack([a, np.broadcast_to(r, (N, N))]), 0, 1)

@@ -24,6 +24,7 @@ var dumpsters: Array[Vector3] = []
 var domino: Array[Dictionary] = []   ## tables in the park on Calle Ocho
 var graph := AStar2D.new()
 var by_kind := {}
+var curtains := func(_b: Dictionary, o: Dictionary) -> bool: return o.habit > .5  ## open or drawn: the simulation says
 var by_area := {}
 var _cells := {}           ## buildings by 40 m square
 var _edges := {}           ## walking lines by 10 m square, for keeping things out of people's way
@@ -537,7 +538,10 @@ func barrier(a: Vector3, z: Vector3) -> Dictionary:
 			# Only the front is glass; side and back walls block sight.
 			var seen: bool = b.plan.glass or absf(u - b.plan.door) < (b.plan.gate * .5 if b.plan.has("gate") else .5)
 			if not seen: for d: Dictionary in b.doors: if absf(u - d.u) < .5: seen = true
-			if outer.y > 0.0 or u < .6 or u > b.room - .6 or not seen: clear = false
+			if outer.y > 0.0 or u < .6 or u > b.room - .6 or not seen:
+				clear = false
+				for o: Dictionary in b.plan.get("windows", []):  # an undrawn curtain
+					if not o.bath and curtains.call(b, o) and Geometry2D.segment_intersects_segment(inner, outer, o.m - o.along * o.half, o.m + o.along * o.half) != null: clear = true; break
 			for w: Dictionary in b.plan.walls:
 				var hit: Variant = Geometry2D.segment_intersects_segment(inner, outer, w.a, w.b)
 				if hit != null and not in_gap(w, hit): walls += 1; clear = false

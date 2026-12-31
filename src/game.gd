@@ -258,7 +258,7 @@ func _look() -> void:
 		if bi >= 0: _inside(sim.map.buildings[bi])
 		elif p.weapon == "hands":
 			for q in sim.map.buildings:
-				if q.outside.distance_to(p.pos) < 3.2 and q.door.distance_to(p.pos) < 1.9 and not sim.is_open(q): _add("Closed", q.door + Vector3(0, 1.2, 0), func() -> void: Sound.at("door_locked", q.door); hud.note("Closed until later.", 2.0))
+				if absf(q.door.x - p.pos.x) < 4.0 and q.kind != "apts" and q.outside.distance_to(p.pos) < 3.2 and q.door.distance_to(p.pos) < 1.9 and not sim.is_open(q): _add("Closed", q.door + Vector3(0, 1.2, 0), func() -> void: Sound.at("door_locked", q.door); hud.note("Closed until later.", 2.0))
 	if marks.near(p.pos, .9) > .3 and p.items.get("rags", 0) > 0: hint("scrub", "Hold %s to clean." % Settings.key_name("scrub"))
 	var best := 1e9; var look := player.look_dir(); var eye := player.cam.global_position
 	for a: Dictionary in acts:
@@ -279,7 +279,7 @@ func _inside(b: Dictionary) -> void:
 		var u: Dictionary = b.plan.units[p.unit]
 		if q.x < u.u0 or q.x > u.u1 or q.y < u.v0 or q.y > u.v1: return
 		for i: Dictionary in b.plan.items:
-			if i.u < u.u0 or i.u > u.u1 or i.v < u.v0 or i.v > u.v1 or Vector2(i.u, i.v).distance_to(q) > 2.8: continue
+			if i.u < u.u0 or i.u > u.u1 or i.v < u.v0 or i.v > u.v1 or Vector2(i.u, i.v).distance_to(q) > 1.9: continue
 			var at := CityMap.local(b, i.u, i.v, .8)
 			match i.k:
 				"bed": _add("Lie down", at, bed)
@@ -522,8 +522,8 @@ func guest_in(look: Dictionary, age := 45, door := false) -> void:
 	guest_out(); guest = Human.new(); add_child(guest); guest.dress(look); guest.elderly = 1.0 if age > 72 else .4 if age > 62 else 0.0; guest.habit = 1
 	var at := Vector3.INF
 	if door and story.at_home():
-		var b: Dictionary = sim.map.buildings[sim.player.home]; var u: Dictionary = b.plan.units[sim.player.unit]; var left: bool = absf(u.u0 - b.room * .5) < absf(u.u1 - b.room * .5)
-		var e: float = u.u0 if left else u.u1; var s := 1.0 if left else -1.0; at = CityMap.local(b, e + s * .5, u.v0 + 1.0); var me := CityMap.local(b, e + s * 2.0, u.v0 + 1.05); player.place(me, atan2(-(at.x - me.x), -(at.z - me.z))); player.pitch = -.04
+		var b: Dictionary = sim.map.buildings[sim.player.home]; var u: Dictionary = b.plan.units[sim.player.unit]; var q: Vector2 = u.door + u["in"] * .55; var me2: Vector2 = u.door + u["in"] * 1.95
+		at = CityMap.local(b, q.x, q.y); var me := CityMap.local(b, me2.x, me2.y); player.place(me, atan2(-(at.x - me.x), -(at.z - me.z))); player.pitch = -.04
 	else:
 		at = player.position + player.forward() * 1.6; var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(player.position + Vector3(0, 1, 0), at + player.forward() * .3 + Vector3(0, 1, 0), 1))
 		if hit: at = Vector3(hit.position.x, 0, hit.position.z) - player.forward() * .35
