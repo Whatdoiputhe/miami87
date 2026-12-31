@@ -56,7 +56,8 @@ func _boarding(sim: CitySim, i: int) -> bool:
 func _send(sim: CitySim) -> bool:
 	var p := sim.traffic.centre; var r: RandomNumberGenerator = sim.rng.traffic; var some := stops.filter(func(q: Dictionary) -> bool: return q.pos.distance_to(p) < 210.0)
 	if some.is_empty(): return false
-	var q: Dictionary = some[r.randi() % some.size()]; var l: Dictionary = sim.traffic.lanes[q.lane]; var best := -1; var bd := 1e9; var from := 9.0
+	some.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return x.pos.distance_to(p) < y.pos.distance_to(p))
+	var q: Dictionary = some[0 if r.randf() < .65 else r.randi() % some.size()]; var l: Dictionary = sim.traffic.lanes[q.lane]; var best := -1; var bd := 1e9; var from := 9.0
 	for i in sim.traffic.lanes.size():
 		var m: Dictionary = sim.traffic.lanes[i]
 		if m.axis != 0 or m.dir != l.dir or absf(m.a.x - l.a.x) > .6 or m.sib >= 0 and not m.outer or (q.pos.z - m.a.z) * l.dir < 0.0: continue

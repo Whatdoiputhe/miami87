@@ -24,7 +24,7 @@ func live(kind: String, seed_: int, most: int) -> void:
 		if what == "SERIAL" and log.serial < 0: log.serial = day
 		if what == "ARREST": log.arrest += 1
 		if what == "BODY_FOUND": log.found += 1
-		if what == "DETECTIVE": log.asked += 1; s.cases.printed["-1"] = true; s.cases.interviews.append({"who": -1, "time": s.clock.seconds, "result": "questioned"}); s.cases.orders = s.cases.orders.filter(func(o: Dictionary) -> bool: return o.who >= 0))
+		if what == "DETECTIVE": log.asked += 1; s.cases.printed["-1"] = true; s.cases.soles.append(s.player.pair); s.cases.interviews.append({"who": -1, "time": s.clock.seconds, "result": "questioned"}); s.cases.orders = s.cases.orders.filter(func(o: Dictionary) -> bool: return o.who >= 0))
 	var kills := 0; var gap: int = GAP[kind]; var checked := 0
 	while s.clock.day_index() < most and log.warrant < 0 and s.over == "":
 		for d in maxi(1, gap - 1 + r.randi_range(-gap / 4, gap / 4)):
@@ -52,7 +52,17 @@ func _kill(s: CitySim, r: RandomNumberGenerator, kind: String) -> void:
 	if pool.is_empty(): return
 	var v: Npc = pool[r.randi() % pool.size()]; s.player.pos = v.pos + Vector3(.8, 0, 0); s.player.blood = 0.0
 	s.player.weapon = "pistol" if kind == "careless" else ["knife", "hammer", "hands"][r.randi() % 3]
+	s.player.gloves = kind != "careless" and r.randf() < .5
+	if r.randf() < .3 and v.home >= 0:  # some of them came along of their own accord
+		for i in 8: if s.lure.idle() and s.lure.may(s, v, "walk"): s.lure.ask(s, v.id, "walk")
+		for i in 500: if not s.lure.idle(): s.tick()
+		if v.alarm != "" or v.hidden: return
+		s.player.pos = v.pos + Vector3(.8, 0, 0)
 	for i in 9: if v.alive and not v.gone: s.attack(v.id, s.player.weapon, 1.2)
+	if r.randf() < .3: s.trace("footprint", v.pos, v.incident, .4, {"owner": -1, "pair": s.player.pair})
+	if kind != "careless":
+		for i in 20: s.wipe(.05)
+		if r.randf() < .3: s.player.pairs = ["work boots"] if s.player.pair != "work boots" else ["canvas sneakers"]; s.player.pair = s.player.pairs[0]
 	if kind != "careless" and not v.alive: v.stash = ["dumpster", "ocean", ""][r.randi() % 3]
 	s.player.blood = 0.0; s.player.weapon_out = false; s.player.pos = s.home_pos(-1); s.police.pursuing = false
 

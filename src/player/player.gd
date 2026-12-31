@@ -235,7 +235,7 @@ func rider(n: Npc, dt: float) -> void:
 		return
 	if _guest_id != n.id:
 		if _guest: _guest.queue_free()
-		_guest = Human.new(); (_ride.sprung as Node3D).add_child(_guest); _guest_id = n.id; _guest.dress(n.look); _guest.position = Vector3(.4, _car_art.eye.y - 1.40, _car_art.eye.z + .02)
+		_guest = Human.new(); (_ride.sprung as Node3D).add_child(_guest); _guest_id = n.id; _guest.dress(n.look); _guest.position = Vector3(.4, _car_art.eye.y - 1.32, _car_art.eye.z + .02)
 	_guest.act("sit"); _guest.animate(dt, 0.0)
 
 func leave_car() -> bool:

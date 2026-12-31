@@ -262,7 +262,7 @@ var _edge_t := 0.0
 func _edges(dt: float) -> void:
 	_edge_t -= dt
 	if _edge_t > 0.0 or not player.control or hud.busy() or sim.police.pursuing or CityMap.aloft(player.position): return
-	var at := player.car.position if player.driving else player.position; var f := -(player.car.global_basis.z if player.driving else player.global_basis.z); var near := 4.5 if player.driving else 1.6; var beach := at.x > -520.0
+	var at := player.car.position if player.driving else player.position; var f := -(player.car.global_basis.z if player.driving else Vector3(player.forward()) * -1.0); var near := 4.5 if player.driving else 1.6; var beach := at.x > -520.0
 	if not player.driving and sim.player.speed < .2 and not Input.is_action_pressed("forward"): return
 	var side := "up" if beach and at.z < World.BEACH_N + near and f.z < -.5 else "down" if beach and at.z > World.BEACH_S - near and f.z > .5 else "west" if at.x < CityMap.WEST + near + 1.0 and f.x < -.5 else "uptown" if not beach and at.z < CityMap.NORTH + near and f.z < -.5 else "bay" if not beach and at.z > CityMap.SOUTH - near and f.z > .5 else ""
 	if side != "": _edge_t = 40.0; hud.say("", EDGE[side][randi() % EDGE[side].size()])

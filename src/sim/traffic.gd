@@ -111,6 +111,7 @@ func spawn(rng: RandomNumberGenerator, lane := -1, s := 0.0, drunk_odds := 0.0) 
 		"polite": {"normal": .4, "aggressive": .1, "timid": .7, "elderly": .6, "drunk": .1}[mood], "choice": -1, "wait": 0.0, "pos": l.a, "heading": 0.0, "shift": 0.0, "shift_s": 0.0, "from_pos": l.a, "brake": false, "blink": 0, "len": 5.2}
 	next_id += 1
 	var d: Vector3 = l.b - l.a
+	c.pos = l.a + d.normalized() * s
 	c.heading = atan2(-d.x, -d.z)
 	_choose(c, rng)
 	cars.append(c); l.cars.append(c); _sort(l.cars)

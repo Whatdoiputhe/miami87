@@ -410,3 +410,15 @@ func front() -> void:  # the paper on four kinds of day
 		if d == 96: m.report("serial", {})
 		m.step_day(g.sim, r)
 		if d in [5, 20, 96, 150]: g.hud.newspaper(m.editions[-1], m); await snap("front_%03d" % d, 5); g.hud.close()
+
+## Somebody beside him: on the pavement, in the other seat, from outside.
+func led() -> void:
+	var s := g.sim; await at(20.5, Vector3(-27.7, 0, 60), 0.0); var n: Npc = null
+	for q in s.people: if q.place < 0 and not q.hidden and q.alarm == "" and not q.minor and q.home >= 0 and q.act not in ["gone", "away", "sleep"]: n = q; break
+	n.pos = g.player.position + Vector3(1.0, 0, -.6); n.path.clear(); n.trust = 1.0; n.social = 1.0; n.fear = 0.0; s.player.car_pos = g.player.position + Vector3(4, 0, 6); g.player.car.position = s.player.car_pos + Vector3(0, .02, 0)
+	var res := {"yes": false}; for i in 40: if not res.yes: s.lure.asked.clear(); res = s.lure.ask(s, n.id, "ride")
+	Input.action_press("forward"); for i in 70: await get_tree().process_frame
+	await snap("beside", 4); Input.action_release("forward"); g.player.position = g.player.car.position + Vector3(2, 0, 0); for i in 60: await get_tree().process_frame
+	g.player.enter_car(); for i in 40: await get_tree().process_frame
+	g.player.first = true; g.player.yaw = g.player.car.rotation.y - .75; await snap("seat", 30); g.player.yaw = g.player.car.rotation.y - .2; await snap("seat2", 30)
+	g.player.first = false; g.player.yaw = g.player.car.rotation.y + 2.6; await snap("outside", 40)

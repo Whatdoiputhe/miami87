@@ -77,7 +77,14 @@ func part(sim: CitySim, well: bool) -> void:
 func walk(sim: CitySim, n: Npc, dt: float) -> void:
 	var p := sim.player; n.until = sim.clock.seconds + 600.0
 	if in_car: n.pos = p.pos; n.hidden = true; return
-	var d := n.pos.distance_to(p.pos)
+	var at := p.pos; var beside := false
+	if p.speed > .5 and sim.map.building_at(p.pos) < 0:  # shoulder to shoulder, on whichever side has pavement
+		for s: float in [1.0, -1.0]:
+			var q := p.pos + Vector3(cos(p.heading), 0, -sin(p.heading)) * .85 * s + Vector3(-sin(p.heading), 0, -cos(p.heading)) * .5
+			if not beside and CityMap.kind_at(q.x, q.z) == CityMap.kind_at(p.pos.x, p.pos.z) and sim.map.building_at(q) < 0: at = q; beside = true
+	var d := n.pos.distance_to(at)
+	if beside and d < 4.0:
+		if d > .15: n.path = PackedVector3Array([n.pos, at]); n.path_i = 1; n.speed = clampf(p.speed + (d - .3) * 1.2, .2, 2.8 if n.age < 60 else 2.05); n.pose = ""; n.place = -1; return
 	if d > 2.0 and (n.path_i >= n.path.size() or n.path[-1].distance_to(p.pos) > 1.8) and int(sim.ticks / 3) % 4 == n.id % 4:
 		n.path = sim.map.route(n.pos, p.pos); n.path_i = 0; if n.path.size() > 1 and n.path[-1].distance_to(n.path[-2]) > 1.3: n.path[-1] -= (n.path[-1] - n.path[-2]).normalized() * 1.1
 		n.pose = ""
