@@ -503,6 +503,7 @@ func _make_furniture() -> void:
 		for i in n:
 			var side := 1.0 if i % 2 == 0 else -1.0; var z: float = (16.0 if k < 5 else a.z0 + 16.0) + i * 28.6
 			if in_water(a.x, z, 4.0) or z > a.z1 - 8.0: continue
+			for go in 14: if kind_at(a.x + side * (a.w * .5 + .55), z) == "road": z += 1.0  # not in the middle of the cross street
 			props.append([["trash", "news", "hydrant", "trash"][i % 4] if k not in [3, 7, 8] else ["mailbox", "hydrant", "trash", "news"][i % 4], off_path(Vector3(a.x + side * (a.w * .5 + .55), 0, z)), -side * PI * .5])
 	for av in AVENUES:
 		var z: float = av.z0 + 12.0; var k := 0; var every := 19.0 if av.name not in ["Euclid Ave", "7th Ave", "12th Ave"] else 27.0  # some streets are lit better than others
@@ -517,7 +518,11 @@ func _make_furniture() -> void:
 			var l: float = AVENUES[on[i]].x; var r: float = AVENUES[on[i + 1]].x; var n := int((r - l) / (34.0 if s.has("bridge") else 48.0))
 			if s.z < 340.0 and l > -140.0: _lamp(Vector3(alley_x(0 if l < -100.0 else 1) + 14.0, 7.2, s.z - STREET_W * .5 - .7)); continue
 			for q in n: _lamp(Vector3(lerpf(l, r, (q + 1.0) / (n + 1.0)), 7.2, s.z + (-1.0 if q % 2 == 0 else 1.0) * (STREET_W * .5 + .7)))
-	for i in 6: _lamp(Vector3(-657.0, 7.2, -100.0 + i * 52.0))
+	for i in 6: if kind_at(-657.0, -100.0 + i * 52.0) != "road": _lamp(Vector3(-657.0, 7.2, -100.0 + i * 52.0))
+	for k in roads().nodes.size():  # a junction with signals has a light over it, though not always one that works
+		var j: Dictionary = roads().nodes[k]; if lamps.any(func(l: Vector3) -> bool: return Vector2(l.x - j.x, l.z - j.z).length() < 15.0): continue
+		if area_at(Vector3(j.x, 0, j.z)) == "Overtown" and k % 3 == 0: continue
+		_lamp(Vector3(j.x - j.w * .5 - .7, 7.2, j.z - STREET_W * .5 - 1.9))
 	for c: Array in [["Washington Ave", 0, 1.0], ["Washington Ave", 220, -1.0], ["Collins Ave", 0, 1.0], ["Collins Ave", 220, 1.0], ["Collins Ave", 330, -1.0], ["Ocean Drive", 110, -1.0], ["Ocean Drive", 220, -1.0], ["Euclid Ave", 110, 1.0], ["Alton Road", 0, 1.0], ["Alton Road", 220, 1.0],
 		["Biscayne Blvd", 0, -1.0], ["Biscayne Blvd", 110, -1.0], ["Miami Ave", 0, 1.0], ["Miami Ave", 110, -1.0], ["7th Ave", 0, 1.0], ["7th Ave", -110, -1.0], ["7th Ave", 330, 1.0], ["12th Ave", 0, 1.0], ["12th Ave", 330, 1.0], ["Miami Ave", 330, 1.0], ["12th Ave", 430, 1.0]]:
 		var av := ave(c[0]); payphones.append({"pos": off_path(Vector3(av.x + c[2] * (av.w * .5 + .9), 0, c[1] + 9.6)), "b": -1})

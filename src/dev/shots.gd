@@ -141,6 +141,12 @@ func brolly() -> void:  # who has an umbrella at four in the afternoon
 		RenderingServer.render_loop_enabled = true; await get_tree().process_frame; await RenderingServer.frame_post_draw; var im := get_tree().root.get_texture().get_image(); RenderingServer.render_loop_enabled = false
 		im.convert(Image.FORMAT_RGB8); im.resize(1280, 720); strip.blit_rect(im, Rect2i(320, 0, 640, 720), Vector2i(k % 3 * 640, k / 3 * 720)); k += 1
 	strip.save_png("%s_brolly.png" % out)
+func far() -> void:  # the same view with the near fronts and with the cheap ones
+	for q: Array in [["a", Vector3(-28.5, 0, 340), 0.0, 13.0], ["b", Vector3(-720, 0, 2), PI * .5, 13.0], ["c", Vector3(-28.5, 0, 340), 0.0, 22.0]]:
+		await at(q[3], q[1], q[2]); g.sim.player_active = false; g.player.first = true; await snap("near_" + q[0], 8)
+		for room: Dictionary in g.world.rooms: if room.front and g.world._gap(g.sim.map.buildings[room.id], q[1]) > 120.0: g.world._drop(room, "front")
+		g.world.set_process(false); RenderingServer.render_loop_enabled = true; for i in 3: await get_tree().process_frame
+		await RenderingServer.frame_post_draw; get_tree().root.get_texture().get_image().save_png("%s_far_%s.png" % [out, q[0]]); RenderingServer.render_loop_enabled = false
 func later() -> void:  # what the years bring in
 	await at(13.0, Vector3(73.5, 0, 110), 0.0); g.sim.player_active = false; var strip := Image.create(3 * 640, 2 * 360, false, Image.FORMAT_RGB8); var k := 0
 	for q: Array in [["aero", 1, .7], ["aero", 3, 2.6], ["minivan", 2, .7], ["minivan", 5, 2.6], ["sedan", 3, .7], ["compact", 2, 2.6]]:

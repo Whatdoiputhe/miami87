@@ -95,6 +95,11 @@ func t_map() -> void:
 					if hit != null and not CityMap.in_gap(w, hit): blocked.append([b.name, b.plan.spots[i].t, "through wall"])
 				prev = l
 	ok("every spot is inside its building", bad.is_empty(), bad.slice(0, 4)); ok("every spot can be walked to from the street", blocked.is_empty(), blocked.slice(0, 6))
+	var stray := []
+	for p: Array in m.props: if CityMap.kind_at(p[1].x, p[1].z) in ["road", "water"] or m.building_at(p[1]) >= 0: stray.append(p)
+	for l in m.lamps: var q := m.off_path(l, .5); if CityMap.kind_at(q.x, q.z) in ["road", "water"] or m.building_at(q) >= 0: stray.append(["lamp", q])
+	for l: Dictionary in m.payphones: if CityMap.kind_at(l.pos.x, l.pos.z) in ["road", "water"]: stray.append(["phone", l.pos])
+	ok("nothing stands in the road", stray.is_empty(), stray.slice(0, 6))
 	var r2 := rng(3); var fails := 0
 	for i in 300:
 		var a := m.buildings[r2.randi() % m.buildings.size()]; var b := m.buildings[r2.randi() % m.buildings.size()]
