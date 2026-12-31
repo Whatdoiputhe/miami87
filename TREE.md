@@ -8,7 +8,7 @@ could be better, `[ ]` is not done, `[you]` needs a person with ears or a real P
 ### 1.1 Shape of the place
 - [x] Districts: South Beach, the causeway, Downtown, Brickell, the River, Overtown, Little Havana, each with its own houses, trees, shops and noise.
 - [x] Getting between them: a causeway over the bay, city buses you can ride, traffic that follows you.
-- [x] Edges: ocean, a rail line, an expressway, and streets built on both sides out to the end.
+- [x] Edges: ocean, a rail line, an expressway, and streets built on both sides out to the end. Past the edge the city goes on, seen but not entered.
 ### 1.2 Homes
 - [x] Deco walk-ups with a hall, and rooms that differ from landing to landing.
 - [x] Courtyard buildings: doors open on a shared court with a fountain and laundry.
@@ -18,7 +18,7 @@ could be better, `[ ]` is not done, `[you]` needs a person with ears or a real P
 - [x] Shotgun and duplex rentals: wood, patched, two doors.
 - [x] Rooming houses: one kitchen, one bath, six locks.
 - [x] Motels: a row of doors on a parking lot, an office with a bell.
-- [~] Towers: a lobby, a doorman, balconies. The flats upstairs are lit and lived in but you cannot ride up to them.
+- [x] Towers: a lobby, a doorman, balconies, an elevator, and floors you can ride up to with people living on them.
 - [x] Row housing: concrete, two floors, a door each.
 ### 1.3 Inside a home
 - [x] Who lives here: age, work, money and tidiness show in the furniture.
@@ -40,7 +40,7 @@ could be better, `[ ]` is not done, `[you]` needs a person with ears or a real P
 ### 2.1 How they move
 - [x] Walking from recorded motion, feet that stay planted.
 - [x] Falling: joints that only bend the right way.
-- [~] Turning on the spot, starting and stopping.
+- [x] Turning on the spot, starting and stopping.
 - [x] Climbing out of bed, getting up from a chair instead of popping.
 ### 2.2 How they stand
 - [x] Weight on one leg, small shifts, from recordings.
@@ -74,7 +74,7 @@ could be better, `[ ]` is not done, `[you]` needs a person with ears or a real P
 - [x] It fades after, comes back over weeks or months, and spoils sleep, work and company.
 ### 3.5 Other people in your life
 - [x] The neighbor, the sister on the phone.
-- [~] A relationship over years: they visit, ask, notice, drift. After the second year the calls start to repeat.
+- [x] A relationship over years: they visit, ask, notice, drift. It runs for about two years before anything is said twice, and after that rarely.
 
 ## 4. Violence
 ### 4.1 Free hitting and shooting
@@ -87,21 +87,27 @@ could be better, `[ ]` is not done, `[you]` needs a person with ears or a real P
 - [x] Someone already down.
 - [x] They go wrong: a creak, a turn, a bite, a scream, a cut hand.
 - [x] Letting go: you can stop, and they live, and they saw you.
+- [x] In a parked car, with somebody who got in because you asked.
+### 4.2b Getting somebody alone
+- [x] Asking them along: a ride, a walk, carrying something, a drink at yours. Who they are, whether they know you, the hour and how scared the city is decide it. Whoever saw you together remembers.
+- [x] A knock and a step back. Fewer open once the city is afraid.
 ### 4.3 The body after
 - [x] Falls, bleeding, pools, drag, trunk, dumpster, water.
 - [x] Stiffness, smell, time to be found, over weeks.
+- [x] In the passenger seat, in plain view, until you do something about it.
 ### 4.4 Restraint
 - [x] Reduced blood setting. No children, nothing sexual, no instructions.
 - [x] Reduced also covers the close killings.
 
 ## 5. The law
 ### 5.1 Patrol
-- [x] Calls, units, search, pursuit.
+- [x] Calls, units, search, pursuit, and officers who get out and run after you.
 - [x] Two forces: Beach and City, with their own cars, slow to share files.
 - [x] Patrol by district and hour, thinner when it has been quiet.
 ### 5.2 Detectives
 - [x] Evidence in, beliefs out, canvass, interviews, wrong arrests.
 - [x] Cases go cold and come back. A detective is moved to other work, and another starts the file from page one.
+- [x] Prints, blood, shoe tread, shell casings, the inside of your car. Gloves, wiping, washing and changing shoes, each with a price.
 - [x] Linking across months, across districts, across the bay.
 - [x] A task force: what starts it, what it costs, how it ends.
 - [x] Laboratory over the years: blood types in 1987, more by 1989.
@@ -115,6 +121,7 @@ could be better, `[ ]` is not done, `[you]` needs a person with ears or a real P
 - [x] A name in the paper, from how it is done.
 - [x] Streets: fewer people at night, pairs, crossing the road, looking back.
 - [x] Homes: locks, porch lights, bars, dogs, nobody opens.
+- [x] The kind of killer changes the kind of fear: floodlit alleys, dog signs and bars, or nobody taking lifts.
 - [x] Shops: hardware sells out of locks, close early, bars empty.
 - [x] Walls: missing flyers, police notices, candles and flowers.
 - [x] TV and radio: experts, false leads, a tip line.
@@ -129,12 +136,13 @@ could be better, `[ ]` is not done, `[you]` needs a person with ears or a real P
 
 ## 8. Graphics
 - [x] Light: sun, lamps, neon, wet streets, haze.
-- [~] Materials at tape resolution.
-- [ ] Far things cheap, near things full, no pop you notice.
+- [x] Materials at tape resolution: brick, stucco, sand, stains, patched walls.
+- [x] Far things cheap, near things full. Driving 2 km of three districts, every front was ready before he got within 70 m.
 - [you] Frame rate on a real graphics card.
 
 ## 9. Sound
 - [x] Steps, doors, traffic, surf, insects, rain, music by place.
+- [x] People close by: a groan, breath, a gasp, someone asleep. A bell on the shop door.
 - [x] District beds: dogs, a train, roosters, a church, boats on the river.
 - [you] Whether it sounds right.
 
