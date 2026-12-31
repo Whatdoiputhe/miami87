@@ -422,3 +422,12 @@ func led() -> void:
 	g.player.enter_car(); for i in 40: await get_tree().process_frame
 	g.player.first = true; g.player.yaw = g.player.car.rotation.y - .75; await snap("seat", 30); g.player.yaw = g.player.car.rotation.y - .2; await snap("seat2", 30)
 	g.player.first = false; g.player.yaw = g.player.car.rotation.y + 2.6; await snap("outside", 40)
+
+func ways() -> void:
+	var m := g.sim.media; m.stage = 3; for a: String in Media.AREAS: m.near[a] = .7
+	m.ways.street = .7; await at(22.0, Vector3(29.0, 0, 84), 0.0, .08); g.player.first = true; await g.wait(1.5); g.dread.settle(g.player.position); await snap("alley", 60); print(g.dread.made.get("l28_66"), g.dread.made.get("l28_66").get_children().map(func(c: Node3D) -> String: return "%s %s %s" % [c.get_class(), c.visible, c.global_position]) if g.dread.made.get("l28_66") else "", g.dread._bulbs.size()); await at(15.0, Vector3(27.0, 0, 60), 0.0, .02); g.player.first = true; await g.wait(1.5)
+	m.ways.street = 0.0; m.ways.ride = .7; var l: Vector3 = g.sim.map.lamps[0]; for i in g.sim.map.lamps.size(): if Unease.mark(i, 613) < .3 and g.sim.map.lamps[i].distance_to(Vector3(30, 0, 100)) < 60.0: l = g.sim.map.lamps[i]
+	l = g.sim.map.off_path(l, .5); l.y = 0.0; var y: float = Dread.new()._face(l) + PI; await at(15.0, l + Vector3(sin(y), 0, cos(y)) * 1.9, y, .05); g.player.first = true; await g.wait(1.5); await snap("post", 60)
+	m.ways.ride = 0.0; m.ways.home = .9; m.wary = .6
+	for b: Dictionary in g.sim.map.buildings:
+		if b.kind == "apts" and b.style in ["bungalow", "block"] and Unease.mark(b.id, 77) < .8: var f := BuildingArt.frame(b); await at(20.6, b.outside + (b.outside - b.door).normalized() * 3.0, atan2((b.outside - b.door).x, (b.outside - b.door).z), .03); g.player.first = true; await g.wait(1.5); await snap("house", 60); break

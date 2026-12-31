@@ -116,7 +116,9 @@ func lit(b: int) -> bool:
 	return is_open(map.buildings[b])
 
 func light(p: Vector3) -> float:
-	return map.light_at(p, clock.daylight() * (1.0 - .5 * weather.cloud), lit)
+	var l := map.light_at(p, clock.daylight() * (1.0 - .5 * weather.cloud), lit)
+	if l < .5 and media.ways.street > .3: for q in Unease.floods(p): l = maxf(l, .5 * (1.0 - smoothstep(5.0, 15.0, q.distance_to(p))))
+	return l
 
 ## How frightened the neighborhood around a point is.
 func fear_at(p: Vector3) -> float: return media.at(CityMap.area_at(p))

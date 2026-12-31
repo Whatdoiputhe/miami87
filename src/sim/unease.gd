@@ -38,6 +38,17 @@ func shuts(sim: CitySim, b: Dictionary, h: float) -> bool:
 		"diner", "mart", "hotel", "apts", "police", "clinic", "gas", "depot", "church", "bank", "garage", "warehouse", "office": return false
 	return h >= 17.5
 
+## The commission's forty lamps: in the alleys, on poles that were not there last month.
+static func floods(near_: Vector3, reach := 20.0) -> Array[Vector3]:
+	var o: Array[Vector3] = []
+	for i in CityData.ALLEYS.size():
+		var a: Dictionary = CityData.ALLEYS[i]; if absf(a.x - near_.x) > reach: continue
+		var z: float = a.z0 + 22.0
+		while z < a.z1:
+			if absf(z - near_.z) < reach and CityMap.kind_at(a.x, z) == "alley": o.append(Vector3(a.x + (2.5 if int(z) % 88 < 44 else -2.5), 0, z))
+			z += 44.0
+	return o
+
 static func dark(sim: CitySim) -> bool: var h := sim.clock.hour(); return h >= 19.5 or h < 5.6
 
 ## Nobody walks alone who can help it. Called when someone sets out; whoever is with them may put their shoes on.

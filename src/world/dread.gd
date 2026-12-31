@@ -48,6 +48,10 @@ func _look(eye: Vector3) -> void:
 			var d := p.distance_to(f.pos); var k := .62 if d < 90.0 else .30 if d < 220.0 else .08
 			k *= clampf(1.15 - (day - f.day) / 110.0, .2, 1.0)
 			if Unease.mark(i, f.id * 3 + 5) < k: _want(want, "f%d_%d" % [f.id, i], p, eye, _flyer.bind(f, i, m.flyers.find(f)))
+	if m.ways.street > .3: for q in Unease.floods(eye, NEAR): _want(want, "l%d_%d" % [int(q.x), int(q.z)], q, eye, _flood.bind(q))
+	var warn: Array = [["DO NOT", "GET IN", "MIAMI BEACH POLICE"], ["HE WILL", "SEEM NICE", "DO NOT GO WITH HIM"]] if m.ways.ride > .2 and m.ways.ride >= m.ways.street else [["WALK", "TOGETHER", "MIAMI BEACH POLICE"], ["NOT THROUGH", "THE ALLEY", "USE THE LIGHTS"]] if m.ways.street > .25 else [["LOCK IT", "THEN CHECK IT", "MIAMI BEACH POLICE"], ["WHO HAS", "YOUR KEY?", "CHANGE THE LOCK"]] if m.ways.home > .25 else []
+	if warn: for i in map.lamps.size():
+		var p: Vector3 = map.lamps[i]; if absf(p.x - eye.x) < GONE and absf(p.z - eye.z) < GONE and Unease.mark(i, 613) < .3: _want(want, "c%d%s" % [i, warn[0][0].left(4)], p, eye, _warning.bind(i, warn[i % 2]))
 	for s: Dictionary in m.shrines: _want(want, "s%d_%d" % [int(s.pos.x * 3.0), int(s.pos.z * 3.0)], s.pos, eye, _shrine.bind(s, day - s.day))
 	var u := sim.unease
 	if u.on(sim) and u.gathering.kind == "vigil": _want(want, "vigil", u.gathering.pos, eye, _candles.bind(u.gathering.pos))
@@ -61,8 +65,9 @@ func _look(eye: Vector3) -> void:
 		var scared := m.at(b.area) if m.stage >= 1 else 0.0; var home: bool = b.kind == "apts"; var mk := Unease.mark(b.id, 31)
 		if home and b.style != "tower":
 			for d: Dictionary in b.doors.slice(0, 8):
-				if Unease.mark(b.id * 9 + d.unit, 3) < .22 + .75 * scared: _want(want, "p%d_%d" % [b.id, b.doors.find(d)], d.outside, eye, _porch.bind(b, d))
-			if b.floors <= 2 and mk < .5 * m.wary + .25 * scared: _want(want, "b%d" % b.id, b.door, eye, _barred.bind(b))
+				if Unease.mark(b.id * 9 + d.unit, 3) < .22 + .75 * scared + .4 * m.ways.home: _want(want, "p%d_%d" % [b.id, b.doors.find(d)], d.outside, eye, _porch.bind(b, d))
+			if b.floors <= 2 and mk < .5 * m.wary + .25 * scared + .6 * m.ways.home: _want(want, "b%d" % b.id, b.door, eye, _barred.bind(b))
+			if m.ways.home > .15 and Unease.mark(b.id, 77) < .9 * m.ways.home: _want(want, "d%d" % b.id, b.door, eye, _sign.bind(b, [["BEWARE", "OF DOG", "HE IS LARGE"], ["THIS HOUSE", "IS ARMED", "ASK ANYONE"], ["KNOCK", "THEN STEP BACK", "WHERE I SEE YOU"], ["NO SALES", "NO SURVEYS", "NO"]][b.id % 4]))
 		elif not home:
 			var words := _words(b, scared, m)
 			if words: _want(want, "w%d%s" % [b.id, words[0].left(6)], b.door, eye, _sign.bind(b, words))
@@ -171,6 +176,25 @@ func _porch(b: Dictionary, d: Dictionary) -> Node3D:
 	var n := Node3D.new(); n.position = wall + (f.basis * Vector3(.72, 2.18, .10)); n.basis = f.basis; var s := Shape.new(); var warm := Unease.mark(b.id, d.unit + 3) < .75
 	s.box("metal", Vector3(0, 0, -.04), Vector3(.12, .16, .05), Shape.tint("3a342c")); var bulb := Shape.new(); bulb.rod("i.label", Vector3(0, -.06, .05), Vector3(0, .05, .05), .045, .04, 8, Shape.tint("ffd890" if warm else "fff4c0", 1.0, .97)); n.add_child(_node(s, Transform3D.IDENTITY)); var lit := _node(bulb, Transform3D.IDENTITY, 80.0); n.add_child(lit)
 	var l := _fire(Vector3(0, .1, .5), 1.5, 5.5, Color(1.0, .80, .48) if warm else Color(1.0, .92, .62)); l.distance_fade_begin = 26.0; n.add_child(l); _bulbs.append([l]); _bulbs.append([lit]); return n
+
+## A police notice, wired to the post at reading height.
+func _warning(i: int, words: Array) -> Node3D:
+	var p := sim.map.off_path(sim.map.lamps[i], .5); p.y = 0.0; var s := Shape.new(); s.box("label", Vector3.ZERO, Vector3(.50, .66, .014), Shape.tint("e8dcb0"), "xXyYZz"); s.box("label", Vector3(0, .25, .009), Vector3(.46, .11, .004), Shape.tint("8c2420"), "Z"); StrokeFont.draw(s, "label", "WARNING", Vector3(0, .222, .013), .06, .006, Shape.tint("f0e6c8"))
+	for k in 3: StrokeFont.draw(s, "label", words[k], Vector3(0, [.08, -.06, -.24][k], .012), minf([.10, .10, .045][k], .43 / StrokeFont.width(words[k], 1.0)), .007 if k < 2 else .004, Shape.tint("26221e"))
+	return _node(s, Transform3D(Basis(Vector3.UP, _face(p) + PI), p + Vector3(0, 1.72, 0) + Vector3(sin(_face(p) + PI), 0, cos(_face(p) + PI)) * .10), 52.0)
+
+func _flood(at: Vector3) -> Node3D:
+	var n := Node3D.new(); n.position = at; var s := Shape.new(); var pole := Shape.tint("8f8a7c"); s.rod("wood", Vector3.ZERO, Vector3(0, 5.2, 0), .11, .085, 8, Shape.tint("8a7250")); var side := 1.0
+	s.box("metal", Vector3(0, 5.0, 0), Vector3(.5, .07, .09), pole); s.box("metal", Vector3(0, 4.86, .12), Vector3(.44, .22, .16), pole); s.box("label", Vector3(0, 1.5, .115), Vector3(.24, .3, .01), Shape.tint("e0d8a0"), "Zz"); s.rod("trimmat", Vector3(.05, 5.0, 0), Vector3(.05, .4, .10), .012, .012, 4, Shape.tint("1c1a18"), false)
+	var bulb := Shape.new(); bulb.box("i.label", Vector3(0, 4.84, .205), Vector3(.36, .15, .01), Shape.tint("e8f4ff", 1.0, .97), "Z"); n.add_child(_node(s, Transform3D.IDENTITY)); var lit := _node(bulb, Transform3D.IDENTITY, 80.0); n.add_child(lit)
+	var l := _fire(Vector3(0, 4.6, .7), 2.6, 15.0, Color(.80, .90, 1.0)); l.distance_fade_begin = 44.0; n.add_child(l); _bulbs.append([l]); _bulbs.append([lit]); n.rotation.y = PI * .5 * (side if int(at.z) % 88 >= 44 else -side)
+	if _glow == null:
+		var m := ShaderMaterial.new(); m.shader = preload("res://shaders/halo.gdshader"); _glow = QuadMesh.new(); _glow.size = Vector2(3.0, 3.0); _glow.material = m
+		_wash = QuadMesh.new(); _wash.size = Vector2(17, 17); var pm := StandardMaterial3D.new(); pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; pm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		var tex := GradientTexture2D.new(); tex.fill = GradientTexture2D.FILL_RADIAL; tex.fill_from = Vector2(.5, .5); tex.fill_to = Vector2(1, .5); tex.width = 64; tex.height = 64; var g := Gradient.new(); g.set_color(0, Color(.13, .15, .17)); g.set_color(1, Color(0, 0, 0)); g.add_point(.5, Color(.05, .058, .066)); tex.gradient = g; pm.albedo_texture = tex; _wash.material = pm
+	for q: Array in [[_glow, Vector3(0, 4.84, .3), 0.0], [_wash, Vector3(0, .05, 1.8), -PI * .5]]: var h := MeshInstance3D.new(); h.mesh = q[0]; h.position = q[1]; h.rotation.x = q[2]; h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; h.visibility_range_end = 90.0; n.add_child(h); _bulbs.append([h])
+	return n
+var _glow: QuadMesh; var _wash: QuadMesh
 
 func _barred(b: Dictionary) -> Node3D:
 	var s := Shape.new(); var some := false; var col := Shape.tint("e4dcc8" if b.id % 2 else "26282a")
