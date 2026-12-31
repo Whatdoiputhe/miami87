@@ -572,6 +572,29 @@ func ride() -> void:
 				if room.front == null and d < 25.0: bare += 1
 		ms.sort(); worst.append(ms[int(ms.size() * .99)]); print("    %-14s %d frames, middle %.1f ms, worst hundredth %.1f, longest %.1f; plain fronts within 70 m: %.2f a frame, within 25 m: %d" % [q[0], n, ms[n / 2], ms[int(n * .99)], ms[-1], float(late) / n, bare]); ok(bare == 0, "%s is ready when he gets there" % q[0])
 	p.control = true
+## A man told to walk off behind himself, then to stop: how quickly the body on screen changes its mind.
+func gait() -> void:
+	await fresh(); calm(); var worst := [0.0, 0.0, 0.0, 0.0]; var slid := 0.0; var seen := 0
+	for k in 12:
+		await put(Vector3(73.5, 0, 60.0 + k * 16.0)); await frames(3)
+		var id := -1
+		for q: int in g.actors.people:
+			var m := g.sim.people[q]; if m.place < 0 and m.alarm == "" and m.age < 60 and not m.has_meta("chat") and m.ride.is_empty() and not m.down(): id = q; break
+		if id < 0: continue
+		var n := g.sim.people[id]; var v: Dictionary = g.actors.people[id]; var h: Human = v.h; var p0 := Vector3(73.0, 0, 62.0 + k * 16.0); n.act = "walk"; n.pose = ""; n.path.clear(); n.pos = p0; n.heading = 0.0; n.speed = 0.0; n.until = 1e12; h.position = p0; h.rotation.y = 0.0; await frames(30)
+		var was := 0.0; var yaw := h.rotation.y; var at := h.position; var way := [PI, PI * .5, -PI * .5, 0.0][k % 4] as float; var f := Vector3(-sin(way), 0, -cos(way)); seen += 1; var line := []
+		for i in 170:
+			n.until = 1e12; n.path.clear()
+			if i < 100: n.speed = 1.3; n.heading = lerp_angle(n.heading, way, .27); n.pos += f * 1.3 / 30.0
+			else: n.speed = 0.0
+			await get_tree().process_frame
+			var vel := Vector2(h.position.x - at.x, h.position.z - at.z).length() * 30.0; var turn := absf(wrapf(h.rotation.y - yaw, -PI, PI)) * 30.0; var step := h.position - at
+			worst[0] = maxf(worst[0], (vel - was) * 30.0); worst[1] = maxf(worst[1], (was - vel) * 30.0); worst[2] = maxf(worst[2], turn); worst[3] = maxf(worst[3], n.pos.distance_to(h.position))
+			if step.length() > .004 and step.dot(-h.global_basis.z) < 0.0: slid += step.length()
+			if i % 10 == 0: line.append("%.2f/%.1f" % [vel, h.rotation.y])
+			was = vel; yaw = h.rotation.y; at = h.position
+		if k < 4: print("    ", " ".join(line))
+	print("    speeds up by %.1f m/s2, slows by %.1f, turns at %.1f rad/s, falls behind %.2f m, moved backwards %.2f m in all" % (worst + [slid])); ok(seen > 6 and worst[0] < 4.5 and worst[1] < 9.0 and worst[3] < 2.2 and slid < .5, "people take time to start, stop and turn")
 func deeds3() -> void: await _deeds(["down_knife", "down_hammer", "down_hands", "down_pistol", "sit_hammer"], int(OS.get_environment("RUNS")), 23)
 func _topsy(id: int) -> float:  # both feet higher than the hips: nobody falls like that
 	var v: Dictionary = g.actors.people.get(id, {}); if v.is_empty() or v.doll == null: return -9.0

@@ -285,10 +285,10 @@ static func _furnish(q: Unit) -> void:
 
 static func _bath(q: Unit, room: Rect2) -> void:
 	var saved := q.put; q.put = []
-	var far := 0
+	var far := 0; var tight := room.size.x < 1.9  # a bathroom as wide as its door: everything a little smaller
 	var t := _against(q, room, "tub", minf(1.6, room.size.x), .72, [far], {}, .3)
-	if t.is_empty(): _against(q, room, "tub", minf(1.6, room.size.y - .7), .72, [1, 3], {}, .3)
-	_against(q, room, "toilet", .5, .62, [1, 3], {}, .3); _against(q, room, "basin", .5, .4, [3, 1], {}, .3)
+	if t.is_empty(): _against(q, room, "tub", minf(1.6, room.size.y - .7), .64 if tight else .72, [1, 3], {}, .3)
+	_against(q, room, "toilet", .5, .62, [1, 3], {}, .3); _against(q, room, "basin", .46 if tight else .5, .32 if tight else .4, [3, 1], {}, .3)
 	var c := room.get_center(); _spot(q, "bath", c.x, minf(c.y, room.position.y + .75), 2)
 	q.put = saved
 

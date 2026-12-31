@@ -277,7 +277,12 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 		var sp: float = 0.0 if n.speed < .02 or n.has_meta("wait") else n.speed
 		if n.pose in ["sit", "eat"] and gap < .4: v.sat = .95
 		elif v.get("sat", 0.0) > 0.0 and n.alarm == "" and not gripped: v.sat -= dt; sp = 0.0; if v.sat > .12: gap = 0.0  # up first, then away
-		var go_ := clampf(sp + gap * 2.2 - (.25 if sp > 0.0 else 0.0), 0.0, 9.0) * dt
+		# Nobody is at a stroll in one frame, and nobody sets off backwards: turn first, then a slow step, then the pace.
+		var calm := n.alarm == ""; var pace := clampf(sp + (gap - .36 if calm else gap - .11) * 2.2, 0.0, 9.0) if sp > 0.0 else minf(sqrt(4.4 * gap) + .04, 9.0 if gap > 1.5 else 2.2)  # half a stride behind the thought, which is the room it takes to stop
+		if calm and gap < 3.0 and sp > 0.0: pace = minf(pace, sp * 1.28 + .10)
+		if calm and v.speed < .35 and sp > 0.0 and absf(wrapf(n.heading - h.rotation.y, -PI, PI)) > 1.0 and gap < 2.5: pace = 0.0
+		v.pace = move_toward(v.get("pace", 0.0), pace, dt * ((2.4 if calm else 8.0) if pace > v.get("pace", 0.0) else 4.5 if calm else 12.0))
+		var go_: float = v.pace * dt
 		var flat := Vector3(before.x, 0, before.z).move_toward(Vector3(want.x, 0, want.z), go_)
 		h.position = Vector3(flat.x, lerpf(before.y, want.y, 1.0 - exp(-10.0 * dt)), flat.z)
 	var moved := Vector2(h.position.x - before.x, h.position.z - before.z).length() / maxf(dt, .001)
@@ -285,7 +290,8 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 	if v.speed < .06: v.speed = 0.0
 	var yaw := n.heading
 	if id == talking: yaw = atan2(-(sim.player.pos.x - h.position.x), -(sim.player.pos.z - h.position.z)) if n.pose not in ["sit", "eat"] else yaw
-	h.rotation.y = lerp_angle(h.rotation.y, yaw, 1.0 - exp(-8.0 * dt))
+	var off := wrapf(yaw - h.rotation.y, -PI, PI); var by_ := off * (1.0 - exp(-8.0 * dt)); var most := (3.4 if v.speed < .3 else 4.6) * dt if n.alarm == "" else 11.0 * dt
+	h.rotation.y += clampf(by_, -most, most)
 	if (_frame + id) % 40 == 0 and n.alarm == "" and (far > 24.0 or (h.position - eye).dot(-get_viewport().get_camera_3d().global_basis.z) < -.5):  # nobody is seen changing
 		var dk := Wardrobe.key(sim, n); if dk != v.dress: v.dress = dk; h.dress(Wardrobe.of(sim, n, dk))
 	h.scared = 1.0 if n.alarm in ["flee", "hide", "freeze", "struggle"] else n.fear * .4
