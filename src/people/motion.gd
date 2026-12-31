@@ -4,6 +4,7 @@ extends RefCounted
 ## Two layers: what the body does while staying put, and a walk or run driven by the step phase.
 
 const STAND := ["stand_wait", "stand_easy", "stand_hip", "stand_sway", "stand_shift", "stand_plain", "stand_rest"]
+const STILL := ["stand_easy", "stand_sway", "stand_plain", "stand_rest"]
 const SIT := ["sit_knees", "sit_slouch", "sit_lean", "sit_ankle", "sit_plain", "sit_chin", "sit_perch", "sit_talk"]
 const SIT_SKIRT := ["sit_lean", "sit_perch", "sit_knees"]
 const EAT := ["sit_lean", "sit_perch", "sit_knees"]

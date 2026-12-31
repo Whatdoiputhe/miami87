@@ -14,7 +14,7 @@ static func meshes(type: String, color: int) -> Dictionary:
 
 static func _make(type: String, color: int) -> Dictionary:
 	var t: Dictionary = TYPES[type]; var s := Shape.new()
-	var body := Shape.tint({"taxi": "e0b030", "police": "e4e2da", "ambulance": "e8e6e0"}.get(type, PAINT[color]), .9)
+	var body := Shape.tint({"taxi": "e0b030", "police": "e4e2da" if color == 0 else "20304e", "ambulance": "e8e6e0"}.get(type, PAINT[color]), .9)
 	var ws := Shape.new(); var dark := Shape.tint("17181a"); var chrome := Shape.tint("c4c8c8"); var trim := Shape.tint("3a2a22")
 	var L: float = t.len * .5; var w: float = t.w * .5; var b: float = t.belt; var nose := -L; var tail := L
 	var z_hood: float = nose + t.hood; var z_trunk: float = tail - t.trunk
@@ -76,7 +76,9 @@ static func _make(type: String, color: int) -> Dictionary:
 	s.box("trimmat", Vector3(0, .42, z0 + .4), Vector3(bw * 1.9, .03, 2.0), Shape.tint("241f1c"), "Y")
 	if type == "taxi": s.box("trimmat", Vector3(0, h + .13, (f1 + r1) * .5), Vector3(.62, .18, .2), Shape.tint("fff0b0", 1.0, .6)); StrokeFont.draw(s, "trimmat", "TAXI", Vector3(0, h + .13, (f1 + r1) * .5 + .11), .12, .009, dark)
 	if type == "police":
-		for e: float in [-1.0, 1.0]: s.box("trimmat", Vector3(e * (w + .012), b * .66, 0), Vector3(.012, .16, t.len * .7), Shape.tint("2a4a8a"), "xX")
+		for e: float in [-1.0, 1.0]: s.box("trimmat", Vector3(e * (w + .012), b * .66, 0), Vector3(.012, .16 if color == 0 else .42, t.len * (.7 if color == 0 else .34)), Shape.tint("2a4a8a" if color == 0 else "dcdcd4"), "xX")
+		for e: float in [-1.0, 1.0]:
+			var was := s.xf; s.xf = was * Transform3D(Basis(Vector3.UP, PI * .5 * e), Vector3(e * (w + .022), b * .66 - .04, .15)); StrokeFont.draw(s, "trimmat", "BEACH POLICE" if color == 0 else "CITY POLICE", Vector3.ZERO, .085, .007, Shape.tint("f0ece0" if color == 0 else "20304e")); s.xf = was
 		s.box("trimmat", Vector3(0, h + .07, (f1 + r1) * .5), Vector3(1.1, .05, .24), chrome)
 	if type == "ambulance": for e: float in [-1.0, 1.0]: s.box("trimmat", Vector3(e * (w * .93 + .0), 1.5, .6), Vector3(.03, .16, 3.2), Shape.tint("c8501c"), "xX")
 	var brake := Shape.new()

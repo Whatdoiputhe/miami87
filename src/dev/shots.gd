@@ -56,6 +56,12 @@ func cab() -> void:
 	await at(23.0, g.sim.player.car_pos + Vector3(-2.5, 0, 3.5), -.6); g.player.enter_car(); g.player.car.position = Vector3(CityMap.AVENUES[1].x + 2.2, 0, 210); g.player.car.rotation.y = 0; g.player.yaw = 0; g.player.pitch = -.2; g.player.first = true; await snap("cab", 40)
 func streetmap() -> void:
 	await at(15.0, Vector3(-15, 0, 110), 0.0); g.hud.map_sheet(g.sim); await snap("map", 8); g.hud.close()
+func police() -> void:
+	await at(11.0, Vector3(-15, 0, 120), 0.0); g.sim.weather.rain = 0.0; var row := Node3D.new(); g.add_child(row); var k := 0
+	for q: Array in [["police", 0], ["police", 1], ["sedan", 7]]:
+		var m := CarArt.meshes(q[0], q[1]); var n := Node3D.new(); row.add_child(n); for w: String in ["body", "wheels"]: var i := MeshInstance3D.new(); i.mesh = m[w]; n.add_child(i)
+		n.position = g.player.position + Vector3(-3.0 + k * 3.4, 0, -5.5 - k); n.rotation.y = .7; k += 1
+	g.player.first = true; g.player.yaw = 0.0; await snap("police", 30); row.queue_free()
 func traffic() -> void:
 	await at(16.0, Vector3(-15, 0, 120), 0.0); var c: Dictionary = g.sim.traffic.cars[0]; for x: Dictionary in g.sim.traffic.cars: if x.pos.distance_to(Vector3(-20, 0, 120)) < c.pos.distance_to(Vector3(-20, 0, 120)): c = x
 	g.player.place(c.pos + Vector3(4, 0, -3), 0); var d: Vector3 = c.pos - g.player.position; g.player.yaw = atan2(-d.x, -d.z); g.player.first = true; await snap("traffic", 3)
@@ -217,6 +223,7 @@ func kills(list := "") -> void:
 	for k: String in list.split(","):
 		await at(21.5 if not k.begins_with("asleep") else 3.0, Vector3(73.5, 0, 110), 0.0); var id: int = await Stage.ready(g, k, r, true)
 		if id < 0: print("no stage for ", k); continue
+		g.world.settle(g.player.position)
 		var m := g.sim.people[id]; print(k, " ", m.act, "/", m.pose, " alarm '", m.alarm, "' down ", m.down(), " far ", m.pos.distance_to(g.player.position))
 		g.hud.hush(); var offer := Deed.offer(g.sim, g.actors, id, g.player.position); g.act_on(id, offer if offer != "" else k); g.player.deed.plan.fails = false; var d := g.player.deed; var n := 0
 		var long := k in Deed.LONG; var step: float = 1.9 if long else (Deed.LENGTH[k] + .3) / 9.0; var strip := Image.create(4 * 480, 2 * 270, false, Image.FORMAT_RGB8)

@@ -490,6 +490,29 @@ func _room_lights(room: Dictionary, b: Dictionary, open: bool, h: float, d: floa
 		o.light_energy = e
 	if _n % 60 < 4 or room.fresh: for c: Array in room.get("drapes", []): c[0].visible = not map.curtains.call(b, c[1])
 
+var _wide := 0.0
+var _spill: OmniLight3D; var _spill_t := 0.0; var _spill_to := Vector3.INF
+func _lit_near(p: Vector3) -> bool:
+	for room: Dictionary in rooms:
+		for l: Dictionary in room.get("lights", []): if is_instance_valid(l.o) and l.o.is_visible_in_tree() and l.o.global_position.distance_squared_to(p) < 36.0: return true
+	return false
+
+## The street, coming in round the curtain: one cold light at the nearest window of the room he is in.
+func _window_light(dt: float, on: bool) -> void:
+	if _spill == null: _spill = OmniLight3D.new(); _spill.light_color = Color(.50, .60, .92); _spill.omni_range = 5.2; _spill.omni_attenuation = 1.3; _spill.light_cull_mask = 2; _spill.light_energy = 0.0; add_child(_spill)
+	_spill_t -= dt
+	if on and _spill_t <= 0.0:
+		_spill_t = .7; var bi := map.building_at(_eye); var best := 30.0
+		if bi >= 0:
+			var b := map.buildings[bi]; var u := map.unit_at(b, _eye); var lp := CityMap.to_local(b, _eye); _spill_to = Vector3.INF
+			for w: Dictionary in b.plan.get("windows", []):
+				var d: float = lp.distance_squared_to(w.m)
+				if w.unit == u and not w.bath and d < best and map.barrier(CityMap.local(b, w.m.x - w.n.x * .4, w.m.y - w.n.y * .4), _eye).walls == 0: best = d; _spill_to = CityMap.local(b, w.m.x - w.n.x * .55, w.m.y - w.n.y * .55, 1.75)
+	var want := on and _spill_to != Vector3.INF
+	if want and _spill.light_energy < .02: _spill.position = _spill_to
+	elif want and _spill.position.distance_to(_spill_to) > .1: want = false
+	_spill.light_energy = move_toward(_spill.light_energy, .85 if want else 0.0, dt * 1.2); _spill.visible = _spill.light_energy > .01
+
 func _light(dt: float) -> void:
 	var cl := sim.clock; var w := sim.weather
 	var sv := cl.sun(); var elev := sv.x; var az := sv.y
@@ -509,6 +532,10 @@ func _light(dt: float) -> void:
 	var night := Color(.30, .29, .42); var noon := Color(.52, .62, .74); var rose := Color(.46, .34, .40)
 	var amb := night.lerp(noon, day).lerp(rose, dusk * .7)
 	env.ambient_light_color = amb; env.ambient_light_energy = lerpf(1.32, .95, day) * (1.0 - .25 * w.cloud * day) + flash * .5
+	# Eyes get used to a dark room in a few seconds, and stop being used to it at once.
+	var room_dark := day < .5 and map.building_at(_eye) >= 0 and not _lit_near(_eye)
+	_wide = move_toward(_wide, 1.0 if room_dark else 0.0, dt * (.28 if room_dark else 1.6)); env.ambient_light_energy *= 1.0 + 1.5 * _wide * _wide
+	_window_light(dt, room_dark or _wide > .05)
 	var haze := Color(.048, .036, .052).lerp(Color(.56, .66, .72), day).lerp(Color(.60, .34, .30), dusk * .75)
 	env.fog_light_color = haze; env.fog_density = .0022 + .010 * w.rain + .0012 * w.cloud + (1.0 - day) * .0022
 	env.fog_light_energy = 1.0

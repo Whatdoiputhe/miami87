@@ -426,7 +426,8 @@ func counter(b: Dictionary) -> void:
 	match b.kind:
 		"mart":
 			o = [_buy("coffee", c.coffee, "Coffee", b, func() -> void: p.fatigue = maxf(0.0, p.fatigue - .07); Sound.ui("eat", -12.0)), _buy("sandwich", c.sandwich, "Cuban sandwich", b, _eat(.4)), _buy("soda", c.soda, "Soda", b, _eat(.08)), _buy("rags", c.rags, "Rags", b, _item("rags", 2)), _buy("bandage", c.bandage, "Bandages", b, _item("bandage")), _buy("gas", 6.0, "Can of gas for the car", b, func() -> void: p.gas = minf(1.0, p.gas + .35), p.gas > .9)]
-			if b.id == p.job_b: var so := _shift_option(); o.push_front(so); o.insert(1, {"text": "Let the night go by", "off": so.off, "fn": shift.bind(true)})
+			if Work.hiring(sim, b): o.push_front({"text": "Ask about the card in the window", "fn": Work.ask.bind(self, b)})
+			elif b.id == p.job_b and not p.fired: var so := _shift_option(); o.push_front(so); o.insert(1, {"text": "Let the night go by", "off": so.off, "fn": shift.bind(true)})
 		"diner", "cafe": o = [_buy("coffee", c.coffee, "Coffee", b, func() -> void: p.fatigue = maxf(0.0, p.fatigue - .07); Sound.ui("eat", -12.0)), _buy("breakfast", c.breakfast, "Eggs and toast", b, _eat(.6, .01)), _buy("dinner", c.dinner, "Plate of the day", b, _eat(.85, .02)), {"text": "Sit for an hour", "fn": pass_time.bind(60.0, "The ceiling fan turns.")}]
 		"bar", "club": o = [_buy("beer", c.beer, "Beer", b, func() -> void: p.stress = maxf(0.0, p.stress - .14); p.fatigue = minf(1.0, p.fatigue + .04); p.stability = minf(1.0, p.stability + .008); Sound.ui("eat", -12.0)), {"text": "Listen to the room for an hour", "fn": func() -> void: p.stability = minf(1.0, p.stability + .03); pass_time(60.0, "Voices. Glass. Nobody asks me anything.")}]
 		"pharmacy": o = [_buy("bandage", c.bandage, "Bandages", b, _item("bandage")), _buy("bleach", c.bleach, "Bleach", b, _item("bleach")), _buy("dye", c.dye, "Hair dye, brown", b, func() -> void: p.hair = 1; _dress()), _buy("dye", c.dye, "Hair dye, black", b, func() -> void: p.hair = 0; _dress()), _buy("glasses", c.glasses, "Reading glasses", b, func() -> void: p.glasses = true; _dress(), p.glasses)]
@@ -496,11 +497,11 @@ func bench() -> void:
 
 func phone() -> void:
 	_hold(); player.pose = "phone"; var p := sim.player; var broke := p.money < .25
-	hud.choose("Payphone", [{"text": "Call in sick", "off": broke or p.fired, "fn": func() -> void: p.pay(.25); Sound.ui("phone_dial"); p.worked_today = sim.clock.day_index(); p.warned += 1; hud.say("Manager", "Again? Fine. It's your paycheck.") if p.warned < 4 else _fire()}, {"text": "Time and temperature", "off": broke, "fn": func() -> void: p.pay(.25); Sound.ui("phone_dial"); hud.say("Recording", "At the tone, %s. %d degrees. %s." % [sim.clock.time_text(), int(sim.weather.temp_c * 1.8 + 32), Weather.NAMES[sim.weather.state].capitalize()])},
+	hud.choose("Payphone", [{"text": "Call in sick", "off": broke or p.fired, "fn": func() -> void: p.pay(.25); Sound.ui("phone_dial"); p.worked_today = sim.clock.day_index(); p.warned += 1; hud.say(Work.boss(Work.place(sim)), "Again? Fine. It's your paycheck.") if p.warned < 4 else _fire()}, {"text": "Time and temperature", "off": broke, "fn": func() -> void: p.pay(.25); Sound.ui("phone_dial"); hud.say("Recording", "At the tone, %s. %d degrees. %s." % [sim.clock.time_text(), int(sim.weather.temp_c * 1.8 + 32), Weather.NAMES[sim.weather.state].capitalize()])},
 		{"text": "Call the police and say nothing", "off": broke, "fn": func() -> void: p.pay(.25); Sound.ui("phone_dial"); sim.police.call_in(sim, "suspicious", p.pos, -1, {}, "a silent caller"); hud.say("Dispatcher", "Beach Police. Hello? Hello?")}, {"text": "Hang up"}])
 
 func _fire() -> void:
-	sim.player.fired = true; hud.say("Manager", "Don't bother coming in. Any night.")
+	sim.player.fired = true; sim.player.work["last"] = sim.player.job_b; hud.say(Work.boss(Work.place(sim)), "Don't bother coming in. Any night.")
 
 func weapons() -> void:
 	_hold(); var p := sim.player; var o := [{"text": "Empty hands", "fn": func() -> void: p.weapon = "hands"; p.tucked = ""; p.weapon_out = false}]
@@ -524,7 +525,7 @@ func notebook() -> void:
 	var feel := []
 	feel.append("I'm starving." if p.hunger > .8 else "I could eat." if p.hunger > .5 else "I've eaten."); feel.append("I can barely stand." if p.fatigue > .8 else "Tired." if p.fatigue > .5 else "Awake enough.")
 	feel.append("It is very loud in here." if p.stability < .3 else "It comes and goes." if p.stability < .6 else "Mostly quiet inside."); if p.pain() > .1: feel.append("I'm hurt.")
-	var work := "No job. The labor hall on Washington hires before eleven." if p.fired else "Night Owl Mart, Collins and 12th. Ten to six. Off Sundays and Wednesdays." + (" Missed %d." % p.missed if p.missed > 0 else "")
+	var work := "No job. The labor hall on Alton hires before eleven. Some of the markets put a card in the window." if p.fired else "%s. Ten to six. Off Sundays and Wednesdays." % Work.place(sim).name + (" Missed %d." % p.missed if p.missed > 0 else "")
 	var know := []
 	if sim.media.killings > 0: know.append("The paper counts %d." % sim.media.killings)
 	for e: Dictionary in sim.media.editions.slice(-2): know.append("%s: %s" % [e.date.get_slice(",", 0), e.headline])
@@ -625,7 +626,7 @@ const NIGHTS := [["A man buys one egg.", [["Ring it up", .0, "Ten cents. He than
 ## quick: let the night go by instead of working it on your feet.
 func shift(quick := false) -> void:
 	var p := sim.player
-	if p.blood > .2: hud.say("Manager", "What's on your shirt? Go change. Now."); p.stress = minf(1.0, p.stress + .1); return
+	if p.blood > .2: hud.say(Work.boss(Work.place(sim)), "What's on your shirt? Go change. Now."); p.stress = minf(1.0, p.stress + .1); return
 	p.worked_today = sim.clock.day_index(); p.on_shift = true; p.shift_start = sim.clock.seconds
 	p.weapon = "hands"; p.weapon_out = false
 	state = "scene"; player.control = false; used = {}; hud.prompt.text = ""; hud.black_want = 1.0
@@ -639,6 +640,8 @@ func shift(quick := false) -> void:
 	else: p.missed += 1; p.notes.append("I walked out of the store in the middle of the night.")
 	p.records.append({"what": "shift", "cost": 0.0, "time": p.shift_start, "end": sim.clock.seconds, "by": "time card"})
 	Sound.ui("register", -8.0); _back(); hud.say("", "%s. $%.2f in an envelope. The sky is going grey." % [sim.clock.time_text(), pay] if worked >= total - .1 else "I left the lights on and the door open. $%.2f for the hours I stood there." % pay)
+	var word := Work.payday(sim) if worked >= total - .1 else []
+	if not word.is_empty(): hud.say(Work.boss(Work.place(sim)), word[0]); p.notes.append(word[1])
 
 func _night_passes(total: float) -> void:
 	var p := sim.player; var order := range(NIGHTS.size()); order.shuffle()
@@ -688,6 +691,10 @@ func _night(total: float) -> float:
 		hud.note(sim.clock.time_text(), 4.0); hud.black_want = 0.0; n.on = true; player.control = true
 		if not auto: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		if k == 0: hint("shift", "Stay behind the counter. Ring people up when they come to it.", 8.0)
+		if k == 0:
+			n.relief(Work.handover(sim, talk_r))
+			while _working(n) and n.waiting(): await get_tree().process_frame
+			if not _working(n): break
 		n.chore(chores[k])
 		while _working(n) and n._chore != "" and n.idle < 60.0: await get_tree().process_frame
 		for i in 2 if k in [1, 2] else 1:
@@ -771,7 +778,7 @@ func _event(kind: String, pos: Vector3, data: Dictionary) -> void:
 		"RENT": if data.late == 1: sim.player.notes.append("The landlord slid a note under the door.")
 		"EVICTED": sim.player.notes.append("The lock on my door has been changed."); hud.say("", "The key doesn't turn.")
 		"MISSED_SHIFT": sim.player.notes.append("The manager called the hall phone. I missed a shift.")
-		"FIRED": sim.player.notes.append("Fired from the Night Owl.")
+		"FIRED": sim.player.notes.append("Fired from %s." % Work.place(sim).name)
 		"DETECTIVE": if visit.is_empty(): visit = {"kind": "detective", "case": data.case, "since": sim.clock.seconds}
 		"WARRANT": sim.player.wanted = true; sim.player.notes.append("A car has been parked across from the Seabreeze all day.")
 		"STOPPED": if visit.is_empty(): visit = {"kind": "stop", "reason": data.reason, "since": sim.clock.seconds, "case": -1}
@@ -865,7 +872,7 @@ func interview() -> void:
 		elif claim == "home" and story.vouch(): sim.cases.cleared["-1"] = true; hud.say("Det. Reyes", "Your neighbor says you walk the floor all night. Says it's a comfort. Okay.")
 		else: hud.say("Det. Reyes", "Nobody to vouch for that? Okay. Okay.")
 		_prints(inc)
-	hud.choose("Detective Alan Reyes", [{"text": "\"Home. Asleep.\"", "fn": where.bind("home")}, {"text": "\"Working. The Night Owl.\"", "fn": where.bind("work")}, {"text": "\"Out walking. I don't sleep well.\"", "fn": where.bind("walk")}, {"text": "\"I'd rather not say.\"", "fn": where.bind("none")}],
+	hud.choose("Detective Alan Reyes", [{"text": "\"Home. Asleep.\"", "fn": where.bind("home")}, {"text": "\"Working. " + Work.place(sim).name + ".\"", "fn": where.bind("work")}, {"text": "\"Out walking. I don't sleep well.\"", "fn": where.bind("walk")}, {"text": "\"I'd rather not say.\"", "fn": where.bind("none")}],
 		"\"%s, around %s. Near %s. Where were you?\"" % [then.date_text().get_slice(",", 0), then.time_text(), sim.map.street_name_at(inc.pos)], false)
 
 func _prints(inc: Dictionary) -> void:

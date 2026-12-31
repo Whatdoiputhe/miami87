@@ -49,19 +49,31 @@ func begin(game: Game, who: int, k: String) -> void:
 			var fits := func(p: Vector3) -> bool: var bi := sim.map.building_at(c); return sim.map.building_at(p) == bi and sim.map.barrier(c, p).walls == 0 and sim.map.roomy(p) and (bi < 0 or sim.map.unit_at(sim.map.buildings[bi], p + s * .15) == sim.map.unit_at(sim.map.buildings[bi], c))
 			_spot = _from
 			for q: Array in [[1.0, -.12], [1.0, -.35], [-1.0, -.12], [-1.0, -.35], [.75, 0.0], [-.75, 0.0]]:
-				var p: Vector3 = c + s * .66 * q[0] + axis * q[1]; p.y = 0.0
+				var p: Vector3 = c + s * _edge(c, s * signf(q[0])) * q[0] + axis * q[1]; p.y = 0.0
 				if fits.call(p): _spot = p; break
 			s = _spot - c; s.y = 0.0; s -= axis * s.dot(axis); s = s.normalized(); _yaw = atan2(s.x, s.z)
 		"down":
 			var doll: Ragdoll = g.actors.people[id].doll; var c := doll.p[Human.CHEST]; var s := _from - c; s.y = 0; s = s.normalized() if s.length() > .05 else f; _spot = _stand(Vector3(c.x, 0, c.z), s, .52 if weapon() != "pistol" else .85); s = (_spot - Vector3(c.x, 0, c.z)).normalized(); _yaw = atan2(s.x, s.z)
 	_spot.y = StreetArt.ground(_spot)
 	if weapon() == "hands" and k.begins_with("asleep"):
-		_pillow = MeshInstance3D.new(); var b := BoxMesh.new(); b.size = Vector3(.52, .13, .34); _pillow.mesh = b; var m := StandardMaterial3D.new(); m.albedo_color = Color("cfc6b2"); m.roughness = 1.0; _pillow.material_override = m; add_child(_pillow); _pillow.visible = false
+		_pillow = MeshInstance3D.new(); var b := Shape.new(); b.soft("i.fabric", Vector3.ZERO, Vector3(.58, .20, .40), Shape.tint("e4decd"), 14, 8); _pillow.mesh = b.mesh(); _pillow.layers = 3; add_child(_pillow); _pillow.visible = false
 	if g.player.first: _side = 1.0
 	Sound.at("cloth", v.position + Vector3(0, 1.2, 0), -10.0)
 
 func weapon() -> String: return kind.get_slice("_", 1)
 func long() -> bool: return kind in LONG
+
+## How far from their chest the side of the bed is, plus the room his shins need.
+func _edge(c: Vector3, s: Vector3) -> float:
+	var bi := sim.map.building_at(c); if bi < 0: return .66
+	var b := sim.map.buildings[bi]; var q := CityMap.to_local(b, c); var to := CityMap.to_local(b, c + s) - q
+	for i: Dictionary in b.plan.items:
+		if i.k not in ["bed", "mattress"]: continue
+		var w: float = i.w; var d: float = i.d; if int(i.get("r", 0)) % 2 == 1: w = i.d; d = i.w
+		if absf(q.x - i.u) > w * .5 or absf(q.y - i.v) > d * .5: continue
+		var e: float = (w * .5 - (q.x - i.u) * signf(to.x)) / absf(to.x) if absf(to.x) > absf(to.y) else (d * .5 - (q.y - i.v) * signf(to.y)) / absf(to.y)
+		return clampf(e + .15, .62, .86)
+	return .66
 
 ## Somewhere he can actually stand beside them.
 func _stand(at: Vector3, d: Vector3, r: float) -> Vector3:
@@ -214,15 +226,16 @@ func _show() -> void:
 				A.lean = .10 - .16 * lift + .42 * hit; A.hips = Vector3(0, -.06, .06); A.twist = -.3 * lift + .3 * hit; A.r = (a.global_position + up * 1.95 * a.height + r * .22 - f * .05).lerp(head - f * .16 + up * .13 + r * .03, hit).lerp(low, spent); A.rw = smoothstep(.05, .3, t) * (1.0 - smoothstep(2.0, 2.4, t)); A.rp = Vector3(1, .1, .4); A.l = a.global_position + up * 1.15 - r * .22 + f * .28; A.lw = .7; V.lean = .10 * hit + .35 * weak; V.nod = .2 * hit + .5 * weak; V.roll = .25 * weak; V.w = 1.0
 			else: _aim(A, head, f, r)
 		"asleep":
+			var reach_ := clampf((Vector2(head.x - a.global_position.x, head.z - a.global_position.z).length() - .62) / .3, 0.0, 1.0)  # a wide bed is a longer lean
 			if w == "hands":
-				var weary := 1.0 - n.air; var press := smoothstep(.35, .75, t); A.lean = .30 + .55 * press; A.hips = Vector3(0, -.06 - .14 * press, .14); var over_ := head + up * (.30 - .15 * press); A.l = over_ - r * .15 - f * .02 + up * .05; A.r = over_ + r * .15 - f * .02 + up * .05; A.lp = Vector3(-1, .1, .2); A.rp = Vector3(1, .1, .2); A.nod = .25; A.roll = .03 * s * n.air
+				var weary := 1.0 - n.air; var press := smoothstep(.35, .75, t); A.lean = .30 + (.42 + .20 * reach_) * press; A.hips = Vector3(0, -.05 - .10 * press, .02 - (.12 + .10 * reach_) * press); var over_ := head + up * (.34 - .085 * press); A.l = over_ - r * .15 - f * .02 + up * .05; A.r = over_ + r * .15 - f * .02 + up * .05; A.lp = Vector3(-1, .1, .2); A.rp = Vector3(1, .1, .2); A.nod = .25; A.roll = .03 * s * n.air
 				_pillow.visible = t > .15; _pillow.global_transform = Transform3D(Basis(Vector3.UP, a.rotation.y), over_)
 				var grab := smoothstep(.9, 1.3, t) * (1.0 - smoothstep(.45, .7, weary)); V.w = grab; V.l = _bone(a, Human.FORE_R); V.r = _bone(a, Human.FORE_L); V.lw = grab; V.rw = grab; V.roll = .10 * s * n.air; V.twist = .14 * sin(_sway * 8.0) * n.air
 			elif w == "knife":
-				A.lean = .55 + .16 * hit; A.hips = Vector3(0, -.12, .14); A.l = head + up * .13 - f * .02; A.lw = smoothstep(.35, .7, t); A.lp = Vector3(-1, .1, .2); A.r = (neck + up * .52 - f * .10 + r * .18).lerp(neck + up * .10 + r * .03, hit).lerp(low, spent); A.rw = smoothstep(.15, .55, t); A.rp = Vector3(1, .1, .3); A.nod = .2; A.twist = -.15 * lift + .1 * hit
+				A.lean = .55 + .22 * reach_ + .16 * hit; A.hips = Vector3(0, -.12, .14 - .14 * reach_); A.l = head + up * .13 - f * .02; A.lw = smoothstep(.35, .7, t); A.lp = Vector3(-1, .1, .2); A.r = (neck + up * .52 - f * .10 + r * .18).lerp(neck + up * .10 + r * .03, hit).lerp(low, spent); A.rw = smoothstep(.15, .55, t); A.rp = Vector3(1, .1, .3); A.nod = .2; A.twist = -.15 * lift + .1 * hit
 				var grab := smoothstep(.95, 1.25, t) * (1.0 - smoothstep(.45, .85, weak)); V.w = 1.0; V.l = _bone(a, Human.HAND_L); V.r = _bone(a, Human.HAND_L) + r * .1; V.lw = grab; V.rw = grab; V.roll = .06 * s * grab
 			elif w == "hammer":
-				var wait_ := smoothstep(.15, .7, t); A.lean = .22 * wait_ - .10 * lift + .42 * hit; A.hips = Vector3(0, -.06 - .10 * hit, .10); A.r = (a.global_position + up * 1.98 * a.height + r * .18 + f * .02).lerp(head + up * .17 - f * .15 + r * .02, hit).lerp(low, spent); A.rw = wait_ * (1.0 - smoothstep(3.2, 3.7, t)); A.rp = Vector3(1, .1, .4); A.l = a.global_position + up * 1.12 - r * .20 + f * .26; A.lw = .6; A.twist = -.2 * lift + .2 * hit; A.nod = .3; V.w = 1.0; V.roll = .10 * hit; V.nod = .1 * hit
+				var wait_ := smoothstep(.15, .7, t); A.lean = .22 * wait_ - .10 * lift + (.56 + .34 * reach_) * hit; A.hips = Vector3(0, -.06 - .12 * hit, .10 - (.06 + .12 * reach_) * hit); A.r = (a.global_position + up * 1.98 * a.height + r * .18 + f * .02).lerp(head + up * .17 - f * .15 + r * .02, hit).lerp(low, spent); A.rw = wait_ * (1.0 - smoothstep(3.2, 3.7, t)); A.rp = Vector3(1, .1, .4); A.l = a.global_position + up * 1.12 - r * .20 + f * .26; A.lw = .6; A.twist = -.2 * lift + .2 * hit; A.nod = .3; V.w = 1.0; V.roll = .10 * hit; V.nod = .1 * hit
 			else: _aim(A, head, f, r); A.lean = .25
 		"down":
 			var doll: Ragdoll = g.actors.people[id].doll; if doll: head = doll.p[Human.HEAD]; neck = doll.p[Human.NECK]; chest = doll.p[Human.CHEST]
@@ -261,11 +274,15 @@ func _camera() -> void:
 	_y = lerpf(_y, high, 1.0 - exp(-2.2 * get_process_delta_time())); var mid := (a.global_position + Vector3(c.x, a.global_position.y, c.z)) * .5; mid.y += _y
 	if not _cam_ok:
 		var line := Vector3(sin(_yaw), 0, cos(_yaw)); var best := -1.0
-		for k in 12:
-			var d := line.rotated(Vector3.UP, k * TAU / 12.0); var room := _open_eye(mid, mid + d * 1.95 + Vector3(0, .25, 0)); var side := absf(d.cross(line).y); room += .55 * side + (.15 if d.dot(line) > .1 else 0.0)
-			if room > best + .02: best = room; _cam = Transform3D(Basis.IDENTITY, d)
+		var low := kind.begins_with("asleep") or kind.begins_with("down")
+		for k in 24:
+			var up := .25 if k < 12 else .85; if up > .5 and not low: break
+			var d := line.rotated(Vector3.UP, k * TAU / 12.0); var room := _open_eye(mid, mid + d * (1.95 if up < .5 else 1.55) + Vector3(0, up, 0)); var side := absf(d.cross(line).y); room += .55 * side
+			if low: room += (.35 if up > .5 else 0.0) - 1.6 * maxf(0.0, d.dot(line) - .15)  # his back is not the thing to look at
+			elif d.dot(line) > .1: room += .15
+			if room > best + .02: best = room; _cam = Transform3D(Basis.IDENTITY, d); _up = up - .25
 		_cam_ok = true; _mid = mid
 	_mid = _mid.lerp(mid, 1.0 - exp(-4.0 * get_process_delta_time()))
 	var dir := _cam.origin.rotated(Vector3.UP, sin(_sway * .5) * .05); var far := lerpf(1.98, 1.75, clampf(t / 3.5, 0.0, 1.0)) + (.35 if q.doll else 0.0); _far = lerpf(_far, far, 1.0 - exp(-3.0 * get_process_delta_time()))
-	var eye := g.player._clear(_mid, _mid + dir * _far + Vector3(0, .20 + .05 * sin(_sway * .9) + (.25 if q.doll else 0.0) * smoothstep(0.0, 1.0, t - 1.0), 0)); g.player.scene_cam = Transform3D(Basis.looking_at(_mid - eye - Vector3(0, .05, 0)), eye)
-var _mid := Vector3.ZERO; var _far := 1.95
+	var eye := g.player._clear(_mid, _mid + dir * _far + Vector3(0, .20 + _up + .05 * sin(_sway * .9) + (.25 if q.doll else 0.0) * smoothstep(0.0, 1.0, t - 1.0), 0)); g.player.scene_cam = Transform3D(Basis.looking_at(_mid - eye - Vector3(0, .05, 0)), eye)
+var _up := 0.0; var _mid := Vector3.ZERO; var _far := 1.95

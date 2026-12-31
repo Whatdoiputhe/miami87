@@ -15,6 +15,7 @@ var heading := 0.0
 var speed := 0.0
 var home := -1; var unit := 2
 var job_b := -1
+var work := {}               ## what the job remembers: who hands over, what has been said, the raise
 var inside_car := false; var running := false; var sneaking := false
 var tucked := ""         ## carried where a hand can find it, out of sight
 var weapon := "hands"; var weapon_out := false; var rounds := 0; var dragging := -1

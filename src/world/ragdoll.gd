@@ -22,6 +22,12 @@ func start(h: Human, velocity: Vector3, push: Vector3) -> void:
 		var q: Vector3 = g * sk.get_bone_global_pose(i).origin
 		var kick := push * (1.0 if i in [Human.CHEST, Human.HEAD, Human.NECK] else .35)
 		p.append(q); o.append(q - (velocity + kick) / 60.0)
+	if space and p[Human.HEAD].y - p[Human.HIPS].y < .35:  # already lying on something: start on top of the mattress, not in it
+		var up := 0.0
+		for i in Human.CORE:
+			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(p[i] + Vector3(0, .45, 0), p[i] - Vector3(0, .05, 0), 1))
+			if hit and hit.normal.y > .7: up = maxf(up, hit.position.y + RADIUS[i] * .8 - p[i].y)
+		for i in Human.CORE: p[i].y += minf(up, .16); o[i].y += minf(up, .16)
 	for i in range(1, Human.CORE): _stick(i, Human.PARENT[i], 1.0)
 	var core := [Human.HIPS, Human.SPINE, Human.CHEST, Human.NECK, Human.ARM_L, Human.ARM_R, Human.LEG_L, Human.LEG_R]
 	for a in core.size():

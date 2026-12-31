@@ -335,7 +335,7 @@ func _camera(dt: float) -> void:
 	_mode = mode; _aim_camera(dt); shake = maxf(0.0, shake - dt * 2.2)
 	_scene = move_toward(_scene, 1.0 if deed else 0.0, dt / (.55 if deed else .7))
 	if _scene > 0.0:
-		var w := _scene * _scene * (3.0 - 2.0 * _scene); var j := shake * .02; cam.global_transform = cam.global_transform.interpolate_with(scene_cam, w); cam.global_position += Vector3(randf_range(-j, j), randf_range(-j, j), randf_range(-j, j)); cam.fov = lerpf(cam.fov, 50.0, w); human.visible = true; human.head_mesh.visible = w > .3 or not first
+		var w := _scene * _scene * (3.0 - 2.0 * _scene); var j := shake * .02; cam.global_transform = _swing(cam.global_transform, scene_cam, w); cam.global_position += Vector3(randf_range(-j, j), randf_range(-j, j), randf_range(-j, j)); cam.fov = lerpf(cam.fov, 50.0, w); human.visible = true; human.head_mesh.visible = w > .3 or not first
 	if _ease > 0.0:
 		_ease = maxf(0.0, _ease - dt / .38); var w := _ease * _ease * (3.0 - 2.0 * _ease)
 		cam.global_transform = cam.global_transform.interpolate_with(_from, w)
@@ -410,6 +410,13 @@ func _body(dt: float) -> void:
 
 var scrubbing := false
 var deed: Deed            ## while it lasts, it decides where everybody is
+## From one place to look from to another without going through his head on the way: round him, not across.
+func _swing(from: Transform3D, to: Transform3D, w: float) -> Transform3D:
+	if w >= .999: return to
+	var mid := global_position + Vector3(0, 1.35, 0); var p := from.origin - mid; var q := to.origin - mid; var o := from.interpolate_with(to, w)
+	var a := Vector2(p.x, p.z); var b := Vector2(q.x, q.z); if a.length() < .35 or b.length() < .35: return o
+	var flat := Vector2.from_angle(lerp_angle(a.angle(), b.angle(), w)) * lerpf(a.length(), b.length(), w); var at := mid + Vector3(flat.x, lerpf(p.y, q.y, w), flat.y)
+	o.origin = o.origin.lerp(_clear(mid, at), sin(w * PI) if a.length() > .6 else w * (1.0 - w) * 4.0); return o
 var scene_cam := Transform3D.IDENTITY; var _scene := 0.0; var shake := 0.0
 var pose := ""
 

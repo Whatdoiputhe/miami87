@@ -29,6 +29,8 @@ var hurt_leg := 0.0
 var hurt_arm := 0.0
 var scared := 0.0
 var elderly := 0.0
+var flat := false            ## asleep on the back, legs straight, so a sheet can lie over them
+var narrow := false          ## no room to shuffle about: only the ways of standing that stay on the spot
 var against := 0.0         ## a wall a third of a metre behind, and his weight on it
 var sneaking := 0.0
 ## Current action: "", sit, sit_car, talk, phone, carry, drag, aim, swing, hands_up, scrub, smoke, lean, lie, eat, work, dead.
@@ -597,13 +599,14 @@ func _walk_clip() -> String:
 	return gait if gait != "" else Motion.WALK[habit % Motion.WALK.size()]
 
 func _stay_clip(seated: bool) -> String:
-	if action == "lie" or action == "dead": return "lie_knees" if habit % 2 == 0 and action == "lie" else "lie_back"
+	if action == "lie" or action == "dead": return "lie_knees" if habit % 2 == 0 and action == "lie" and not flat else "lie_back"
 	var shift := int(_time / (24.0 + habit % 13) + habit * .61)  # people do not hold one pose all evening
 	if action == "eat": return Motion.EAT[(habit + shift) % Motion.EAT.size()]
 	if seated and grieving > .5: return "sit_head"
 	if seated: return Motion.SIT_SKIRT[(habit + shift) % Motion.SIT_SKIRT.size()] if _skirt else Motion.SIT[(habit + shift) % Motion.SIT.size()]
 	if action == "talk": return "talk_a" if (habit + shift) % 2 == 0 else "talk_b"
 	if action in Motion.WHOLE: return Motion.WHOLE[action]
-	if weapon != "hands": return "stand_rest"
+	if weapon != "hands" or not deed.is_empty(): return "stand_rest"
 	if scared > .5: return "stand_scared"
+	if narrow or against > .5: return Motion.STILL[(habit + shift) % Motion.STILL.size()]
 	return Motion.STAND[(habit + shift) % Motion.STAND.size()]

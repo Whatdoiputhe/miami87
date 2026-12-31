@@ -696,3 +696,40 @@ func again() -> void:
 				n += 1
 	print("    ", ends); ok(bad == 0, "%d second visits, all answered and over" % n)
 	g.hints["lawyer"] = true; g.visit = {"kind": "detective", "case": 0, "since": sim.clock.seconds}; sim.cases.interviews.resize(2); g.interview(); await frames(3); ok(g.player.control and not g.hud.busy(), "after the lawyer he turns round on the step")
+
+## A working life: every line the relief can say, being fired, asking for another job, and a night in every market in the city.
+func job() -> void:
+	var sim := g.sim; await _until(12.0); calm(); var p := sim.player; var said := {}; var bad := 0; var r := RandomNumberGenerator.new(); r.seed = 4
+	for k in 400:
+		sim.clock.seconds += 86400.0; p.shifts += 1; sim.media.stage = [0, 0, 1, 2][(k / 40) % 4]; p.shoes = float(k % 23 == 0) * .4; p.beard = float(k % 17 == 0) * .9; p.fatigue = float(k % 13 == 0) * .9; p.missed = int(k % 60 > 50); sim.media.reward = 5000 * int(k > 200)
+		var w := Work.handover(sim, r); if w.is_empty(): continue
+		if w.has("gone"): print("    ", w.line); continue
+		said[w.id] = said.get(w.id, 0) + 1; if "{" in w.line or w.say.any(func(a: Array) -> bool: return "{" in a[0] or "{" in a[1]): bad += 1; print("    raw braces: ", w)
+		Work.answer(sim, w.who, w.say[k % 2])
+	print("    ", said); ok(bad == 0 and said.size() >= 17, "400 nights, %d different things said at ten o'clock" % said.size())
+	var m := Work.mate(sim); m.alive = false; m.died = sim.clock.seconds; var w2 := Work.handover(sim, r); ok(w2.has("gone") and Work.mate(sim) != m, "when they die the apron is folded: %s" % w2.get("line", ""))
+	p.work.erase("step"); var steps := []; for k in 500: p.shifts += 1; p.missed = 0; var x := Work.payday(sim); if x: steps.append(sim.wage())
+	ok(steps.size() == 3, "raises on the way: %s" % str(steps))
+	var asked := 0; var got := 0; var marts := sim.map.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "mart"); var signs := 0
+	for k in 240:
+		calm(); p.shoes = 0.0; p.beard = 0.0; p.fatigue = 0.0; sim.clock.seconds += 86400.0 * 9; for x in sim.people: x.until = sim.clock.seconds + 9e4
+		p.fired = true; p.work["last"] = p.job_b; var b: Dictionary = marts[k % marts.size()]; signs += int(Work.hiring(sim, b)); if b.id == p.job_b: continue
+		Work.ask(g, b); await frames(2)
+		if g.hud.options.is_empty(): continue
+		asked += 1; g.hud._take([0, 1, 1][k % 3]); await frames(2); got += int(not p.fired and p.job_b == b.id)
+	ok(asked > 100 and got > asked * .4 and got < asked * .9, "asked for work %d times, hired %d" % [asked, got]); ok(signs > 40 and signs < 160, "a card in the window %d of 240 times" % signs)
+	for b: Dictionary in marts:
+		Work.take(sim, b); calm(); sim.police.pursuing = false; p.blood = 0.0; sim.skip(fposmod(22.05 - sim.clock.hour(), 24.0) * 60.0); while sim.clock.weekday() in [0, 3]: sim.skip(1440.0)
+		if g.state != "play": await over(); await fresh(); sim = g.sim; p = sim.player; Work.take(sim, sim.map.buildings[b.id]); sim.skip(fposmod(22.05 - sim.clock.hour(), 24.0) * 60.0)
+		await put(b.outside); sim.skip(fposmod(22.05 - sim.clock.hour(), 24.0) * 60.0); while sim.clock.weekday() in [0, 3]: sim.skip(1440.0)
+		var money := p.money; await g.shift(); ok(g.state == "play" and p.money - money > 20.0 and sim.map.building_at(p.pos) in [-1, b.id], "a night at %s: $%.2f" % [b.name, p.money - money])
+
+func market() -> void:
+	var sim := g.sim; await _until(12.0); var bad := 0
+	for k in 40:
+		var marts := sim.map.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "mart"); var b: Dictionary = marts[k % 8]; Work.take(sim, b); calm(); sim.police.pursuing = false; sim.player.blood = 0.0; sim.skip(fposmod(22.05 - sim.clock.hour(), 24.0) * 60.0); while sim.clock.weekday() in [0, 3]: sim.skip(1440.0)
+		if g.state != "play": await over(); await fresh(); sim = g.sim; continue
+		await put(b.outside); sim.skip(fposmod(22.05 - sim.clock.hour(), 24.0) * 60.0); while sim.clock.weekday() in [0, 3]: sim.skip(1440.0)
+		var money := sim.player.money; var h0 := sim.clock.hour(); var kills := sim.media.killings; await g.shift(); var got := sim.player.money - money
+		if got < 25.0: bad += 1; print("   ", b.name, " from ", h0, " to ", sim.clock.hour(), " $", got, " state ", g.state, " missed ", sim.player.missed, " notes ", sim.player.notes.slice(-2), " served ", g.night)
+	ok(bad == 0, "40 nights, %d cut short" % bad)

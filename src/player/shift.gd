@@ -72,6 +72,23 @@ func visit(k: int, order: Array) -> void:
 	var spots: Array = b.plan.spots.filter(func(s: Dictionary) -> bool: return s.t == "browse"); var s: Dictionary = spots[r.randi() % spots.size()]
 	_go(at(s.u, s.v)); _step = "in"; _wait = 40.0; Sound.at("door_open", b.door, -6.0)
 
+## Whoever had the evening: coat on, keys out, one thing to say.
+func relief(w: Dictionary) -> void:
+	_step = "none"; _who = null
+	if w.is_empty(): return
+	if w.has("gone"): g.hud.say("", w.line, 6.0); return
+	_who = w.who; _h = Human.new(); _h.dress(_who.look); add_child(_h); _h.habit = _who.id; _h.body_mesh.layers = 2; _h.head_mesh.layers = 2; _h.position = at(3.3, 3.7); _h.position.y = StreetArt.ground(_h.position); _h.rotation.y = CityMap.heading(b, 3.0)
+	_h.stepped.connect(func(_l: bool) -> void: Sound.step("tile", _h.position, -14.0, 0.0)); _step = "relief"; _wait = 2.6; g.sim.player.talked[str(_who.id)] = g.sim.clock.seconds
+	g.hud.say(_who.first_name(), w.line, 6.0); Sound.voice(_who.sex, _h.position + Vector3(0, 1.6, 0), 0.0); _relief = w
+
+var _relief := {}
+func _hand_over() -> void:
+	_step = "talk"; g._hold(); var o := []; var n := _who
+	for a: Array in _relief.say: o.append({"text": a[0], "fn": func() -> void:
+		Work.answer(g.sim, n, a); g.hud.say(n.first_name(), a[1]); Sound.at("cloth", _h.position, -8.0); _leave(); g.player.control = true
+		if not g.auto: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED})
+	g.hud.choose(n.name, o, _relief.line, false)
+
 func _go(to: Vector3) -> void:
 	_path = g.sim.map.inside_route(b, _h.position, to); _i = 0
 	if _path.is_empty(): _path = PackedVector3Array([to])
@@ -98,6 +115,9 @@ func say(t: String) -> void:
 func _customer(dt: float) -> void:
 	_wait -= dt
 	match _step:
+		"relief":
+			_face(g.player.position, dt); _h.act("talk"); _h.animate(dt, 0.0)
+			if _wait < 0.0: _hand_over()
 		"in": if _walk(dt) or _wait < 0.0: _step = "look"; _wait = 3.2
 		"look":
 			_h.act("work"); _h.animate(dt, 0.0)

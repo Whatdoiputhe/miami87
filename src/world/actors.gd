@@ -134,6 +134,7 @@ func _kit(n: Npc, v: Dictionary, h: Human) -> void:
 
 func forget() -> void:
 	for id: int in people: if people[id].has("kit"): people[id].kit.queue_free()
+	for id: int in people: if people[id].has("sheet"): people[id].sheet.queue_free()
 	for id: int in people: people[id].h.queue_free(); people[id].blob.queue_free(); if people[id].doll: people[id].doll = null
 	people.clear(); _scan = 0.0
 
@@ -152,6 +153,7 @@ func _pick(eye: Vector3) -> void:
 	for id: int in people.keys():
 		if not want.has(id):
 			if people[id].has("kit"): people[id].kit.queue_free()
+			if people[id].has("sheet"): people[id].sheet.queue_free()
 			people[id].h.queue_free(); people[id].blob.queue_free(); people.erase(id)
 	for id: int in want:
 		if not people.has(id):
@@ -205,6 +207,7 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 	if not gripped: v.erase("was_a")
 	if n.down() and not gripped:
 		if v.held != "": v.held = ""; v.prop.mesh = null
+		if v.has("sheet") and v.sheet.scale.y > .4: v.sheet.scale.y = .32; v.sheet.position += v.sheet.basis.z.normalized() * .22  # dragged down with them
 		if v.doll == null: _fall(id, v, Vector3.ZERO); Sound.at("thud", h.position, -6.0)
 		v.doll.update(dt); v.blob.visible = false
 		h.material.set_shader_parameter("pallor", clampf((1.0 - n.blood) * 1.4, 0.0, .8) if n.alive else .75); h.material.set_shader_parameter("lids", 0.0 if n.alive and v.doll.age < 2.0 else .8)
@@ -241,6 +244,7 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 	if id == talking: yaw = atan2(-(sim.player.pos.x - h.position.x), -(sim.player.pos.z - h.position.z)) if n.pose not in ["sit", "eat"] else yaw
 	h.rotation.y = lerp_angle(h.rotation.y, yaw, 1.0 - exp(-8.0 * dt))
 	h.scared = 1.0 if n.alarm in ["flee", "hide", "freeze", "struggle"] else n.fear * .4
+	h.narrow = inside or n.has_meta("chat")
 	h.elderly = 1.0 if n.age > 72 else .5 if n.age > 62 else 0.0
 	var leg := 0.0; var arm := 0.0
 	for w: Dictionary in n.wounds: if w.region == "leg": leg += w.severity
@@ -289,6 +293,7 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 	if a == "smoke" and far < 14.0 and fx:
 		v.puff = v.get("puff", randf() * 3.0) - dt
 		if v.puff < 0.0: v.puff = randf_range(2.2, 4.0); fx.burst("smoke", h.position + Vector3(0, 1.58 * h.height, 0) + Vector3(-sin(h.rotation.y), 0, -cos(h.rotation.y)) * .16, Vector3(-sin(h.rotation.y), .5, -cos(h.rotation.y)), .7)
+	_covers(n, v, h, inside)
 	if n.act == "beach" and v.speed == 0.0 and not v.has("kit") and h.action == "lie": _kit(n, v, h)
 	elif v.has("kit") and n.act != "beach": v.kit.queue_free(); v.erase("kit")
 	v.murmur -= dt
@@ -321,6 +326,34 @@ func _habit_of(n: Npc, v: Dictionary, a: String, far: float) -> String:
 		if (beat + n.id) % 13 == 6: return "wipe"
 	var h := sim.clock.hour(); if (h > 21.5 or h < 7.5) and (beat * 7 + n.id) % 9 == 0 and fmod(_t / 14.0 + n.id * .618, 1.0) < .48: return "yawn"
 	return a
+
+## A sheet with somebody under it: up over the hips and legs, down at the edges, rising and falling a little.
+static var _cloth: ArrayMesh
+static func cloth() -> ArrayMesh:
+	if _cloth: return _cloth
+	var s := SurfaceTool.new(); s.begin(Mesh.PRIMITIVE_TRIANGLES); var U := 14; var V := 14; var r := RandomNumberGenerator.new(); r.seed = 5; var at := []
+	for j in V + 1:
+		for i in U + 1:
+			var x := (i / float(U) - .5) * .80; var z := j / float(V) * 1.22; var body := exp(-pow(absf(x) / lerpf(.25, .19, z / 1.22), 3.2)); var y := lerpf(.285, .165, smoothstep(.1, .9, z)) + .07 * exp(-pow((z - 1.09) / .07, 2))  # toes
+			y = y * body + .012 + .010 * sin(x * 31.0 + z * 9.0) * (1.0 - body) + .008 * sin(z * 24.0 + x * 13.0) + r.randf_range(-.003, .003); if j == 0: y = maxf(0.0, y - .02)
+			at.append(Vector3(x, y, z))
+	for j in V:
+		for i in U:
+			var q := j * (U + 1) + i
+			for k: int in [q, q + 1, q + U + 1, q + 1, q + U + 2, q + U + 1]: s.set_smooth_group(0); s.set_uv(Vector2(at[k].x, at[k].z) * 2.0); s.add_vertex(at[k])
+	s.generate_normals(); _cloth = s.commit(); return _cloth
+
+func _covers(n: Npc, v: Dictionary, h: Human, inside: bool) -> void:
+	var want: bool = inside and h.action == "lie" and n.act == "sleep"
+	h.flat = want
+	if want and not v.has("sheet"):
+		var m := MeshInstance3D.new(); m.mesh = cloth(); m.layers = 2; m.visibility_range_end = 22.0; var c := StandardMaterial3D.new(); c.roughness = 1.0; c.cull_mode = BaseMaterial3D.CULL_DISABLED; c.albedo_color = Color(["b9b4a2", "a8b3b8", "c2ad9c", "b7bda6", "cdc6b4", "9c8f9e"][n.id % 6]); m.material_override = c; add_child(m); v.sheet = m; h.material.set_shader_parameter("lids", .95)
+	if v.has("sheet"):
+		if not want or n.alarm != "": h.material.set_shader_parameter("lids", 0.0)
+		if not want: v.sheet.queue_free(); v.erase("sheet"); return
+		var hips := h.skeleton.global_transform * h.skeleton.get_bone_global_pose(Human.HIPS).origin; var feet := h.skeleton.global_transform * (h.skeleton.get_bone_global_pose(Human.FOOT_L).origin + h.skeleton.get_bone_global_pose(Human.FOOT_R).origin) * .5
+		var d := feet - hips; d.y = 0.0; if d.length() < .3: return
+		d = d.normalized(); v.sheet.transform = Transform3D(Basis(Vector3.UP.cross(d), Vector3.UP, d).scaled_local(Vector3(1, 1.0 + .035 * sin(_t * 1.3 + n.id), 1)), Vector3(hips.x, hips.y - .115, hips.z) - d * .22)
 
 func _traffic(dt: float, eye: Vector3) -> void:
 	var night := sim.clock.daylight() < .4
@@ -358,7 +391,7 @@ func _police(dt: float, eye: Vector3) -> void:
 		var w: Dictionary = sim.shadow.car; var n := car("tail", "sedan", 7, w.pos, w.heading, dt, w.speed < 1.0 and w.speed > .1); n.set_meta("dark", w.speed < .1)
 	for u: Dictionary in sim.police.units:
 		if u.pos.distance_to(eye) > 260.0: continue
-		var n := car("u%d" % u.id, "police", 0, u.pos, u.get("car_heading", u.heading), dt, u.speed < 1.0)
+		var n := car("u%d" % u.id, "police", int(u.force == "city"), u.pos, u.get("car_heading", u.heading), dt, u.speed < 1.0)
 		if not u.get("on_foot", false): u.car_heading = u.heading
 		var hot: bool = u.state in ["enroute", "scene", "pursuit"]
 		if hot and b < 3:

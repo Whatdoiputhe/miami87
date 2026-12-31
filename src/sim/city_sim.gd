@@ -80,7 +80,7 @@ func prices() -> Dictionary:
 	var o := {}; for k: String in PlayerState.PRICES: o[k] = price(k)
 	return o
 func rent() -> float: return snappedf(PlayerState.RENT * dear(), 1.0)
-func wage() -> float: return snappedf(PlayerState.WAGE + .15 * int(clock.day_index() / 365.0), .01)
+func wage() -> float: return snappedf(PlayerState.WAGE + float(player.work.get("raise", 0.0)) + .15 * int(clock.day_index() / 365.0), .01)
 
 func home_pos(who: int) -> Vector3:
 	var b: int = player.home if who < 0 else people[who].home
@@ -363,10 +363,12 @@ func _target(n: Npc, c: Dictionary) -> Vector3:
 		"pass": n.until = clock.seconds + 60.0; return n.get_meta("way", _on_walk(r, n.pos))
 	n.until = clock.seconds + 1200.0
 	if n.id % 5 < 3 and n.age < 66 and r.randf() < .6:  # nobody stands in the middle of a pavement for twenty minutes
-		var near := map.leans.filter(func(q: Dictionary) -> bool: return absf(q.pos.x - n.pos.x) < 130.0 and absf(q.pos.z - n.pos.z) < 130.0)
-		if not near.is_empty():
-			var q: Dictionary = near[r.randi() % near.size()]
-			if people.all(func(m: Npc) -> bool: return m.pos.distance_squared_to(q.pos) > 1.2 and (m.path.is_empty() or (m.path[-1] as Vector3).distance_squared_to(q.pos) > 1.2)): n.set_meta("lean", q.f); return q.pos
+		for go in 14:
+			var q: Dictionary = map.leans[r.randi() % map.leans.size()]
+			if absf(q.pos.x - n.pos.x) > 170.0 or absf(q.pos.z - n.pos.z) > 170.0: continue
+			var free_ := true
+			for m in people: if absf(m.pos.x - q.pos.x) < 1.0 and absf(m.pos.z - q.pos.z) < 1.0 or m.path.size() > 0 and m.path[-1].distance_squared_to(q.pos) < 1.0: free_ = false; break
+			if free_: n.set_meta("lean", q.f); return q.pos
 	return _on_walk(r, n.pos)
 
 func _bench(n: Npc, r: RandomNumberGenerator) -> Dictionary:
@@ -1031,8 +1033,8 @@ func _job_day() -> void:
 	p.missed += 1
 	emit("MISSED_SHIFT", map.buildings[p.job_b].door, {"count": p.missed})
 	for i: Dictionary in cases.incidents:  # an absence that lines up with an incident gets noticed
-		if absf(i.time - clock.seconds) < 43200.0: cases.add_evidence("record", .4, clock.seconds, i.pos, i.id, "a time card at Night Owl Mart", {"who": -1})
-	if p.missed >= 4: p.fired = true; emit("FIRED", Vector3.ZERO, {})
+		if absf(i.time - clock.seconds) < 43200.0: cases.add_evidence("record", .4, clock.seconds, i.pos, i.id, "a time card at %s" % map.buildings[p.job_b].name, {"who": -1})
+	if p.missed >= 4: p.fired = true; p.work["last"] = p.job_b; emit("FIRED", Vector3.ZERO, {})
 
 ## What the detective can check about where the player was. Truth comes from neighbours' memories.
 func alibi_check(time: float) -> Dictionary:

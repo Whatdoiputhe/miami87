@@ -137,9 +137,10 @@ func _after(a: Array, n: Npc) -> void:
 		"\"What did you see?\"", "\"Don't ever do that.\"", "\"You should try to sleep.\"": sim.years.talk += .08
 		"Show her the water", "Go across and eat": p.urge *= .55; p.hunger = 0.0
 		"Look at the photographs", "\"I'm not doing very well.\"", "\"To keep still.\"": p.urge *= .75
+		"Take the key": var them := neighbor(sim); var k := Locks.key(them.home, them.unit) if them else ""; if k != "" and k not in sim.locks.keys: sim.locks.keys.append(k); Sound.ui("keys", -6.0) if Sound.has("keys") else Sound.ui("cloth", -6.0)
 		"Hang it up": g.hints["boat"] = true; hang()
 		"Carry the boxes down", "\"Stay.\"":
-			var real := neighbor(sim); if real: g.hints["old_name"] = real.first_name(); await g.get_tree().create_timer(2.5).timeout; sim.years.leave_for_good(sim, real); g.hints["bond"] = 0
+			var real := neighbor(sim); if real: g.hints["old_name"] = real.first_name(); sim.locks.keys.erase(Locks.key(real.home, real.unit)); await g.get_tree().create_timer(2.5).timeout; sim.years.leave_for_good(sim, real); g.hints["bond"] = 0
 
 ## Would the neighbor swear he was home? Only someone who likes him, and only once.
 func vouch() -> bool:

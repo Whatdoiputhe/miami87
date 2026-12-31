@@ -269,7 +269,7 @@ static func put(s: Shape, b: Dictionary, i: Dictionary, r: RandomNumberGenerator
 		"bed":
 			var c: Color = T.call("d8dcd8" if i.get("cot", false) else ["7a8aa0", "a07060", "8a9a78"][int(i.v) % 3])
 			s.box("i.wood", Vector3(0, .17, 0), Vector3(w, .24, d), T.call("5a3c26"), "xXzZ"); s.box("i.fabric", Vector3(0, .37, 0), Vector3(w - .04, .2, d - .04), T.call("d8d2c0"), "xXYzZ"); s.box("i.fabric", Vector3(0, .40, .18), Vector3(w, .17, d * .7), c, "xXYzZ")
-			for k in (2 if w > 1.2 else 1): s.box("i.fabric", Vector3((-.35 + k * .7) if w > 1.2 else 0.0, .51, -d * .38), Vector3(.55, .13, .34), T.call("e8e4d8"), "xXYzZ")
+			for k in (2 if w > 1.2 else 1): s.soft("i.fabric", Vector3((-.35 + k * .7) if w > 1.2 else 0.0, .53, -d * .37), Vector3(.58, .17, .38), T.call("e8e4d8"))
 			s.box("i.wood", Vector3(0, .5, -d * .5), Vector3(w, .9, .06), T.call("5a3c26"), "xXYzZ"); s.solid(Vector3(0, .25, 0), Vector3(w, .5, d))
 		"dresser":
 			s.box("i.wood", Vector3(0, .45, 0), Vector3(w, .9, d), T.call("7a5232"), "xXYzZ", true)

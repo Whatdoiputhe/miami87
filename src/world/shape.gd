@@ -81,6 +81,17 @@ func rod(mat: String, a: Vector3, b: Vector3, r0: float, r1: float, seg: int, co
 				if e == 1: p.i.append_array([c, c + k + 1, c + k + 2])
 				else: p.i.append_array([c, c + k + 2, c + k + 1])
 
+## Something stuffed: a pillow, a cushion, a sack. Corners pulled in, middle full.
+func soft(mat: String, at: Vector3, size: Vector3, col: Color, across := 8, down := 6) -> void:
+	var p := part(mat); var o := p.v.size(); var P := func(x: float) -> float: return signf(x) * pow(absf(x), .42)
+	for j in down + 1:
+		for i in across + 1:
+			var th := TAU * i / across; var ph := PI * j / down - PI * .5; var d := Vector3(cos(ph) * cos(th), sin(ph), cos(ph) * sin(th)); var q := Vector3(P.call(d.x) * absf(cos(ph)) ** .25, d.y, P.call(d.z) * absf(cos(ph)) ** .25) * size * .5
+			q.y *= 1.0 - .45 * pow(absf(q.x) / (size.x * .5) * absf(q.z) / (size.z * .5), 2.0)
+			p.v.append(xf * (at + q)); p.n.append((xf.basis * Vector3(d.x / size.x, d.y / size.y, d.z / size.z)).normalized()); p.uv.append(Vector2(q.x, q.z)); p.c.append(col); p.uv2.append(Vector2.ZERO)
+	for j in down:
+		for i in across: var a := o + j * (across + 1) + i; for k: int in [a, a + across + 1, a + 1, a + 1, a + across + 1, a + across + 2]: p.i.append(k)
+
 func tube(mat: String, points: Array, r: float, col: Color, seg := 5) -> void:
 	for k in points.size() - 1: rod(mat, points[k], points[k + 1], r, r, seg, col, false)
 

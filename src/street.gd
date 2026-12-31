@@ -112,7 +112,7 @@ func _stop_car(ran: bool) -> void:
 		g.guest_out.call_deferred()
 		if sim.rng.police.randf() < nerve + extra: _trunk(dirty)
 		else: g.hud.say("Officer", "Okay. Straight home. Lock your doors."); p.stress = minf(1.0, p.stress + (.18 if dirty else .04)); p.notes.append("A road block, flares, a flashlight across the back seat. They let me through.")
-	g.hud.choose("A flashlight through the window", [{"text": "\"Coming off work. The Night Owl.\"", "fn": after.bind(-.10 if not p.fired else .05)}, {"text": "\"Couldn't sleep. I drive around.\"", "fn": after.bind(.16)},
+	g.hud.choose("A flashlight through the window", [{"text": "\"Coming off work. %s.\"" % Work.place(g.sim).name, "fn": after.bind(-.10 if not p.fired else .05)}, {"text": "\"Couldn't sleep. I drive around.\"", "fn": after.bind(.16)},
 		{"text": "Offer to open the trunk", "fn": func() -> void: g.guest_out.call_deferred(); (_trunk(dirty) if sim.rng.police.randf() < (.85 if not dirty else .45) else g.hud.say("Officer", "No, no. You're fine. Go on."))},
 		{"text": "Put your foot down", "fn": func() -> void: g.guest_out.call_deferred(); g.player.car_v = 6.0; sim.police.begin_pursuit(sim, "checkpoint")}], "\"Where are you coming from tonight?\"", false)
 
@@ -129,7 +129,7 @@ func canvass(v: Dictionary) -> void:
 	var card := func(q: float) -> void: if inc >= 0: sim.cases.add_evidence("field", q, sim.clock.seconds, p.pos, inc, "the door-to-door list", {"who": -1})
 	if p.blood > .15: g.hud.say("Officer", "What's that on your sleeve?"); card.call(.8); sim.police.begin_pursuit(sim, "blood"); return
 	g.hud.choose("An officer with a clipboard", [{"text": "\"I was here. I didn't hear anything.\"", "fn": func() -> void: g.hud.say("Officer", "Nobody did. Okay. Two hundred apartments and nobody did."); card.call(.06)},
-		{"text": "\"I work nights. Ask the Night Owl.\"", "off": p.fired, "fn": func() -> void: g.hud.say("Officer", "You see anybody odd come in, you call us."); p.stability = minf(1.0, p.stability + .01)},
+		{"text": "\"I work nights. Ask at %s.\"" % Work.place(g.sim).name, "off": p.fired, "fn": func() -> void: g.hud.say("Officer", "You see anybody odd come in, you call us."); p.stability = minf(1.0, p.stability + .01)},
 		{"text": "\"There's a man on the next block. He walks at night.\"", "fn": func() -> void: _point(inc)}, {"text": "\"Did they suffer?\"", "fn": func() -> void: g.hud.say("Officer", "...What kind of a question is that?"); card.call(.30); p.stress = minf(1.0, p.stress + .05)}], "She has a photograph of %s paper-clipped to the board." % v.name, false)
 
 ## Give them somebody. It works, which is the worst of it.
