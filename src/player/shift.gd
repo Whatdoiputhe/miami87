@@ -117,7 +117,9 @@ func _customer(dt: float) -> void:
 	match _step:
 		"relief":
 			_face(g.player.position, dt); _h.act("talk"); _h.animate(dt, 0.0)
-			if _wait < 0.0: _hand_over()
+			if _wait < 0.0:
+				if g.sim.map.building_at(g.player.position) == b.id: _hand_over()
+				else: _leave()  # nobody left to hand over to
 		"in": if _walk(dt) or _wait < 0.0: _step = "look"; _wait = 3.2
 		"look":
 			_h.act("work"); _h.animate(dt, 0.0)

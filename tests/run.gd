@@ -310,8 +310,11 @@ func t_towers() -> void:
 		tried += 1; var v: Npc = home[0]; t.player.pos = v.pos + Vector3(.8, 0, 0); for i in 6: if v.alive and not v.down(): t.attack(v.id, "pistol", 1.2)
 		t.player.pos = t.map.lift(b)
 		var seen := false
-		for i in 150 * 30:
+		var here := -1
+		for i in 210 * 30:  # and anybody who got there has a minute to ride up
 			t.tick(); for u: Dictionary in t.police.units: if u.state == "scene" and u.cops.any(func(q: Dictionary) -> bool: return CityMap.aloft(q.pos)): seen = true
+			if here < 0 and not t.police.response_log.is_empty(): here = i
+			if seen or (here < 0 and i > 150 * 30) or (here >= 0 and i > here + 60 * 30): break
 		if not t.police.calls.is_empty(): told += 1
 		if not t.police.response_log.is_empty(): came += 1
 		if seen: up_there += 1
