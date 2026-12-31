@@ -151,7 +151,7 @@ func choose_on(c: Dictionary) -> void:
 
 func may_enter(c: Dictionary) -> bool:
 	var k: Dictionary = links[c.choice]; var l: Dictionary = lanes[c.lane]
-	var g := green(k.node, l.axis)
+	var g := green(k.node, l.axis); if c.get("let", -1.0) > time: g = 2
 	var to: Dictionary = lanes[k.to]
 	if c.get("hot", false):  # on the siren: through a red, once nobody is in the way
 		for j: int in at_node[k.node]: var o: Dictionary = links[j]; if j != c.choice and not o.cars.is_empty() and (lanes[o.from].axis != l.axis or o.kind == "left" or k.kind == "left" or o.to == k.to) and o.from != c.lane: return false
@@ -242,8 +242,9 @@ func step(dt: float, rng: RandomNumberGenerator) -> void:
 					break
 		if c.link >= 0 or seg.len - c.s < 30.0:  # somebody going another way out of the same lane still has a tail in it
 			for j: int in lanes[c.lane].next:
-				if j == c.link or j == c.choice and c.link < 0: continue
+				if j == c.link: continue
 				for o: Dictionary in links[j].cars:
+					if j == c.choice and c.link < 0 and _beside(c, o): continue
 					var d: float = o.s - c.s if c.link >= 0 else seg.len - c.s + o.s
 					if d > 0.0 and o.s - o.len * .5 < 7.0 and d - (c.len + o.len) * .5 < gap: c.by = "tail"; gap = maxf(.1, d - (c.len + o.len) * .5); dv = c.v - o.v
 		if c.link < 0 and seg.yield[1] > time:
@@ -258,8 +259,13 @@ func step(dt: float, rng: RandomNumberGenerator) -> void:
 		for o: Dictionary in odds:
 			if o.id == c.id or o.lane == c.lane and o.link == c.link and not o.has("turn"): continue
 			var r: Vector3 = o.pos - c.pos; var f := r.dot(fwd); if f <= 0.0 or f > 34.0: continue
-			var side := absf(r.x * fwd.z - r.z * fwd.x); var tight := 3.6 if o.has("turn") else 1.85
-			if side < tight and f - (c.len + o.len) * .5 < gap: c.by = "odd"; gap = f - (c.len + o.len) * .5; dv = c.v + o.v * maxf(0.0, -fwd.dot(Vector3(-sin(o.heading), 0, -cos(o.heading))))
+			var side := absf(r.x * fwd.z - r.z * fwd.x); var tight := 3.6 if o.has("turn") else 1.85; var x := 0.0
+			if c.link < 0:  # everything between where he is across the road and where he is going to be, not where his nose points this moment
+				var run: Vector3 = (seg.b - seg.a) / seg.len; var on := absf(run.dot(Vector3(-sin(o.heading), 0, -cos(o.heading)))) > .8
+				if on and o.link < 0: f = r.dot(run); x = r.x * -run.z + r.z * run.x + c.lat; side = maxf(0.0, maxf(minf(c.lat, c.lat_to) - x, x - maxf(c.lat, c.lat_to))); if f <= 0.0: continue
+			if side < tight and f - (c.len + o.len) * .5 < gap:
+				c.by = "odd"; gap = f - (c.len + o.len) * .5; dv = c.v + o.v * maxf(0.0, -fwd.dot(Vector3(-sin(o.heading), 0, -cos(o.heading))))
+				if o.get("still", false) and c.link < 0 and o.link < 0: lead = {"still": true, "s": c.s + f, "len": o.len, "lat": x, "v": 0.0}
 		c.lat_v = 0.0
 		if hot:
 			gap = _siren(c, seg, gap)
@@ -303,6 +309,7 @@ func _room_beside(c: Dictionary, l: Dictionary) -> bool:
 		var m: Dictionary = lanes[l.from]; for o: Dictionary in m.cars: if near.call(o.s - m.len - c.s, o.lat, o.len): return false
 		return true
 	for q: Array in l.stuck: if near.call(q[0] - c.s, q[1], q[2]): return false
+	if l.len - c.s < 12.0: for j: int in l.next: for o: Dictionary in links[j].cars: if near.call(l.len + o.s - c.s, o.lat + l.off, o.len): return false
 	if l.sib >= 0: var m: Dictionary = lanes[l.sib]; for o: Dictionary in m.cars: if near.call(o.s - c.s, m.off + o.lat, o.len): return false
 	if way < 0.0 and x < 2.6 or x < 0.0:
 		for j: int in l.opp:
@@ -356,6 +363,9 @@ func _aside(c: Dictionary, l: Dictionary, limit: float, fwd: Vector3) -> float:
 		if c.lat_to > 0.0: c.lat_to = 0.0
 		return limit
 	if c.link >= 0: return limit  # not in the middle of the junction
+	if l.len - c.s < 14.0 and l.cars[0] == c:  # first at a red with a siren stuck behind: he creeps out and gives it the corner
+		for h: Dictionary in hots: if h.lane == c.lane and h.link < 0 and h.wait > 1.6 and c.s - h.s < 34.0: c["let"] = time + 4.0
+		if c.get("let", -1.0) > time: c.lat_to = 0.0; return minf(limit, 5.0)
 	if c.has("round"): return limit
 	c.lat_to = l.room; return 2.6 if absf(c.lat - l.room) > .15 else 0.0 if c.v < 1.0 else .4
 

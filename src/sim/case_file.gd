@@ -72,6 +72,7 @@ func similarity(a: Dictionary, b: Dictionary, sim: CitySim) -> float:
 	s += .16 * (1.0 - smoothstep(1.0, 5.0, dh))
 	s += .16 * (1.0 - smoothstep(30.0, 160.0, CityMap.ground(a.pos).distance_to(CityMap.ground(b.pos))))
 	if (a.b >= 0) == (b.b >= 0): s += .06
+	if a.has("robbed") != b.has("robbed"): s -= .10  # one looks like a robbery
 	s += .12 * (1.0 - smoothstep(4.0, 60.0, absf(a.time - b.time) / 86400.0))
 	return s
 

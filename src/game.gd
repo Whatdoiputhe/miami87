@@ -28,6 +28,7 @@ var _warrant_t := 0.0
 var _wake_t := 0.0
 var _title_cam: Camera3D
 var _t := 0.0
+var taking := Taking.new(); var wheels := Wheels.new(); var way := Guide.new()
 var auto := false          ## tests drive the game without a person
 
 func _ready() -> void:
@@ -50,12 +51,15 @@ func load_city(from := {}) -> void:
 	if from: sim.load_state(from)
 	sim.passers.crowd = Settings.v.crowd
 	Sound.map = sim.map
+	HomeArt.gone = {}; for k: String in sim.theft.searched: var kb := int(k.get_slice(":", 0)); var ki := int(k.get_slice(":", 1)); if Theft.WHOLE.has(sim.map.buildings[kb].plan.items[ki].k): HomeArt.gone[k] = true
 	world = World.new(); add_child(world); world.process_mode = PROCESS_MODE_PAUSABLE
 	world.progress.connect(func(s: float, t: String) -> void: hud.sub.text = "%s...  %d%%" % [t, int(s * 100)])
 	await world.build(sim)
 	marks = Marks.new(); world.add_child(marks); marks.setup(sim)
 	actors = Actors.new(); world.add_child(actors); actors.setup(sim, marks)
 	player = Player.new(); world.add_child(player); player.setup(sim, world, actors)
+	taking = Taking.new(); taking.g = self; wheels = Wheels.new(); wheels.g = self; way = Guide.new(); way.g = self; player.hud = hud; player.told_him.connect(func(l: String) -> void: hud.note(l, 4.0)); player.held.told.connect(taking.hand_note)
+	var lie := Lying.new(); lie.sim = sim; world.add_child(lie)
 	fx = Fx.new(); world.add_child(fx); fx.setup(sim); player.fx = fx; actors.fx = fx
 	dread = Dread.new(); world.add_child(dread); dread.setup(sim)
 	above = Above.new(); world.add_child(above); above.setup(sim); actors.above = above; scape = Scape.new(); scape.g = self
@@ -153,11 +157,12 @@ func _process(dt: float) -> void:
 	_feel(dt); _air(dt)
 	if guest: guest.look_target = eye; guest.act("talk" if fmod(_t, 7.0) < 3.0 else ""); guest.animate(dt, 0.0)
 	if night and state == "scene": night.tick(dt)
+	hud.up_close(player.held.page.get_texture() if state == "play" and player.held.reading() and player.held.page and Input.is_action_pressed("aim") and not hud.busy() else null)
 	if state == "play":
 		if sim.held >= 0 and (sim.people[sim.held].alarm != "" or sim.people[sim.held].down()): hud.close()
 		doorstep.step(dt); _look()
-		_keys()
-		_law(dt)
+		taking.step(dt); _keys()
+		way.step(dt); _law(dt)
 		story.update(dt); street.update(dt); scape.ones(dt); scape.close(dt)
 
 var chance := {}           ## what the moment offers: {id, kind}
@@ -173,18 +178,22 @@ func _keys() -> void:
 	if Input.is_action_just_pressed("use") and not used.is_empty():
 		if not str(used.text).begins_with("Talk"): player.human.use()
 		(used.fn as Callable).call()
+	elif Input.is_action_just_pressed("take"): taking.act()
+	elif Input.is_action_just_pressed("stow"): taking.stow()
+	elif Input.is_action_just_pressed("drop"): taking.drop()
 	elif Input.is_action_just_pressed("notebook"): notebook()
 	elif Input.is_action_just_pressed("map"): _hold(); hud.map_sheet(sim)
 	elif Input.is_action_just_pressed("holster"): weapons()
 	elif Input.is_action_just_pressed("radio") and player.driving: station = (station + 1) % 5; Sound.ui("tick", -8.0); hud.note(["Radio off", "Freestyle 96", "Bass FM", "Radio Mambo Nuevo", "Beach News AM"][station], 2.0)
-	if Input.is_action_pressed("watch"): hud.note("%s\n%s" % [sim.clock.time_text(), sim.clock.date_text()], .4)
-	player.scrubbing = Input.is_action_pressed("scrub") and not player.driving and sim.player.items.get("rags", 0) > 0 and marks.near(sim.player.pos, .9) > .05
+	if Input.is_action_pressed("watch"): hud.note(way.glance(), .5)
+	player.scrubbing = _wiping() and not player.driving and sim.player.items.get("rags", 0) > 0 and marks.near(sim.player.pos, .9) > .05
 	if player.scrubbing and marks.scrub(sim.player.pos + player.forward() * .5, 1.0, get_process_delta_time() * .22):
 		if int(_t * 1.4) != int((_t - get_process_delta_time()) * 1.4): Sound.at("scrub", player.position, -8.0)
-	elif Input.is_action_pressed("scrub") and not player.driving and sim.player.items.get("rags", 0) > 0 and _to_wipe():
+	elif _wiping() and not player.driving and sim.player.items.get("rags", 0) > 0 and _to_wipe():
 		player.scrubbing = true; var left := sim.wipe(get_process_delta_time() / 11.0)
 		if int(_t * 1.1) != int((_t - get_process_delta_time()) * 1.1): Sound.at("cloth", player.position, -10.0); hud.note("The door. The lamp. The back of the chair." if left > .55 else "The glass. The light switch." if left > .05 else "Everything I remember touching.", 1.2)
 
+func _wiping() -> bool: return Input.is_action_pressed("scrub") or sim.player.hand == "rags" and Input.is_action_pressed("attack")
 func _to_wipe() -> bool:
 	var i := sim._recent_incident(sim.player.pos); return i >= 0 and sim.map.building_at(sim.player.pos) >= 0 and sim.cases.incidents[i].pos.distance_to(sim.player.pos) < 9.0 and sim.cases.incidents[i].get("wiped", 0.0) < 1.0
 
@@ -194,6 +203,7 @@ func _unhandled_input(e: InputEvent) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and state == "play" and not auto and not hud.busy(): pause_menu()
 
+func hold() -> void: _hold()
 func _hold() -> void:
 	player.control = false; used = {}; hud.prompt.text = ""
 
@@ -296,7 +306,8 @@ func _feel(dt: float) -> void:
 ## --- what can be done right here ---
 func _look() -> void:
 	acts = []; used = {}
-	if hud.busy() or not player.control: hud.prompt.text = ""; return
+	if hud.busy() or not player.control: hud.prompt.text = ""; taking.best = {}; return
+	if not taking.task.is_empty(): chance = {}; taking.best = {}; return
 	var p := sim.player; var here := player.position
 	if player.driving:
 		if absf(player.car_v) < 2.0: _add("Get out", here, _get_out)
@@ -319,7 +330,9 @@ func _look() -> void:
 			if p.seat >= 0 and l.x > .4: _add("Take them out of the seat", player.car.global_transform * Vector3(1.0, .9, 0), func() -> void: Sound.at("car_door", player.car.position, -2.0); sim.unseat(), -4.0)
 			if l.z > 2.2 and not p.trunk.is_empty(): _add("Open the trunk", player.car.global_transform * Vector3(0, .8, 2.3), unload)
 			if p.seats > .05 and p.items.get("bleach", 0) > 0 and p.trunk.is_empty() and p.seat < 0: _add("Wash out the car", player.car.global_transform * Vector3(0, .9, 1.6), func() -> void: p.items["bleach"] -= 1; p.seats = 0.0; pass_time(40.0, "Bleach and the windows down. It will smell like a swimming pool until March."))
-			_add("Drive", player.car.position + Vector3(0, .8, 0), player.enter_car)
+			_add("Drive" if sim.motor.cur.own else "Drive the %s" % Motor.NAME.get(p.car_type, "car"), player.car.position + Vector3(0, .8, 0), player.enter_car)
+		wheels.offers(here)
+		for o: Dictionary in sim.goods.loose: if o.pos.distance_to(here + Vector3(0, .5, 0)) < 1.5: _add("Pick up the %s" % Goods.of(o.k).name, o.pos, lift_up.bind(o), .1)
 		for c: Dictionary in sim.map.payphones: if c.pos.distance_to(p.pos) < 1.5: _add("Use the phone", c.pos + Vector3(0, 1.4, 0), phone)
 		var st := sim.buses.near(p.pos)
 		if st >= 0: _add("Wait for the bus", sim.buses.stops[st].sign + Vector3(0, 1.3, 0), bus.bind(st), .3)
@@ -357,6 +370,14 @@ func _look() -> void:
 			var k := Deed.offer(sim, actors, id, here); if k != "" and (actors.people[id].h.position - here).normalized().dot(player.forward()) > (.35 if p.at_hand() == "hands" and not p.sneaking else -.2): near = d; chance = {"id": id, "kind": k}
 		if not chance.is_empty() and p.stamina <= .25: hud.prompt.text += ("\n" if hud.prompt.text != "" else "") + "Out of breath"; chance = {}
 		if not chance.is_empty(): hint("deed", "%s when you are close enough to somebody. From behind, sitting down or asleep they have less of a chance. Clicking still just hits them." % Settings.key_name("deed"), 8.0); hud.prompt.text += ("\n" if hud.prompt.text != "" else "") + "%s   %s%s" % [Settings.key_name("deed"), Deed.label(chance.kind), "  (hold)" if chance.kind in Deed.LONG else ""]
+	taking.look()
+	if not taking.best.is_empty(): hud.prompt.text += ("\n" if hud.prompt.text != "" else "") + "%s   %s" % [Settings.key_name("take"), taking.best.text]
+
+func lift_up(o: Dictionary) -> void:
+	if taking.full(): return
+	sim.goods.pick_up(sim, o); Sound.at("cloth", player.position, -12.0)
+	if o.k in Goods.WEAPONS: sim.player.weapon = o.k
+	elif o.k != "bag": player.held.take_out(o.k)
 
 ## --- doors ---
 var doorstep := Doorstep.new()
@@ -544,6 +565,10 @@ func _led(pos: Vector3, data: Dictionary) -> void:
 func _buy(what: String, cost: float, label: String, b: Dictionary, fn: Callable, off := false) -> Dictionary:
 	return {"text": "%s   $%.2f" % [label, cost], "off": off or sim.player.money < cost, "fn": func() -> void: if sim.player.pay(cost, "cash", what, sim.clock.seconds): Sound.ui("register", -10.0); fn.call(); if state == "play" and not hud.busy(): counter(b)}
 
+## Over the counter and into his hand.
+func _hand(k: String, n := 1) -> Callable:
+	return func() -> void: sim.goods.give(sim.player, k, n); player.held.take_out(k)
+
 func _item(k: String, n := 1) -> Callable:
 	return func() -> void: sim.player.items[k] = sim.player.items.get(k, 0) + n
 
@@ -556,14 +581,15 @@ func counter(b: Dictionary) -> void:
 	_hold()
 	match b.kind:
 		"mart":
-			o = [_buy("coffee", c.coffee, "Coffee", b, func() -> void: p.fatigue = maxf(0.0, p.fatigue - .07); Sound.ui("eat", -12.0)), _buy("sandwich", c.sandwich, "Cuban sandwich", b, _eat(.4)), _buy("soda", c.soda, "Soda", b, _eat(.08)), _buy("rags", c.rags, "Rags", b, _item("rags", 2)), _buy("bandage", c.bandage, "Bandages", b, _item("bandage")), _buy("gas", 6.0, "Can of gas for the car", b, func() -> void: p.gas = minf(1.0, p.gas + .35), p.gas > .9)]
+			o = [_buy("coffee", c.coffee, "Coffee to go", b, _hand("coffee")), _buy("sandwich", c.sandwich, "Cuban sandwich", b, _hand("sandwich")), _buy("soda", c.soda, "Soda", b, _hand("soda")), _buy("candy bar", c["candy bar"], "Candy bar", b, _hand("candy bar")), _buy("chips", c.chips, "Bag of chips", b, _hand("chips")), _buy("cigarettes", c.cigarettes, "Cigarettes", b, _hand("cigarettes")), {"text": "Newspaper   $%.2f" % sim.price("paper"), "off": sim.media.editions.is_empty() or p.money < sim.price("paper"), "fn": paper}, _buy("rags", c.rags, "Rags", b, _item("rags", 2)), _buy("bandage", c.bandage, "Bandages", b, _item("bandage")), _buy("gas", 6.0, "Can of gas for the car", b, func() -> void: p.gas = minf(1.0, p.gas + .35), p.gas > .9)]
 			if Work.hiring(sim, b): o.push_front({"text": "Ask about the card in the window", "fn": Work.ask.bind(self, b)})
 			elif b.id == p.job_b and not p.fired: var so := _shift_option(); o.push_front(so); o.insert(1, {"text": "Let the night go by", "off": so.off, "fn": shift.bind(true)})
 		"diner", "cafe": o = [_buy("coffee", c.coffee, "Coffee", b, func() -> void: p.fatigue = maxf(0.0, p.fatigue - .07); Sound.ui("eat", -12.0)), _buy("breakfast", c.breakfast, "Eggs and toast", b, _eat(.6, .01)), _buy("dinner", c.dinner, "Plate of the day", b, _eat(.85, .02)), {"text": "Sit for an hour", "fn": pass_time.bind(60.0, "The ceiling fan turns.")}]
-		"bar", "club": o = [_buy("beer", c.beer, "Beer", b, func() -> void: p.stress = maxf(0.0, p.stress - .14); p.fatigue = minf(1.0, p.fatigue + .04); p.stability = minf(1.0, p.stability + .008); Sound.ui("eat", -12.0)), {"text": "Listen to the room for an hour", "fn": func() -> void: p.stability = minf(1.0, p.stability + .03); pass_time(60.0, "Voices. Glass. Nobody asks me anything.")}]
-		"pharmacy": o = [_buy("bandage", c.bandage, "Bandages", b, _item("bandage")), _buy("bleach", c.bleach, "Bleach", b, _item("bleach")), _buy("dye", c.dye, "Hair dye, brown", b, func() -> void: p.hair = 1; _dress()), _buy("dye", c.dye, "Hair dye, black", b, func() -> void: p.hair = 0; _dress()), _buy("glasses", c.glasses, "Reading glasses", b, func() -> void: p.glasses = true; _dress(), p.glasses)]
-		"hardware": o = [_buy("gloves", c.gloves, "Leather work gloves", b, _item("gloves"), p.items.has("gloves")), _buy("rags", c.rags, "Rags", b, _item("rags", 2)), _buy("hammer", c.hammer, "Claw hammer", b, _item("hammer"), p.items.has("hammer")), _buy("knife", c.knife, "Utility knife", b, _item("knife"), p.items.has("knife")), _buy("paint", c.paint, "Have the car painted grey", b, func() -> void: p.car_color = 7; player.paint_car())]
-		"pawn": o = [_buy("pistol", c.pistol, "Revolver, papers signed", b, func() -> void: _item("pistol").call(); p.gun += 1; p.records.append({"what": "pistol", "cost": c.pistol, "time": sim.clock.seconds, "by": "form"}), p.items.has("pistol")), _buy("rounds", c.rounds, "Box of cartridges", b, func() -> void: p.rounds += 12), {"text": "Sell your watch?   $18", "off": hints.has("watch_sold"), "fn": func() -> void: hints["watch_sold"] = true; p.money += 18.0; counter(b)}]
+		"bar", "club": o = [_buy("beer", c.beer, "Beer", b, _hand("beer")), {"text": "The man by the jukebox", "off": sim.clock.hour() > 3.0 and sim.clock.hour() < 21.0, "fn": func() -> void: taking.selling(b, false)}, {"text": "Listen to the room for an hour", "fn": func() -> void: p.stability = minf(1.0, p.stability + .03); pass_time(60.0, "Voices. Glass. Nobody asks me anything.")}]
+		"pharmacy": o = [_buy("aspirin", c.aspirin, "Aspirin", b, _hand("aspirin")), _buy("magazine", c.magazine, "Magazine", b, _hand("magazine")), _buy("umbrella", c.umbrella, "Umbrella", b, _hand("umbrella"), p.items.has("umbrella")), _buy("bandage", c.bandage, "Bandages", b, _item("bandage")), _buy("bleach", c.bleach, "Bleach", b, _item("bleach")), _buy("dye", c.dye, "Hair dye, brown", b, func() -> void: p.hair = 1; _dress()), _buy("dye", c.dye, "Hair dye, black", b, func() -> void: p.hair = 0; _dress()), _buy("glasses", c.glasses, "Reading glasses", b, func() -> void: p.glasses = true; _dress(), p.glasses)]
+		"hardware": o = [_buy("flashlight", c.flashlight, "Flashlight", b, _hand("flashlight"), p.items.has("flashlight")), _buy("gloves", c.gloves, "Leather work gloves", b, _item("gloves"), p.items.has("gloves")), _buy("rags", c.rags, "Rags", b, _item("rags", 2)), _buy("hammer", c.hammer, "Claw hammer", b, _item("hammer"), p.items.has("hammer")), _buy("knife", c.knife, "Utility knife", b, _item("knife"), p.items.has("knife")), _buy("paint", c.paint, "Have the car painted grey", b, func() -> void: p.car_color = 7; sim.motor.cur.painted = true; player.paint_car())]
+		"garage": body = "A man under a lift. His feet say hello."; o = wheels.garage(b)
+		"pawn": o = [{"text": "Sell something", "fn": func() -> void: taking.selling(b, true)}, _buy("pistol", c.pistol, "Revolver, papers signed", b, func() -> void: _item("pistol").call(); p.gun += 1; p.records.append({"what": "pistol", "cost": c.pistol, "time": sim.clock.seconds, "by": "form"}), p.items.has("pistol")), _buy("rounds", c.rounds, "Box of cartridges", b, func() -> void: p.rounds += 12), {"text": "Sell your watch?   $18", "off": hints.has("watch_sold"), "fn": func() -> void: hints["watch_sold"] = true; p.money += 18.0; counter(b)}]
 		"thrift":
 			for k: String in PlayerState.OUTFITS: if not k in p.closet: o.append(_buy(k, c.jacket if "jacket" in k or "suit" in k else c.shirt, k.capitalize(), b, func() -> void: p.closet.append(k)))
 			for k: String in PlayerState.SOLES: if not k in p.pairs: o.append(_buy("shoes", c.shoes, k.capitalize() + ", size ten", b, func() -> void: p.pairs.append(k)))
@@ -577,6 +603,9 @@ func counter(b: Dictionary) -> void:
 			elif b.name == "Alton Labor Hall": o = [{"text": "Take a day's work   (until 5 PM, about $33)", "off": sim.clock.hour() > 11.0 or p.worked_today == sim.clock.day_index(), "fn": labor}]
 			else: body = "\"Do you have an appointment?\""
 		"police": body = "The desk sergeant looks up, then down again."; o = [{"text": "Ask if there's any news", "fn": func() -> void: hud.say("Sergeant", "If there was, you'd read it in the paper like I do.")}]
+	var due := sim.theft.owed(b.id)
+	if due > 0.0: o.push_front({"text": "Put it back", "fn": func() -> void: sim.theft.put_back(sim, b.id); player.held.told.emit(); hud.say("The clerk", "Uh-huh.", 2.0)}); o.push_front({"text": "Pay for what's under your shirt   $%.2f" % due, "off": p.money < due, "fn": func() -> void: if p.pay(due): sim.theft.settle(b.id); Sound.ui("register", -10.0); counter(b)})
+	if b.kind != "police" and sim.clock.seconds < sim.theft.barred.get(b.id, -1.0): o = []; body = "\"Not you. Out.\""
 	o.append({"text": "Never mind"})
 	hud.choose(b.name, o, body)
 
@@ -629,7 +658,9 @@ func rent() -> void:
 func paper() -> void:
 	if sim.media.editions.is_empty(): hud.note("Yesterday's edition. Come back in the morning.", 3.0); return
 	if not sim.player.pay(sim.price("paper")): hud.note("Not even a quarter.", 2.0); return
-	Sound.ui("coin"); Sound.ui("paper"); paper_unread = false; _hold(); hud.newspaper(sim.media.editions[-1], sim.media)
+	Sound.ui("coin"); Sound.ui("paper"); paper_unread = false; sim.goods.paper = sim.media.editions[-1]
+	if not sim.goods.has(sim.player, "newspaper"): sim.goods.give(sim.player, "newspaper")
+	player.held.take_out("newspaper"); hint("read", "%s opens it. Hold %s to read it closely; you can walk while you do. %s puts it away." % [Settings.key_name("attack"), Settings.key_name("aim"), Settings.key_name("stow")], 7.0)
 
 func bench() -> void:
 	_hold(); hud.choose("Sit a while", [{"text": "Half an hour", "fn": pass_time.bind(30.0, "")}, {"text": "Two hours", "fn": pass_time.bind(120.0, "")}, {"text": "Get up"}])
@@ -668,13 +699,14 @@ func _fire() -> void:
 	sim.player.fired = true; sim.player.work["last"] = sim.player.job_b; hud.say(Work.boss(Work.place(sim)), "Don't bother coming in. Any night.")
 
 func weapons() -> void:
-	_hold(); var p := sim.player; var o := [{"text": "Empty hands", "fn": func() -> void: p.weapon = "hands"; p.tucked = ""; p.weapon_out = false}]
+	_hold(); var p := sim.player; var o := [{"text": "Empty hands", "fn": func() -> void: p.weapon = "hands"; p.tucked = ""; p.weapon_out = false; player.held.put_away()}]
 	if p.weapon != "hands": o.append({"text": "Put the %s away, but close" % p.weapon, "fn": func() -> void: p.tucked = p.weapon; p.weapon = "hands"; p.weapon_out = false; Sound.at("cloth", player.position, -8.0)})
 	else: for k: String in ["knife", "hammer", "pistol"]: if p.items.get(k, 0) > 0 and p.tucked != k: o.append({"text": "Keep the %s close, out of sight" % k, "fn": func() -> void: p.tucked = k; hud.note("Under the shirt, where a hand finds it.", 2.5)})
-	for k: String in ["knife", "hammer", "pistol"]: if p.items.get(k, 0) > 0: o.append({"text": k.capitalize() + ("   (%d rounds)" % p.rounds if k == "pistol" else "") + ("   shows under this shirt" if p.shows(k) else ""), "fn": func() -> void: p.weapon = k})
+	for k: String in ["knife", "hammer", "pistol"]: if p.items.get(k, 0) > 0: o.append({"text": k.capitalize() + ("   (%d rounds)" % p.rounds if k == "pistol" else "") + ("   shows under this shirt" if p.shows(k) else ""), "fn": func() -> void: player.held.put_away(); p.weapon = k})
+	for k: String in p.items: if p.items[k] > 0 and k not in Goods.WEAPONS and k not in ["groceries", "bag", "gloves"] and k != p.hand: o.append({"text": "Take out the %s%s" % [Goods.of(k).name, "   (%d)" % p.items[k] if p.items[k] > 1 else ""], "fn": func() -> void: player.held.take_out(k)})
 	if p.items.get("gloves", 0) > 0: o.append({"text": "Take the gloves off" if p.gloves else "Put the gloves on", "fn": func() -> void: p.gloves = not p.gloves; Sound.at("cloth", player.position, -8.0); hud.note("Off." if not p.gloves else "On. It is too warm for them, and anybody can see that." if sim.weather.temp_c > 18.0 else "On.", 3.0)})
 	if p.items.get("bandage", 0) > 0 and not p.wounds.is_empty(): o.append({"text": "Use a bandage", "fn": func() -> void: p.items["bandage"] -= 1; _treat(.3)})
-	o.append({"text": "Leave it"}); hud.choose("Pockets", o, "Carrying: " + (", ".join(p.items.keys().filter(func(k: String) -> bool: return p.items[k] > 0 and k != "groceries").map(func(k: String) -> String: return "%s x%d" % [k, p.items[k]]))) + ". $%.2f." % p.money)
+	o.append({"text": "Leave it"}); hud.choose("Pockets", o, "Carrying: " + (", ".join(p.items.keys().filter(func(k: String) -> bool: return p.items[k] > 0 and k != "groceries").map(func(k: String) -> String: return Goods.a(k) if p.items[k] == 1 else "%s x%d" % [Goods.of(k).name, p.items[k]]))) if p.items.keys().any(func(k: String) -> bool: return p.items[k] > 0 and k != "groceries") else "nothing" + ". $%.2f." % p.money)
 
 func board() -> void:
 	_hold()
@@ -690,12 +722,11 @@ func notebook() -> void:
 	var feel := []
 	feel.append("I'm starving." if p.hunger > .8 else "I could eat." if p.hunger > .5 else "I've eaten."); feel.append("I can barely stand." if p.fatigue > .8 else "Tired." if p.fatigue > .5 else "Awake enough.")
 	feel.append("It is very loud in here." if p.stability < .3 else "It comes and goes." if p.stability < .6 else "Mostly quiet inside."); if p.pain() > .1: feel.append("I'm hurt.")
-	var work := "No job. The labor hall on Alton hires before eleven. Some of the markets put a card in the window." if p.fired else "%s. Ten to six. Off Sundays and Wednesdays." % Work.place(sim).name + (" Missed %d." % p.missed if p.missed > 0 else "")
 	var know := []
 	if sim.media.killings > 0: know.append("The paper counts %d." % sim.media.killings)
 	for e: Dictionary in sim.media.editions.slice(-2): know.append("%s: %s" % [e.date.get_slice(",", 0), e.headline])
 	for x: String in p.notes.slice(-3): know.append(x)
-	hud.notebook("%s, %s" % [SimClock.DAYS[wd], sim.clock.time_text()], [["Me", " ".join(feel)], ["Work", work], ["Money", "$%.2f. Rent is $%.0f, due %s." % [p.money, sim.rent(), "in %d days" % (p.rent_due_day - sim.clock.day_index()) if p.rent_due_day > sim.clock.day_index() else "now"]], ["Outside", "\n".join(know) if know else "Nothing about me."], ["", "A ticket out, with a new name, is $640 at Biscayne Travel."]])
+	hud.notebook("%s, %s" % [SimClock.DAYS[wd], sim.clock.time_text()], [["Me", " ".join(feel)]] + way.page() + [ ["Money", "$%.2f. Rent is $%.0f, due %s." % [p.money, sim.rent(), "in %d days" % (p.rent_due_day - sim.clock.day_index()) if p.rent_due_day > sim.clock.day_index() else "now"]], ["Outside", "\n".join(know) if know else "Nothing about me."], ["", "A ticket out, with a new name, is $640 at Biscayne Travel."]])
 
 ## --- letting time go ---
 ## Why he can't just let the days run yet, or "".
@@ -984,6 +1015,9 @@ func _event(kind: String, pos: Vector3, data: Dictionary) -> void:
 		"FIRED": sim.player.notes.append("Fired from %s." % Work.place(sim).name)
 		"DETECTIVE": if visit.is_empty(): visit = {"kind": "detective", "case": data.case, "since": sim.clock.seconds}
 		"WARRANT": sim.player.wanted = true; sim.player.notes.append("A car has been parked across from the Seabreeze all day.")
+		"THEFT": if visit.is_empty() and not sim.player.evicted: visit = {"kind": "theft", "what": data.what, "how": data.kind, "since": sim.clock.seconds, "case": -1}
+		"THEFT_NOTICED": if pos.distance_to(sim.player.pos) < 40.0: hud.say("A voice", ["Somebody's been in here! Somebody's been in my things!", "Where's my... no. No, no, no."][randi() % 2], 3.5)
+		"CAR_FOUND": sim.player.notes.append("The police have the %s I left. They were looking at the seats." % Motor.NAME.get(data.type, "car"))
 		"FAREWELL": if visit.is_empty() and not sim.player.evicted: visit = {"kind": "farewell", "since": sim.clock.seconds, "case": -1}
 		"STOPPED": if visit.is_empty(): visit = {"kind": "stop", "reason": data.reason, "since": sim.clock.seconds, "case": -1}
 		"PURSUIT": hud.say("Police", "You! Stay where you are!"); Sound.at("squelch", pos, 0.0)
@@ -1015,6 +1049,9 @@ func _law(dt: float) -> void:
 func _visitor() -> void:
 	if visit.kind == "farewell":
 		if sim.player.pos.distance_to(sim.home_pos(-1)) < 7.0: farewell()
+		return
+	if visit.kind == "theft":
+		if sim.player.pos.distance_to(sim.home_pos(-1)) < 7.0: var t := visit; visit = {}; booked(t)
 		return
 	if visit.kind != "canvass": interview(); return
 	var v := visit; visit = {}
@@ -1095,6 +1132,25 @@ func _prints(inc: Dictionary) -> void:
 	var done := func(result: String) -> void: sim.cases.interviews.append({"who": -1, "time": sim.clock.seconds, "result": result}); sim.player.notes.append("Reyes. Brown jacket, kind voice. He wrote slowly." if first_det() else "Kinney. Gray suit. He did not write anything. He looked at my shoes."); hud.say(det(), "Get some sleep. You look like you need it.")
 	hud.choose("An ink pad in a tin", [{"text": "Give your fingerprints", "fn": func() -> void: sim.cases.printed["-1"] = true; done.call("printed")}, {"text": "\"Do I have to?\"", "fn": func() -> void: sim.cases.add_evidence("field", .35, sim.clock.seconds, inc.pos, inc.id, "a refusal to give prints", {"who": -1}); hud.say(det(), "No. You don't have to."); done.call("refused prints")}], "\"Rules you out, mostly. That's what it's for.\"", false)
 
+## Two uniforms about a thing, not a person.
+func booked(v: Dictionary) -> void:
+	_hold(); var p := sim.player; Sound.at("knock", player.position + player.forward() * 2.5, 2.0); guest_in(Street.COP, 40, true); var what: String = "a %s" % (Goods.of(v.what).name if Goods.ALL.has(v.what) else str(v.what)) if v.what != "" else "some things"
+	var by: String = {"car": "There's a car over on the lot with your fingers all over the wheel.", "burglary": "There's %s that belongs to somebody. The pawn slip has your name on it. You printed it very neatly." % what}.get(v.how, "Somebody wants %s back. The man at the pawn shop remembers you." % what)
+	if v.what == "" : by = "Somebody went through an apartment. They left ten fingers behind, and so did you, once."
+	hud.say("Officer", by, 5.0); var fine := 60.0 + 90.0 * sim.theft.booked
+	var lied := func() -> void:
+		if sim.rng.police.randf() < .30 - .12 * sim.theft.booked and v.what != "": p.stress = minf(1.0, p.stress + .12); hud.say("Officer", "You found it. Okay. We'll take it anyway. Don't find anything else."); sim.goods.seize(p); p.notes.append("Two officers came about %s. I said I found it." % what)
+		else: hud.say("Officer", "Sure you did. Get your shoes."); _cell(fine, 1)
+	hud.choose("Two officers in the hall", [{"text": "Get your shoes", "fn": func() -> void: _cell(fine, 0)}, {"text": "\"I found it.\"", "fn": lied}, {"text": "Run", "fn": func() -> void: guest_out.call_deferred(); sim.police.begin_pursuit(sim, "theft")}], "\"You want to come talk about it?\"", false)
+
+func _cell(fine: float, more: int) -> void:
+	var p := sim.player; var t := sim.theft; _sees_shoes(true); guest_out(); t.booked += 1; sim.goods.seize(p); player.held.told.emit()
+	if p.items.get("pistol", 0) > 0: sim.cases.guns.append(p.gun)
+	for w: String in Goods.WEAPONS: p.items.erase(w)
+	p.weapon = "hands"; p.weapon_out = false; sim.cases.printed["-1"] = true; p.stress = minf(1.0, p.stress + .25); var nights := 1 + more + maxi(0, t.booked - 1) * 3; fine = minf(fine, p.money); p.money = snappedf(p.money - fine, .01)
+	p.records.append({"what": "booking", "cost": fine, "time": sim.clock.seconds, "by": "the desk sergeant"}); await pass_time(nights * 1440.0 - 300.0, "%s in a cell for stealing. A fine, $%.0f. They rolled my fingers one at a time." % ["A night" if nights == 1 else "%d nights" % nights, fine])
+	if state == "play": player.place(sim.map.named("Beach Police").outside, 0.0)
+
 func seized() -> void:
 	if player.deed: player.deed.finish()  # hands on his collar in the middle of it
 	var p := sim.player; player.drop()
@@ -1103,6 +1159,7 @@ func seized() -> void:
 	hud.say("Officer", "Hands on the hood."); _sees_shoes()
 	if p.items.get("pistol", 0) > 0: sim.cases.guns.append(p.gun)
 	p.gloves = false; for w: String in ["pistol", "knife", "hammer"]: p.items.erase(w)
+	sim.goods.seize(p); if sim.motor.cur.stolen: sim.motor.impound(sim); player.paint_car(); player.car.position = Vector3(p.car_pos.x, StreetArt.ground(p.car_pos), p.car_pos.z); player.car.rotation.y = p.car_heading; actors.settle_cars()
 	p.weapon = "hands"; p.weapon_out = false; p.money = maxf(0.0, p.money - 50.0); sim.cases.printed["-1"] = true; p.stress = minf(1.0, p.stress + .3)
 	await pass_time(720.0, "A night in a cell. Fifty dollars. They kept what was in my pockets, and my fingerprints.")
 	player.place(sim.map.named("Beach Police").outside, 0.0)

@@ -24,6 +24,7 @@ static func _stairs(s: Shape, b: Dictionary, w: float, d: float) -> void:
 	s.box("i.wood", Vector3(x, .55, d * .5 - .02), Vector3(.1, 1.3, .1), iron, "xXYzZ")
 	s.solid(Vector3(x, rise * .5 + .5, -.08), Vector3(.06, rise + 1.0, d - .16)); if p.level == 0: s.solid(Vector3(0, rise * .5 - .3, -d * .5 + .05), Vector3(w, rise - .6, .1))
 
+static func return_(s: Shape, xf: Transform3D) -> void: s.xf = xf
 static func put(s: Shape, b: Dictionary, i: Dictionary, r: RandomNumberGenerator, lights: Array) -> void:
 	var old := s.xf
 	var w: float = i.w; var d: float = i.d
@@ -222,7 +223,8 @@ static func put(s: Shape, b: Dictionary, i: Dictionary, r: RandomNumberGenerator
 			s.box("i.wood", Vector3(0, .74, 0), Vector3(w, .05, d), T.call("8a5c38"), "xXyYzZ"); for e: float in [-1.0, 1.0]: s.box("i.metal", Vector3(e * w * .4, .36, 0), Vector3(.04, .72, d * .8), T.call("2a2624"), "xXzZ"); s.box("i.label", Vector3(.05, .82, 0), Vector3(.36, .1, .16), T.call("1c1a1a"), "xXYzZ"); s.box("i.label", Vector3(.17, .95, 0), Vector3(.09, .22, .1), T.call("1c1a1a"), "xXYzZ"); s.box("i.label", Vector3(.02, 1.04, 0), Vector3(.36, .08, .09), T.call("1c1a1a"), "xXyYzZ"); s.box("i.fabric", Vector3(-.3, .78, .05), Vector3(.26, .03, .3), T.call("c87a8a"), "xXYzZ"); s.solid(Vector3(0, .4, 0), Vector3(w, .8, d))
 		"radio", "stereo":
 			var big: bool = i.k == "stereo"; s.box("i.wood", Vector3(0, .34 if big else .36, 0), Vector3(w, .68 if big else .72, d), T.call("6a4428"), "xXYzZ", true)
-			if big:
+			if i.has("gone"): pass
+			elif big:
 				s.box("i.metal", Vector3(0, .77, 0), Vector3(.46, .17, .32), T.call("b8b8b4"), "xXYzZ"); s.box("i.label", Vector3(-.06, .80, .162), Vector3(.26, .05, .002), T.call("50e0a0", 1.0, .75), "Z"); s.rod("i.label", Vector3(0, .855, 0), Vector3(0, .87, 0), .14, .14, 14, T.call("1a1a1c")); for e: float in [-1.0, 1.0]: s.box("i.wood", Vector3(e * w * .36, .93, 0), Vector3(.24, .5, .26), T.call("3a281c"), "xXYzZ"); s.rod("i.label", Vector3(e * w * .36, .87, .13), Vector3(e * w * .36, .87, .135), .08, .08, 12, T.call("16161a")); s.rod("i.label", Vector3(e * w * .36, 1.06, .13), Vector3(e * w * .36, 1.06, .135), .04, .04, 10, T.call("16161a"))
 				for k in 14: s.box("i.label", Vector3(-w * .42 + k * .05, .2, d * .5 + .004), Vector3(.03, .3, .002), Shape.tint(Color.from_hsv(r.randf(), .5, .7)), "Z")
 			else: s.box("i.wood", Vector3(0, .86, 0), Vector3(.42, .28, .2), T.call("7a4a28"), "xXYzZ"); s.box("i.label", Vector3(-.06, .86, .102), Vector3(.24, .18, .002), T.call("c8b080"), "Z"); s.rod("i.label", Vector3(.14, .86, .1), Vector3(.14, .86, .12), .045, .045, 10, T.call("ffcf80", 1.0, .5))
@@ -309,7 +311,9 @@ static func put(s: Shape, b: Dictionary, i: Dictionary, r: RandomNumberGenerator
 			for k in 3: s.box("i.wood", Vector3(0, .2 + k * .27, d * .5 + .01), Vector3(w - .08, .23, .02), T.call("8c6240"), "xXyYZ"); s.box("i.metal", Vector3(0, .2 + k * .27, d * .5 + .03), Vector3(.12, .02, .02), T.call("c8b070"), "xXyYZ")
 			s.quad("i.label", Vector3(-.3, 1.1, -d * .3), Vector3(.3, 1.1, -d * .3), Vector3(.3, 1.8, -d * .3), Vector3(-.3, 1.8, -d * .3), T.call("8a9aa4", .7, .06)); s.box("i.label", Vector3(.3, .95, 0), Vector3(.18, .1, .12), T.call("2a2420"), "xXYzZ")
 		"tv":
-			s.box("i.wood", Vector3(0, .3, 0), Vector3(w, .6, d), T.call("5a3c24"), "xXYzZ", true); s.box("i.wood", Vector3(0, .85, 0), Vector3(w * .9, .5, d * .9), T.call("4a2e1a"), "xXYzZ"); s.box("i.label", Vector3(-.07, .86, d * .45 + .01), Vector3(w * .6, .38, .02), T.call("1a2226", 1.0, .02), "Z"); s.box("i.metal", Vector3(.23, .86, d * .45 + .01), Vector3(.12, .38, .02), T.call("8a8478"), "Z")
+			s.box("i.wood", Vector3(0, .3, 0), Vector3(w, .6, d), T.call("5a3c24"), "xXYzZ", true)
+			if i.has("gone"): return_(s, old); return
+			s.box("i.wood", Vector3(0, .85, 0), Vector3(w * .9, .5, d * .9), T.call("4a2e1a"), "xXYzZ"); s.box("i.label", Vector3(-.07, .86, d * .45 + .01), Vector3(w * .6, .38, .02), T.call("1a2226", 1.0, .02), "Z"); s.box("i.metal", Vector3(.23, .86, d * .45 + .01), Vector3(.12, .38, .02), T.call("8a8478"), "Z")
 			s.tube("i.metal", [Vector3(-.2, 1.45, 0), Vector3(0, 1.1, 0), Vector3(.24, 1.5, 0)], .006, T.call("c0c0c0"))
 		"washer":
 			var dr: bool = i.get("dryer", false); var h := 1.7 if dr else .95

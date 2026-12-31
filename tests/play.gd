@@ -20,6 +20,7 @@ func go() -> void:
 	await g.load_city(); g._start()
 	var a := OS.get_cmdline_user_args(); if a: Game.SAVE = "user://test_%s.save" % a[0]
 	var parts: Array = a if a else ["walk", "drive", "fight", "dolls", "town0", "town1", "town2", "town3", "shops", "talks", "home", "law", "led", "past_edges", "save", "ends", "soak"]
+	if OS.has_environment("SHOT"): RenderingServer.render_loop_enabled = false
 	for p: String in parts:
 		print("== ", p); await call(p)
 	print("PLAY %d ok, %d failed" % [good, bad]); get_tree().quit(1 if bad else 0)
@@ -1022,3 +1023,167 @@ func knocks() -> void:
 	print("    ", hows, " came ", came, " talked ", talked, " asked in ", let, " seconds to the door ", [took[0], took[took.size() / 2], took[-1]] if took else [])
 	g.all_open = true; ok(bad_.is_empty(), "a knock brings somebody to the door, %d wrong" % bad_.size()); ok(came >= runs * .4, "people come, %d of %d" % [came, runs])
 	# And walking in without being asked.
+
+func _snap(name_: String) -> void:
+	if not OS.has_environment("SHOT"): return
+	RenderingServer.render_loop_enabled = true; await frames(4); await RenderingServer.frame_post_draw; get_viewport().get_texture().get_image().save_png("%s_%s.png" % [OS.get_environment("SHOT"), name_]); RenderingServer.render_loop_enabled = false  # needs --fixed-fps
+func _tap(a: String) -> void: await get_tree().process_frame; Input.action_press(a); await frames(2); Input.action_release(a); await frames(2)
+func _pick(t: String) -> bool:
+	for i in g.hud.options.size(): if t in g.hud.options[i].text and not g.hud.options[i].get("off", false): g.hud._take(i); return true
+	return false
+
+## Buy it, hold it, use it, put it away, put it down, pick it up.
+func hands() -> void:
+	await fresh(); calm(); var s := g.sim; var p := s.player; s.clock.seconds = 86400.0 * 3 + 15.0 * 3600.0; s.skip(2.0); var a := s.map.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "mart")
+	await put(s.map.buildings[p.home].outside + Vector3(0, 0, 0), .6); p.money = 400.0
+	g.counter(a[0]); ok(_pick("Coffee to go"), "coffee is for sale"); g.hud.close(); await frames(20)
+	ok(p.hand == "coffee" and g.player.held.art.visible, "and it goes into the hand"); ok(g.hud.hand.text.contains("drink"), "the corner of the picture says what it does")
+	var hand := g.player.human.hand_right.global_position; ok(g.player.held.art.global_position.distance_to(hand) < .16, "%.2f m from the hand" % g.player.held.art.global_position.distance_to(hand))
+	var tired := p.fatigue; p.fatigue = .6
+	for i in 5: await _tap("attack"); await frames(75)
+	ok(p.hand == "empty cup" and p.fatigue < .56, "five sips empty it (%s, %.2f)" % [p.hand, p.fatigue]); p.fatigue = tired
+	await _tap("drop"); await frames(10); ok(p.hand == "" and s.goods.loose.size() == 1, "put down"); var o: Dictionary = s.goods.loose[-1]; ok(absf(o.pos.y - StreetArt.ground(o.pos) - .055) < .25, "on the ground, not in it or over it (%.2f)" % (o.pos.y - StreetArt.ground(o.pos)))
+	g.lift_up(o); await frames(3); ok(p.hand == "empty cup" and s.goods.loose.is_empty(), "and picked up again"); await _tap("drop")
+	s.media.step_day(s, s.rng.media)
+	calm(); p.hand = ""; g.visit = {}; g.paper(); await frames(10); ok(p.hand == "newspaper" and not g.hud.busy(), "a newspaper goes into the hand, nothing stops"); await _tap("attack"); await frames(10)
+	ok(g.player.held.reading() and g.player.held.sheet.visible, "opened"); var from := g.player.position; g.player.yaw = 0.0; Input.action_press("forward"); await frames(60); Input.action_release("forward")
+	ok(g.player.position.distance_to(from) > .6 and g.player.held.reading(), "read while walking (%.1f m)" % g.player.position.distance_to(from)); Input.action_press("aim"); await frames(4); ok(g.hud._near != null, "and held up close"); Input.action_release("aim"); await frames(4); ok(g.hud._near == null, "and lowered")
+	await _tap("stow"); ok(p.hand == "" and p.items.has("newspaper"), "folded and put away")
+	await _tap("stow"); ok(p.hand == "newspaper", "the same key brings it back"); await _tap("stow")
+func held0() -> void: await _held(0)
+func held1() -> void: await _held(1)
+func held2() -> void: await _held(2)
+func held3() -> void: await _held(3)
+func held4() -> void: await _held(4)
+func held5() -> void: await _held(5)
+func _held(part: int) -> void:
+	await fresh(); calm(); var s := g.sim; var p := s.player; s.clock.seconds = 86400.0 * 3 + 15.0 * 3600.0; s.skip(2.0); await put(s.map.buildings[p.home].outside, .6)
+	s.media.step_day(s, s.rng.media)
+	var bad_ := []; var h := g.player.held; var i := 0; var nth := -1
+	for k: String in Goods.ALL:
+		nth += 1; if nth % 6 != part: continue
+		if k in ["groceries", "bag"] or k in Goods.WEAPONS: continue
+		p.items[k] = 1; h.take_out(k); await frames(14); i += 1
+		if p.hand != k: bad_.append(k + ": not in the hand"); continue
+		if h.art.mesh == null or not (h.art.visible or h.sheet.visible): bad_.append(k + ": not to be seen"); continue
+		var far := h.art.global_position.distance_to(g.player.human.hand_right.global_position); if far > (.42 if Goods.two(k) else .34 if k in ThingArt.HANG else .16): bad_.append("%s: %.2f m from the hand" % [k, far])
+		if OS.has_environment("SHOT"): for v: bool in [false, true]: g.player.first = v; g.player.pitch = -.45 if v else -.1; g.player.yaw = g.player.human.rotation.y; await frames(24); await _snap("%s_%d" % [k.replace(" ", "_"), int(v)])
+		await _tap("attack"); await frames(78); if h.act != "": bad_.append(k + ": never stops being used")
+		h.put_away(); await frames(3); if p.hand == k: bad_.append(k + ": stays in the hand"); 
+		p.items.erase(k); s.goods.loose.clear(); if p.hand != "": p.items.erase(p.hand); p.hand = ""
+		h.open = false; p.gloves = false; calm()
+	ok(bad_.is_empty(), "%d kinds of thing held and used" % i); for x: String in bad_: print("     ", x)
+
+## A shop, a pocket, a body, a drawer, a television; and somebody to buy it.
+func steal() -> void:
+	await fresh(); calm(); var s := g.sim; var p := s.player; var t := s.theft; s.clock.seconds = 86400.0 * 4 + 15.0 * 3600.0; s.skip(5.0); g.all_open = true
+	var shop: Dictionary = s.map.buildings.filter(func(b: Dictionary) -> bool: return Theft.SHELF.has(b.kind) and s.is_open(b))[0]; var at := {}
+	for i: Dictionary in shop.plan.items: if Theft.SHELF[shop.kind].has(i.k): at = i; break
+	var spot := Vector3.INF
+	for q: Vector2 in [Vector2(0, .8), Vector2(0, -.8), Vector2(.8, 0), Vector2(-.8, 0)]: var w := CityMap.local(shop, at.u + q.x, at.v + q.y); if s.map.roomy(w): spot = w; break
+	await put(spot if spot != Vector3.INF else CityMap.local(shop, at.u, at.v + 1.0)); await frames(10)
+	ok("shirt" in g.taking.best.get("text", ""), "a shelf in %s offers itself (%s)" % [shop.name, g.taking.best.get("text", "")]); await _tap("take"); ok(g.hud.busy(), "and has things on it"); await _snap("shelf"); g.hud._take(0); await frames(5)
+	ok(t.owed(shop.id) > 0.0, "$%.2f under his shirt" % t.owed(shop.id)); await put(shop.outside); await frames(10); ok(t.owed(shop.id) == 0.0, "and out of the door with it")
+	# a pocket
+	var got := 0; var felt := 0
+	for k in 14:
+		var n: Npc = s.people.filter(func(m: Npc) -> bool: return m.alive and not m.gone and m.stash == "" and m.id != s.lure.who and not t.emptied.has(m.id) and not m.in_custody)[k * 5]
+		s._release(n); n.hidden = false; n.act = "stroll"; n.alarm = ""; n.pos = shop.outside; n.path.clear(); n.speed = 0.0; n.until = s.clock.seconds + 9000.0; n.place = -1; n.heading = 0.0; n.far = false; await put(shop.outside + Vector3(0, 0, .8)); n.pos = shop.outside; await frames(12); n.alarm = ""
+		var before := p.money; var had: int = p.items.size(); g.taking.pocket(n.id); if p.money > before or p.items.size() > had: got += 1
+		if n.alarm != "": felt += 1
+		n.hidden = true; n.pos = Vector3(0, 0, -100); s.police.reset(s) if s.police.has_method("reset") else null; calm(); s.police.pursuing = false
+	ok(got >= 3 and felt >= 1, "%d pockets of 14 gave something, %d people noticed" % [got, felt])
+func burgle() -> void:
+	await fresh(); calm(); var s := g.sim; var p := s.player; var t := s.theft; s.clock.seconds = 86400.0 * 4 + 15.0 * 3600.0; s.skip(5.0); g.all_open = true
+	var homes := s.map.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "apts" and b.id != p.home and not b.has("tower")); var opened_ := 0; var whole := 0; var miss := []
+	for b: Dictionary in homes:
+		if opened_ >= 6 and whole >= 1: break
+		for i in b.plan.items.size():
+			var it: Dictionary = b.plan.items[i]; if not (Theft.SAY.has(it.k) or Theft.WHOLE.has(it.k)) or opened_ >= 6 and not Theft.WHOLE.has(it.k): continue
+			var u := s.map.unit_at(b, CityMap.local(b, it.u, it.v)); if u < 0: continue
+			var stand := Vector3.INF
+			for q: Vector2 in [Vector2(0, 1), Vector2(0, -1), Vector2(1, 0), Vector2(-1, 0)]: var w := CityMap.local(b, it.u + q.x * (it.w * .5 + .4), it.v + q.y * (it.d * .5 + .4)); if stand == Vector3.INF and s.map.roomy(w) and s.map.unit_at(b, w) == u: stand = w
+			if stand == Vector3.INF: miss.append(it.k); continue
+			for n in s.people: if n.place == b.id: n.hidden = true
+			await put(stand, 0.0); var c := CityMap.local(b, it.u, it.v, .8); g.player.yaw = atan2(-(c.x - stand.x), -(c.z - stand.z)); await frames(20); var text: String = g.taking.best.get("text", "")
+			if text == "": miss.append("%s in %s says nothing" % [it.k, b.name]); continue
+			opened_ += 1; if Theft.WHOLE.has(it.k): await _snap("before")
+			if opened_ == 1: Input.action_press("take"); await frames(2); Input.action_release("take"); await frames(40); ok(not g.taking.task.is_empty(), "it takes a moment"); await _snap("rummage"); await frames(120)
+			else: await _tap("take"); await frames(170)
+			if t.can_search(s, b, i): miss.append("%s in %s still full (%s)" % [it.k, b.name, text])
+			if Theft.WHOLE.has(it.k):
+				whole += 1; var k: String = Theft.WHOLE[it.k]; await frames(60)
+				if p.hand != k: miss.append(k + " is not in his arms")
+				await _snap("after"); g.player.held.put_away(); await frames(10); if s.goods.loose.is_empty(): miss.append(k + " cannot be put down")
+				await _snap("down"); ok(p.hand == "", "arms empty again"); if not s.goods.loose.is_empty(): g.lift_up(s.goods.loose[-1]); ok(p.hand == k and g.taking.full(), "and full, picked up"); g.player.held.put_away()
+				break
+			calm()
+			if opened_ >= 6: break
+	ok(opened_ >= 6 and whole >= 1 and miss.size() < 4, "%d drawers and %d big things out of people's homes" % [opened_, whole]); for x: String in miss: print("     ", x)
+func fence() -> void:
+	await fresh(); calm(); var s := g.sim; var p := s.player; var t := s.theft; s.clock.seconds = 86400.0 * 4 + 15.0 * 3600.0; s.skip(5.0); g.all_open = true; for k: String in ["radio", "watch", "camera", "purse"]: s.goods.give(p, k, 1, {"who": 4, "b": -1, "unit": -1, "inc": -1, "t": s.clock.seconds})
+	var pawn: Dictionary = s.map.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "pawn")[0]; p.items["ring"] = 1; s.goods.hot.append({"k": "ring", "who": 3, "b": -1, "unit": -1, "inc": -1, "t": s.clock.seconds}); var cash := p.money
+	g.taking.selling(pawn, true); await frames(2); var sold := 0; while sold < 12 and g.hud.busy() and g.hud.options.size() > 1: g.hud._take(0); sold += 1; await frames(2)
+	g.hud.close(); ok(p.money > cash + 10.0 and t.slips.size() > 0, "%d things sold for $%.2f, with %d slips" % [sold, p.money - cash, t.slips.size()])
+func booked() -> void:
+	await fresh(); calm(); var s := g.sim; var p := s.player; var t := s.theft; g.all_open = true; s.goods.give(p, "ring", 1, {"who": 4, "b": -1, "unit": -1, "inc": -1, "t": s.clock.seconds})
+	g.visit = {"kind": "theft", "what": "ring", "how": "burglary", "since": s.clock.seconds, "case": -1}; s.clock.seconds = 86400.0 * 6 + 14.0 * 3600.0; s.skip(1.0); await put(s.home_pos(-1)); await frames(200); ok(g.hud.busy(), "two officers come to the door about it"); await _snap("officers"); _pick("shoes"); var w := 0
+	while w < 900 and (g.state == "scene" or g.hud.busy() or t.booked == 0): await frames(1); w += 1
+	ok(t.booked == 1 and s.cases.printed.has("-1") and g.state == "play" and not p.items.has("ring"), "a night in a cell and ten prints")
+
+## Another man's car, a car with somebody in it, and what becomes of it.
+func borrow() -> void:
+	await fresh(); calm(); var s := g.sim; var p := s.player; var m := s.motor; s.clock.seconds = 86400.0 * 4 + 14.0 * 3600.0; s.skip(5.0); var own := p.car_pos
+	var best := -1; for i in g.actors.parked.size(): if best < 0 or g.actors.parked[i][0].distance_to(own) < g.actors.parked[best][0].distance_to(own): best = i
+	var c: Array = g.actors.parked[best]; var f := Vector3(cos(c[1]), 0, -sin(c[1])); await put(c[0] - f * 1.7, 0.0); g.player.yaw = atan2(-f.x, -f.z); await frames(30)
+	if not "Break" in g.taking.best.get("text", ""): await put(c[0] + f * 1.7, 0.0); g.player.yaw = atan2(f.x, f.z); await frames(30)
+	ok("Break into" in g.taking.best.get("text", ""), "a parked car: %s" % g.taking.best.get("text", "")); await _tap("take"); var w := 0
+	while w < 900 and not g.player.driving: await frames(1); w += 1
+	ok(g.player.driving and m.cur.stolen and p.car_type != "", "in it after %.1f s, a %s" % [w / 30.0, p.car_type]); ok(m.rides.size() == 1 and m.rides[0].own, "his own is still where he left it"); await _snap("inside"); w = 0
+	while w < 600 and not g.player.car_on: await frames(1); w += 1
+	ok(g.player.car_on, "and running")
+	ok(not g.actors.cars.has("p%d" % best) and g.actors.cars.has("r0"), "the space at the kerb is empty; his own stands at its own")
+	g.player.first = false; await frames(20); await _snap("outside"); var from := g.player.car.position; Input.action_press("forward"); await frames(120); Input.action_release("forward"); ok(g.player.car.position.distance_to(from) > 2.0 or absf(g.player.car_v) > .1, "it goes (%.1f m)" % g.player.car.position.distance_to(from)); Input.action_press("back"); await frames(90); Input.action_release("back")
+	m.cur.noticed = s.clock.seconds - 60.0; m.hourly(s); ok(m.hot(s), "the owner has reported it")
+func makes() -> void:
+	await fresh(); calm(); var s := g.sim; var p := s.player
+	var sm := {}; for ty: String in Motor.DRIVE: p.car_type = ty; g.player.paint_car(); g.player.enter_car(); g.player.car.position = Vector3(CityMap.AVENUES[1].x + 2.2, 0, 300); g.player.car.rotation.y = 0.0; g.player.car_v = 0.0; Input.action_press("forward"); await frames(150); Input.action_release("forward"); sm[ty] = snappedf(g.player.car_v, .1)
+	ok(sm.coupe > sm.van + 2.0 and sm.aero > sm.compact, "they are not the same car: %s" % str(sm)); g.player.car_v = 0.0
+func carjack() -> void:
+	await fresh(); calm(); var s := g.sim; var p := s.player; var m := s.motor; s.clock.seconds = 86400.0 * 4 + 14.0 * 3600.0; s.skip(5.0); var w := 0
+	var q := {}; w = 0; g.player.driving = false; await put(Vector3(-130.0 + 9.5, 0, 160.0)); while w < 3000 and q.is_empty(): await frames(1); w += 1; for x: Dictionary in s.traffic.cars: if x.link < 0 and x.type != "bus" and not x.has("key") and x.pos.distance_to(g.player.position) < 60.0: q = x
+	ok(not q.is_empty(), "somebody drives by"); q.v = 0.0; s.traffic.obstacles = [q.pos]; p.weapon = "pistol"; p.items["pistol"] = 1; var tries := 0; var pulled := false
+	while tries < 10 and not pulled and not q.is_empty():
+		tries += 1; var left := Vector3(-cos(q.heading), 0, sin(q.heading)); g.player.place(q.pos + left * 1.8, 0.0); g.player.yaw = atan2(left.x, left.z); q.v = 0.0
+		for i in 12: q.v = 0.0; await frames(1)
+		var text: String = g.taking.best.get("text", ""); if tries == 1: ok("driver" in text, "the driver's door: %s" % text); await _snap("window")
+		if "driver" in text: await _tap("take")
+		pulled = g.player.driving
+	ok(pulled, "out they come, after %d tries" % tries); ok(m.stats.pulled > 0 and m.cur.victim >= 0 and s.people[m.cur.victim].memories.any(func(x: Dictionary) -> bool: return x.kind == "carjack"), "and they know his face"); await _snap("driver"); await frames(30); await _snap("driver2")
+	g.player.driving = false; p.inside_car = false; var lot: Array = s.map.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "garage"); ok(not lot.is_empty(), "there is a garage")
+	p.weapon = "hands"; s.police.pursuing = false; if not lot.is_empty(): p.car_pos = CityMap.flat(lot[0].outside); s.clock.seconds = 86400.0 * 5 + 23.0 * 3600.0; p.money = 500.0; var menu := g.wheels.garage(lot[0]); var cash := p.money; for o: Dictionary in menu: if "parts" in o.text: ok(not o.get("off", false), o.text); (o.fn as Callable).call()
+	ok(m.cur.own and p.money > 500.0, "sold for parts ($%.0f), and back to his own" % (p.money - 500.0)); await frames(5)
+	var raw := s.save(); var two := CitySim.new(s.seed_ if "seed_" in s else 87); two.load_state(raw); ok(two.motor.rides.size() == m.rides.size() and two.motor.gone.size() == m.gone.size() and two.player.car_type == p.car_type, "and all of it is in the save")
+
+## What somebody new to it is told: where, when, which way.
+func directions() -> void:
+	await fresh(); calm(); var s := g.sim; var p := s.player; var b := Work.place(s); s.clock.seconds = floorf(s.clock.seconds / 86400.0) * 86400.0; var h := 0
+	while absf(s.clock.hour() - 21.0) > .2 and h < 200: s.skip(10.0); h += 1
+	calm(); await frames(60); ok(g.way.to == b.id, "at nine he thinks of work (%s, %s)" % [s.clock.time_text(), b.name]); print("     ", g.way.next()); for q: Array in g.way.page(): print("     ", q[0], ": ", q[1])
+	g.notebook(); await frames(4); await _snap("notebook"); g.hud.close(); g.hud.map_sheet(s); await frames(4); await _snap("map"); g.hud.close(); await frames(2)
+	var there := {}; for at: Vector3 in [b.outside + Vector3(200, 0, 100), b.outside + Vector3(-90, 0, -150), Vector3(-700, 0, 300), Vector3(80, 0, 20)]:
+		var l := Guide.legs(s.map, s.map.off_path(at), b); var sum := 0.0; for q: Dictionary in l: sum += q.len
+		print("     ", Guide.say_way(l)); there[l.size()] = true; ok(l.size() > 0 and l.size() < 9 and l[-1].to.distance_to(b.outside) < 20.0, "a way of %d legs, %.0f m" % [l.size(), sum])
+func follow() -> void:
+	await fresh(); calm(); var s := g.sim; var b := Work.place(s); g.way.set_out(b.id); await put(s.map.buildings[s.player.home].outside)
+	var walked := await go_to(b.outside, 5000); await frames(30); ok(walked and g.way._arrived, "walked there and was told so")
+
+## Pictures only: SHOT=... what each thing looks like carried, used, and from in front.
+func gallery() -> void:
+	await fresh(); calm(); var s := g.sim; var p := s.player; s.clock.seconds = 86400.0 * 3 + 15.0 * 3600.0; s.skip(2.0); await put(s.map.buildings[p.home].outside, .6); s.media.step_day(s, s.rng.media)
+	for k: String in OS.get_environment("THINGS").split(","):
+		p.items[k] = 1; if k == "newspaper": s.goods.paper = s.media.editions[-1]
+		g.player.held.take_out(k); g.player.first = true; g.player.pitch = -.08; await frames(40); await _snap(k.replace(" ", "_") + "_a"); await _tap("attack"); await frames(46); await _snap(k.replace(" ", "_") + "_b")
+		g.player.first = false; g.player.yaw = g.player.human.rotation.y + 2.6; await frames(50); await _tap("attack") if not g.player.held.open else null; await frames(46); await _snap(k.replace(" ", "_") + "_c"); g.player.yaw = g.player.human.rotation.y; await frames(80)
+		if g.player.held.open: await _tap("attack")
+		g.player.held.put_away(); s.goods.loose.clear(); p.items.erase(k); calm(); await frames(10)

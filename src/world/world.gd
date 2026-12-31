@@ -182,6 +182,11 @@ func _job(room: Dictionary, kind: String) -> void:
 			j.out = r)
 	_jobs.append(j)
 
+## Something big has been carried out of there.
+func taken(b: int, i: int) -> void:
+	HomeArt.gone["%d:%d" % [b, i]] = true
+	for r: Dictionary in rooms: if r.id == b and r.inside != null and r.busy == "": _job(r, "again")
+
 func _collect(most: int) -> void:
 	var done := 0
 	for j: Dictionary in _jobs.duplicate():
@@ -189,6 +194,11 @@ func _collect(most: int) -> void:
 		if not WorkerThreadPool.is_task_completed(j.task): continue
 		WorkerThreadPool.wait_for_task_completion(j.task); _jobs.erase(j); j.room.busy = ""; done += 1
 		if j.kind == "front": _front(j.room.b, j.room, j.out)
+		elif j.kind == "again":
+			if j.room.inside:
+				var was := {}; for d: Dictionary in doors: if d.b == j.room.id and d.part == "inside": was[d.unit] = [d.swing, d.want]
+				var seen: bool = j.room.inside.visible; j.room.inside.visible = false; _drop(j.room, "inside"); _inside(j.room.b, j.room, j.out); j.room.inside.visible = seen
+				for d: Dictionary in doors: if d.b == j.room.id and d.part == "inside" and was.has(d.unit): d.swing = was[d.unit][0]; d.want = was[d.unit][1]
 		else: _inside(j.room.b, j.room, j.out)
 		j.room.fresh = true
 

@@ -4,7 +4,7 @@ extends RefCounted
 ## what they were told and what they can see. Everything here runs on the time the player feels, not on the city's clock:
 ## somebody has to get to a phone, somebody has to answer it, and somebody has to drive there.
 
-const PRIORITY := {"officer": 0, "shooting": 1, "assault": 1, "body": 2, "suspicious": 4, "noise": 5, "accident": 3, "burglary": 4}
+const PRIORITY := {"officer": 0, "shooting": 1, "assault": 1, "body": 2, "suspicious": 4, "noise": 5, "accident": 3, "burglary": 4, "theft": 5, "carjack": 1}
 ## Seconds between hanging up and a car being given it.
 const RADIO := [[5.0, 12.0], [24.0, 50.0], [30.0, 65.0], [45.0, 90.0], [70.0, 170.0], [100.0, 260.0]]
 const DRIVE := 11.0        ## metres a second across town, lights and corners and all, when nobody is watching it happen
@@ -115,7 +115,8 @@ func step(sim: CitySim, dt: float, rng: RandomNumberGenerator) -> void:
 	if pursuing:
 		var seen := false
 		for u: Dictionary in units: if u.state == "pursuit" and u.get("sees", false): seen = true
-		lost_t = 0.0 if seen else lost_t + dt
+		var there := units.any(func(u: Dictionary) -> bool: return u.state == "pursuit" and u.pos.distance_to(last_known) < 75.0)
+		lost_t = 0.0 if seen else lost_t + dt * (1.0 if there else .3)  # nobody gives up on the way there
 		if seen: last_known = sim.player.pos
 		if lost_t > 38.0:
 			pursuing = false; alert = 120.0; alert_pos = last_known
@@ -369,7 +370,7 @@ func _lying(sim: CitySim, p: Vector3) -> int:
 ## Police notice what anyone would, plus anyone matching the radioed description.
 func _eyes(sim: CitySim, u: Dictionary, dt: float, rng: RandomNumberGenerator) -> void:
 	var p := sim.player
-	if p.inside_car and alert <= 0.0 and not p.wanted or u.pos.distance_to(CityMap.ground(p.pos)) > 90.0 and not CityMap.aloft(p.pos): return
+	if p.inside_car and alert <= 0.0 and not p.wanted and not sim.motor.hot(sim) or u.pos.distance_to(CityMap.ground(p.pos)) > 90.0 and not CityMap.aloft(p.pos): return
 	for e: Vector3 in (u.cops.map(func(k: Dictionary) -> Vector3: return k.pos) if not u.cops.is_empty() else [u.pos]):
 		var d := e.distance_to(p.pos)
 		if d > 55.0: continue
@@ -380,6 +381,7 @@ func _eyes(sim: CitySim, u: Dictionary, dt: float, rng: RandomNumberGenerator) -
 		elif p.weapon_out and p.weapon != "hands": reason = "weapon"
 		elif p.blood > .3 and q > .3: reason = "blood"
 		elif p.wanted and q > .22: reason = "warrant"
+		elif p.inside_car and sim.motor.hot(sim) and d < 34.0 and rng.randf() < dt * .16 * sim.motor.knows(sim): reason = "stolen car"
 		elif alert > 0.0 and not alert_desc.is_empty() and CityMap.ground(p.pos).distance_to(CityMap.ground(alert_pos)) < 130.0:
 			if sim.match_desc(alert_desc, p.attrs()) > .72 and rng.randf() < dt * .35 * q: reason = "description"
 		elif p.running and alert > 0.0 and rng.randf() < dt * .1: reason = "running"
@@ -394,8 +396,10 @@ func begin_pursuit(sim: CitySim, reason: String) -> void:
 	last_known = sim.player.pos; lost_t = 0.0
 	if not pursuing: sim.emit("PURSUIT", sim.player.pos, {"reason": reason})
 	pursuing = true; var p := CityMap.ground(sim.player.pos)
-	for u: Dictionary in units:
-		if u.state != "pursuit" and u.pos.distance_to(p) < 190.0:
+	var by := units.duplicate(); by.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.pos.distance_to(p) < b.pos.distance_to(p))
+	for at in by.size():  # everybody close, and the nearest two wherever they are
+		var u: Dictionary = by[at]
+		if u.state != "pursuit" and (u.pos.distance_to(p) < 190.0 or at < 2 and u.state in ["patrol", "search"] and u.pos.distance_to(p) < 900.0):
 			var near: bool = not u.cops.is_empty() and u.cops.any(func(k: Dictionary) -> bool: return k.pos.distance_to(sim.player.pos) < 60.0)
 			u.state = "pursuit"; u.sees = u.pos.distance_to(p) < 60.0; u.on_foot = near; u.t = 0.0 if near or u.sees else sim.rng.police.randf_range(2.0, 7.0); u.since = 0.0
 			for k: Dictionary in u.cops: k.trail = []; k.job = "chase"; k.act = ""; k.wait = 0.0; k.wind = 1.0; k.hunt = 0.0; k.repath = 0.0

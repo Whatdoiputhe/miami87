@@ -1,13 +1,13 @@
 extends SceneTree
 ## Headless acceptance suite: godot --headless --path . --script tests/run.gd -- [suite ...]
-## Suites: units map people day determinism witness police cases fear manners shadow leavings campaign traffic life soak
+## Suites: units map people day determinism witness police cases fear manners shadow leavings goods theft motor campaign traffic life soak
 
 var passed := 0
 var failed := 0
 
 func _initialize() -> void:
 	var want := OS.get_cmdline_user_args()
-	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "brass", "towers", "fear", "manners", "scenes", "reports", "beside", "afoot", "shadow", "leavings", "lure", "seat", "ways", "proof", "buses", "campaign", "traffic", "life", "soak"]:
+	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "brass", "towers", "fear", "manners", "scenes", "reports", "beside", "afoot", "shadow", "leavings", "goods", "theft", "pawned", "shoplift", "motor", "found_car", "carjack", "lure", "seat", "ways", "proof", "buses", "campaign", "traffic", "life", "soak"]:
 		if want.is_empty() and s != "campaign" or s in want:
 			var t := Time.get_ticks_msec()
 			call("t_" + s)
@@ -234,9 +234,8 @@ func t_police() -> void:
 	between("median seconds before police are phoned", contact[contact.size() / 2], 8.0, 90.0)
 	between("median response, real minutes", times[times.size() / 2], .8, 4.0)
 	ok("slowest response is still plausible", times[-1] < 6.0, "%.1f" % times[-1])
-	var s := CitySim.new(7); s.police.begin_pursuit(s, "test")
-	s.player.pos = Vector3(-14, 0, 60); s.police.last_known = s.player.pos
-	for i in 40 * 30: s.tick(); if s.player.caught_t > 1.5: break
+	var s := CitySim.new(7); s.player.pos = Vector3(-14, 0, 60); s.police.begin_pursuit(s, "test")
+	for i in 110 * 30: s.tick(); if s.player.caught_t > 1.5: break  # wherever the nearest car was
 	ok("police catch someone who stands still", s.player.caught_t > 1.5, "%.1f" % s.player.caught_t)
 	s = CitySim.new(7); s.player.pos = Vector3(-14, 0, 60); s.police.begin_pursuit(s, "test")
 	var alley: Dictionary = s.map.buildings.filter(func(b: Dictionary) -> bool: return not b.has("tower") and b.outside.distance_to(s.player.pos) > 120.0 and b.outside.distance_to(s.player.pos) < 180.0)[0]
@@ -729,6 +728,73 @@ func t_buses() -> void:
 	ok("buses come, stop at the sign and go on", bad.is_empty() and s.buses.served > 10, bad); ok("people get on and off", s.buses.boarded > 3 and s.buses.let_off > 8); ok("no bus drives through a car", hits < 4, hits)
 
 ## Asking people to come along: who does, when, how it ends, and what is left of it afterwards.
+## Things in his pockets and out of them.
+func t_goods() -> void:
+	var s := CitySim.new(5); var p := s.player; var g := s.goods; s.skip(60.0)
+	p.hunger = .5; g.give(p, "sandwich"); p.hand = "sandwich"; for i in 3: g.use(p, "sandwich")
+	ok("a sandwich is four bites", g.has(p, "sandwich") and p.hunger < .25, p.hunger); g.use(p, "sandwich"); ok("and then it is gone", not g.has(p, "sandwich") and p.hand == "", p.hand)
+	g.give(p, "beer", 2); g.use(p, "beer"); for i in 5: g.use(p, "beer")
+	ok("one bottle leaves one bottle", p.items.get("beer", 0) == 1 and p.items.get("empty bottle", 0) == 1, p.items); ok("and he feels it", p.drunk > .1, p.drunk); s.skip(600.0); ok("until he does not", p.drunk < .1, p.drunk)
+	for k: String in Goods.ALL: for q: String in ["name", "use", "kg"]: if not Goods.ALL[k].has(q): ok("%s has a %s" % [k, q], false)
+	g.give(p, "watch", 1, {"who": 7, "b": -1, "unit": -1, "t": 0.0, "inc": -1}); var o := g.put_down(s, "watch", p.pos + Vector3(1, 0, 0), 0.0); ok("put down it stops being on him", not g.has(p, "watch") and g.hot.is_empty() and g.loose.size() == 1, g.hot)
+	g.pick_up(s, o); ok("picked up it is still theirs", g.whose("watch").get("who", -1) == 7, g.hot); p.items["knife"] = 1; o = g.put_down(s, "knife", p.pos + Vector3(1, 0, 0), 0.0); p.weapon = "hands"
+	var two := CitySim.new(5); two.load_state(s.save()); ok("all of it is in a save", two.goods.loose.size() == 1 and two.goods.whose("watch").get("who", -1) == 7 and two.player.items.get("beer", 0) == 1, two.goods.loose.size())
+	for i in 30: g.loose.append({"id": 900 + i, "k": "radio", "pos": Vector3(80, 0, 100 + i), "yaw": 0.0, "t": s.clock.seconds, "hot": {}, "left": -1})
+	s.skip(60.0 * 30.0); var gone := 31 - g.loose.size(); between("a radio left on the pavement is not there next day", gone, 20, 31)
+
+## What is taken, who notices, and where it turns up.
+func t_theft() -> void:
+	var s := CitySim.new(11); var p := s.player; var t := s.theft; var heard := []; s.event.connect(func(k: String, _a: Vector3, d: Dictionary) -> void: if k in ["THEFT", "THEFT_NOTICED"]: heard.append([k, d]))
+	s.skip(60.0 * 18.0); var cash := []; var kinds := {}; for n in s.people: var o := t.on(s, n); cash.append(o.cash); for k: String in o.things: kinds[k] = kinds.get(k, 0) + 1
+	cash.sort(); between("most people carry a little money", cash[cash.size() / 2], 5.0, 30.0); ok("and all kinds of things", kinds.size() >= 6, kinds)
+	var n := s.people[20]; s._release(n); n.act = "stroll"; n.pose = ""; n.place = -1; n.hidden = false; n.far = false; n.alarm = ""; n.heading = 0.0; n.pos = Vector3(60, 0, 50); p.stress = 0.0; p.speed = 0.0; p.weapon_out = false; p.pos = n.pos + Vector3(0, 0, 1); var back := t.odds(s, n); p.pos = n.pos + Vector3(0, 0, -1); var front := t.odds(s, n)
+	ok("from behind is easier than from in front", back > front + .15, [back, front]); p.speed = 3.0; ok("and running past is not a way to do it", t.odds(s, n) < front, t.odds(s, n)); p.speed = 0.0; n.act = "sleep"; ok("asleep is easiest", t.odds(s, n) > .9, t.odds(s, n))
+	# Homes: every drawer in the city, once.
+	var got := 0; var worth := 0.0; var all := 0; var big := 0
+	for b: Dictionary in s.map.buildings:
+		if b.kind != "apts" or b.id == p.home or b.has("tower"): continue
+		for i in b.plan.items.size():
+			var it: Dictionary = b.plan.items[i]; if not t.can_search(s, b, i): continue
+			var u := s.map.unit_at(b, CityMap.local(b, it.u, it.v)); if u < 0: continue
+			if all > 700: break
+			all += 1; p.gloves = true; var o := t.drawer(s, b, u, i); if o.things or o.cash > 0.0: got += 1
+			for k: String in o.things: worth += Goods.worth(k); if Goods.two(k): big += 1
+			if t.can_search(s, b, i): ok("a drawer is only full once", false, it.k)
+	between("most drawers hold nothing worth having", float(got) / all, .15, .75); between("what one holds, on average, $", worth / all, 4.0, 60.0); ok("and there are televisions", big > 20, big)
+func t_pawned() -> void:
+	var s := CitySim.new(12); var p := s.player; var t := s.theft; var heard := []; s.event.connect(func(k: String, _a: Vector3, d: Dictionary) -> void: if k in ["THEFT", "THEFT_NOTICED"]: heard.append([k, d])); s.skip(60.0 * 12.0)
+	var done := 0
+	for b: Dictionary in s.map.buildings:
+		if b.kind != "apts" or b.id == p.home or b.has("tower") or done >= 25: continue
+		for i in b.plan.items.size(): var it: Dictionary = b.plan.items[i]; var u := s.map.unit_at(b, CityMap.local(b, it.u, it.v)); if u >= 0 and Theft.WHOLE.has(it.k) and not s.locks.household(s, b.id, u).is_empty(): t.drawer(s, b, u, i); done += 1; break
+	s.skip(60.0 * 48.0); var called := t.reports.filter(func(q: Dictionary) -> bool: return q.get("filed", false)).size(); between("%d televisions gone, and in two days this many are reported" % done, called, done * .4, done)
+	var sold := 0; while p.items.keys().any(func(k: String) -> bool: return Goods.two(k)): for k: String in p.items.keys(): if Goods.two(k): t.sell(s, k, 0, true); sold += 1
+	ok("each sale is a slip", t.slips.size() == sold, [t.slips.size(), sold]); s.skip(60.0 * 24.0 * 21.0); var came := heard.filter(func(e: Array) -> bool: return e[0] == "THEFT").size(); between("and in three weeks the pawn detail has matched some of them", came, 1, sold * .7)
+func t_shoplift() -> void:
+	var s := CitySim.new(13); var p := s.player; var t := s.theft; s.skip(60.0 * 19.0); var shop: Dictionary = s.map.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "mart" and s.is_open(b))[0]; p.pos = CityMap.local(shop, 3.0, 5.0); t.lift(s, shop, "chips"); ok("under his shirt it is still theirs", t.owed(shop.id) > 0.0, t.owed(shop.id)); t.put_back(s, shop.id); ok("and can go back", t.owed(shop.id) == 0.0 and not s.goods.has(p, "chips"), p.items)
+	t.unpaid.append({"k": "camera", "b": shop.id, "price": 130.0, "seen": -1}); p.items["camera"] = 1; for m in s.people: if m.place == shop.id: t.unpaid[0].seen = m.id
+	var out := t.walked_out(s, shop); ok("out of the door with a camera somebody saw", out.seen < 0 or t.barred.has(shop.id), out); var two := CitySim.new(13); two.load_state(s.save()); ok("in the save", two.theft.barred.size() == t.barred.size() and two.goods.hot.size() == s.goods.hot.size(), two.goods.hot.size())
+
+## Cars that are not his.
+func t_motor() -> void:
+	var s := CitySim.new(21); var p := s.player; var m := s.motor; var heard := {}; s.event.connect(func(k: String, _a: Vector3, _d: Dictionary) -> void: heard[k] = heard.get(k, 0) + 1); s.skip(60.0 * 20.0); var own := p.car_pos; p.car_damage = .2
+	m.take_parked(s, 3, "van", 2, Vector3(75.0, 0, 200.0), 0.0); ok("in another car, his own stands where it stood", p.car_type == "van" and m.rides.size() == 1 and m.rides[0].pos == own and m.rides[0].damage == .2, m.rides); ok("nobody is looking for it yet", not m.hot(s), m.cur)
+	s.skip(60.0 * 15.0); ok("by the evening somebody is", m.hot(s), m.cur); var plain := m.knows(s); m.cur.plates = 1; m.cur.painted = true; ok("other plates and other paint", m.knows(s) < plain * .2, m.knows(s))
+	var back: Dictionary = m.rides[0]; m.swap(s, back); ok("back in his own", p.car_type == "coupe" and p.car_damage == .2 and m.cur.own and m.rides[0].type == "van", p.car_type);
+func t_found_car() -> void:
+	var s := CitySim.new(22); var p := s.player; var m := s.motor; var heard := {}; s.event.connect(func(k: String, _a: Vector3, _d: Dictionary) -> void: heard[k] = heard.get(k, 0) + 1); s.skip(60.0 * 20.0); m.take_parked(s, 3, "van", 2, Vector3(75.0, 0, 200.0), 0.0); m.swap(s, m.rides[0])
+	p.pos = Vector3(-300, 0, 0); p.car_pos = p.pos; m.rides[0].noticed = s.clock.seconds; s.skip(60.0 * 24.0 * 6.0); ok("and in a week the police have found the other one", m.rides.is_empty() and heard.get("CAR_FOUND", 0) == 1, heard)
+	m.take_parked(s, 5, "aero", 1, p.pos, 0.0); var cash := p.money; m.cur.stolen = true; var got := m.sell(s); ok("sold for parts", p.money > cash + 100.0 and m.cur.own and got > 100.0, got)
+func t_carjack() -> void:
+	var s := CitySim.new(23); var p := s.player; var m := s.motor; s.skip(60.0 * 20.0)
+	s.traffic.centre = Vector3(-130, 0, 100); for i in 900: s.tick()
+	var c: Dictionary = {}
+	for q: Dictionary in s.traffic.cars: if q.link < 0 and q.type != "bus" and not q.has("key"): c = q
+	ok("there is traffic", not c.is_empty(), s.traffic.cars.size()); if c.is_empty(): return
+	p.pos = c.pos + Vector3(2, 0, 0); var n := m.pull_out(s, c, c.pos + Vector3(2, 0, 0)); ok("the driver is somebody, standing in the road", n != null and not n.hidden and n.alarm != "" and not c in s.traffic.cars, n.name if n else "nobody")
+	p.car_pos = Vector3(-600, 0, 100); p.pos = p.car_pos; s.skip(60.0 * 4.0); ok("who says so before the night is over", m.cur.reported >= 0.0 or s.police.stats.get("calls", 1) > 0 and n.called, m.cur); ok("and can say what he looks like", n.memories.any(func(x: Dictionary) -> bool: return x.kind == "carjack" and not x.attrs.is_empty()), n.memories.size())
+	var two := CitySim.new(21); two.load_state(s.save()); ok("in the save", two.motor.cur.victim == m.cur.victim and two.player.car_type == p.car_type and two.motor.gone.size() == m.gone.size(), two.motor.cur)
+
 func t_lure() -> void:
 	var runs := int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 60
 	var yes := {}; var asks := {}; var ends := {}; var stuck := 0; var bad := {}; var seen := 0; var named := 0; var led := 0

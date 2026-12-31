@@ -3,8 +3,8 @@ extends Node
 
 const FILE := "user://settings.cfg"
 const DEFAULTS := {"scale": .75, "shadows": 1, "master": .9, "music": .7, "sens": 1.0, "invert": false, "fov": 68.0, "sub_size": 24, "gore": 1, "grain": 1.0, "fullscreen": false, "bright": 1.0, "vsync": true, "meters": false, "crowd": 1.0}
-const ACTIONS := {"forward": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D, "run": KEY_SHIFT, "sneak": KEY_CTRL, "use": KEY_E, "view": KEY_V, "light": KEY_F, "holster": KEY_H, "scrub": KEY_R, "notebook": KEY_N, "map": KEY_M, "watch": KEY_TAB, "handbrake": KEY_SPACE, "radio": KEY_Q, "deed": KEY_C, "attack": -1, "aim": -2}
-const NAMES := {"forward": "Walk forward / gas", "back": "Walk back / brake", "left": "Left", "right": "Right", "run": "Run", "sneak": "Move quietly", "use": "Use, talk, get in", "view": "First or third person", "light": "Flashlight", "holster": "Hands / weapon", "scrub": "Clean (hold)", "notebook": "Notebook", "map": "Map", "watch": "Look at watch", "handbrake": "Handbrake", "radio": "Car radio", "deed": "Act (when it is offered)", "attack": "Strike / fire", "aim": "Aim"}
+const ACTIONS := {"forward": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D, "run": KEY_SHIFT, "sneak": KEY_CTRL, "use": KEY_E, "view": KEY_V, "light": KEY_F, "holster": KEY_H, "scrub": KEY_R, "notebook": KEY_N, "map": KEY_M, "watch": KEY_TAB, "handbrake": KEY_SPACE, "radio": KEY_Q, "deed": KEY_C, "take": KEY_T, "stow": KEY_G, "drop": KEY_X, "attack": -1, "aim": -2}
+const NAMES := {"forward": "Walk forward / gas", "back": "Walk back / brake", "left": "Left", "right": "Right", "run": "Run", "sneak": "Move quietly", "use": "Use, talk, get in", "view": "First or third person", "light": "Flashlight", "holster": "Pockets", "scrub": "Clean (hold)", "notebook": "Notebook", "map": "Map", "watch": "Look at watch, and the way", "handbrake": "Handbrake", "radio": "Car radio", "deed": "Act (when it is offered)", "take": "Steal (when it is offered)", "stow": "Take out / put away", "drop": "Put down what you hold", "attack": "Strike / fire / use what you hold", "aim": "Aim / look closely"}
 var v := DEFAULTS.duplicate()
 var keys := ACTIONS.duplicate()
 signal changed
@@ -27,7 +27,7 @@ func bind() -> void:
 		var code: int = keys[a]
 		if code < 0: var m := InputEventMouseButton.new(); m.button_index = -code as MouseButton; InputMap.action_add_event(a, m)
 		else: var k := InputEventKey.new(); k.physical_keycode = code as Key; InputMap.action_add_event(a, k)
-	var pads := {"use": JOY_BUTTON_A, "view": JOY_BUTTON_Y, "sneak": JOY_BUTTON_B, "holster": JOY_BUTTON_X, "run": JOY_BUTTON_LEFT_STICK, "light": JOY_BUTTON_DPAD_UP, "scrub": JOY_BUTTON_DPAD_DOWN, "notebook": JOY_BUTTON_BACK, "handbrake": JOY_BUTTON_RIGHT_SHOULDER, "radio": JOY_BUTTON_DPAD_LEFT, "map": JOY_BUTTON_DPAD_RIGHT}
+	var pads := {"use": JOY_BUTTON_A, "view": JOY_BUTTON_Y, "sneak": JOY_BUTTON_B, "holster": JOY_BUTTON_X, "run": JOY_BUTTON_LEFT_STICK, "light": JOY_BUTTON_DPAD_UP, "scrub": JOY_BUTTON_DPAD_DOWN, "notebook": JOY_BUTTON_BACK, "handbrake": JOY_BUTTON_RIGHT_SHOULDER, "radio": JOY_BUTTON_DPAD_LEFT, "map": JOY_BUTTON_DPAD_RIGHT, "deed": JOY_BUTTON_LEFT_SHOULDER, "take": JOY_BUTTON_RIGHT_STICK}
 	for a: String in pads: var j := InputEventJoypadButton.new(); j.button_index = pads[a]; InputMap.action_add_event(a, j)
 	for q: Array in [["left", JOY_AXIS_LEFT_X, -1.0], ["right", JOY_AXIS_LEFT_X, 1.0], ["forward", JOY_AXIS_LEFT_Y, -1.0], ["back", JOY_AXIS_LEFT_Y, 1.0], ["attack", JOY_AXIS_TRIGGER_RIGHT, 1.0], ["aim", JOY_AXIS_TRIGGER_LEFT, 1.0]]: var m := InputEventJoypadMotion.new(); m.axis = q[1]; m.axis_value = q[2]; InputMap.action_add_event(q[0], m)
 

@@ -53,7 +53,7 @@ func setup(s: CitySim, w: World, a: Actors) -> void:
 	cam.near = .05; cam.far = 700.0; cam.top_level = true; add_child(cam); cam.make_current()
 	torch.spot_range = 17.0; torch.spot_angle = 27.0; torch.spot_attenuation = .8; torch.light_energy = 4.5; torch.light_color = Color(1, .93, .76); torch.visible = false; torch.top_level = true; torch.light_cull_mask = 3; add_child(torch)
 	_blob = a.blob(); add_child(_blob); _blob.position.y = .02
-	_prop = grip(human)
+	_prop = grip(human); add_child(held); held.setup(self)
 	car = Node3D.new(); world.add_child(car); paint_car()
 	lamp.spot_range = 34.0; lamp.spot_angle = 36.0; lamp.light_energy = 7.0; lamp.light_color = Color(1, .88, .66); lamp.position = Vector3(0, .75, -2.4); lamp.rotation.x = -.09; lamp.visible = false; lamp.light_cull_mask = 1; car.add_child(lamp)
 	place(st.pos, st.heading)
@@ -61,7 +61,7 @@ func setup(s: CitySim, w: World, a: Actors) -> void:
 
 func paint_car() -> void:
 	for c in car.get_children(): if c != lamp: c.queue_free()
-	_car_art = CarArt.meshes("coupe", st.car_color)
+	_car_art = CarArt.meshes(st.car_type, st.car_color); _how = Motor.drive(st.car_type)
 	sprung = Node3D.new(); car.add_child(sprung); var wh := MeshInstance3D.new(); wh.mesh = _car_art.wheels; Mats.own(wh); car.add_child(wh)
 	var b := MeshInstance3D.new(); b.mesh = _car_art.body; sprung.add_child(b); _ride = {"sprung": sprung, "wheels": wh, "roll": 0.0, "v": 0.0, "tilt": Vector2.ZERO, "body": b}; Mats.own(b); Mats.put(b, "power", 0.0); Mats.put(b, "dent", st.car_damage)
 	var k := MeshInstance3D.new(); k.mesh = _car_art.brake; k.name = "Brake"; k.visible = false; sprung.add_child(k); _brake = k
@@ -94,7 +94,7 @@ func tick(dt: float) -> void:
 	if deed: deed.step(dt)
 	elif driving: _drive(dt)
 	else: _walk(dt)
-	_camera(dt)
+	held.tick(dt); _camera(dt)
 	_body(dt)
 
 func _walk(dt: float) -> void:
@@ -105,10 +105,11 @@ func _walk(dt: float) -> void:
 	st.sneaking = control and Input.is_action_pressed("sneak")
 	var hurt := 0.0
 	for w: Dictionary in st.wounds: hurt += w.severity * (1.0 if w.region == "leg" else .3)
-	st.running = control and Input.is_action_pressed("run") and i.length() > .3 and st.stamina > .06 and st.dragging < 0 and not aiming and not st.sneaking and hurt < .55
+	st.running = control and Input.is_action_pressed("run") and i.length() > .3 and st.stamina > .06 and st.dragging < 0 and not aiming and not st.sneaking and hurt < .55 and not held.still()
 	var top := 5.3 if st.running else .85 if st.sneaking else 1.1 if aiming else 1.55
 	if st.dragging >= 0: top = .75
 	top *= clampf(1.0 - hurt * .7, .35, 1.0) * lerpf(1.0, .8, st.fatigue) * lerpf(.75, 1.0, smoothstep(.45, .8, st.blood_level))
+	top *= held.slow()
 	if swing_t > .32: top *= .4  # a lunge carries, then costs
 	var goal := want.limit_length(1.0) * top
 	velocity = velocity.lerp(goal, 1.0 - exp(-(10.0 if goal.length() > .1 else 14.0) * dt)); velocity.y = 0.0
@@ -147,6 +148,7 @@ func _fight(dt: float, aiming: bool) -> void:
 		if swing_t > w.time: swing_t = -1.0
 		return
 	if st.dragging >= 0 or not Input.is_action_just_pressed("attack") or _cool > 0.0: return
+	if held.what() != "" and st.hand != "": held.use(); return
 	if st.weapon == "pistol":
 		if not aiming and not first: return
 		_cool = w.time
@@ -220,12 +222,13 @@ func _wet_pool() -> bool:
 	for m: Array in sim.marks: if m[0] in [1, 2] and sim.clock.seconds - m[5] < 5400.0 and Vector2(m[1].x - st.pos.x, m[1].z - st.pos.z).length() < m[2] * .42: return true
 	return false
 
-func enter_car() -> void:
+func enter_car(wires := 0.0) -> void:
+	cold = wires
 	drop(); driving = true; st.inside_car = true; st.seats = maxf(st.seats, .5 * st.blood); car_v = 0.0; _shape.disabled = true; torch.visible = false
 	(car.get_node("Hull") as StaticBody3D).collision_layer = 0
 	yaw = car.rotation.y; pitch = -.05
-	Sound.at("car_door", car.position, -2.0); Sound.at("car_start", car.position, -3.0)
-	car_on = true
+	Sound.at("car_door", car.position, -2.0); car_on = cold <= 0.0
+	if car_on: Sound.at("car_start", car.position, -3.0)
 
 var _guest: Human; var _guest_id := -1
 ## Somebody in the other seat, hands in their lap, looking out of the window and sometimes not.
@@ -257,12 +260,15 @@ func _drive(dt: float) -> void:
 	var brk := Input.get_action_strength("back") if control else 1.0
 	var steer := Input.get_axis("right", "left") if control else 0.0
 	var hand := control and Input.is_action_pressed("handbrake")
-	var wet := sim.weather.wetness; var grip := 6.9 * (1.0 - .32 * wet) * (.55 if StreetArt.surface(sim.map, car.position) in ["sand", "grass"] else 1.0)
+	var wet := sim.weather.wetness; var grip: float = _how[2] * (1.0 - .32 * wet) * (.55 if StreetArt.surface(sim.map, car.position) in ["sand", "grass"] else 1.0)
+	if cold > 0.0:
+		var was_ := cold; cold -= dt; gas = 0.0; brk = 1.0; if int(was_ * 1.7) != int(cold * 1.7): Sound.at("tick", car.position + Vector3(0, .8, 0), -4.0)
+		if cold <= 0.0: car_on = true; Sound.at("car_start", car.position, -1.0)
 	if st.gas <= 0.0: gas = 0.0
 	var damage := 1.0 - st.car_damage * .55
 	var acc := 0.0
 	if car_v >= -.2:
-		acc += gas * 3.6 * damage * (1.0 - car_v / 38.0)
+		acc += gas * _how[0] * damage * (1.0 - car_v / _how[1])
 		acc -= brk * (grip if car_v > .5 else 1.8)
 	else: acc += gas * grip; acc -= brk * 1.8 * (1.0 + car_v / 7.0)
 	acc -= signf(car_v) * (.25 + .0011 * car_v * car_v + (grip * .75 if hand else 0.0))
@@ -270,9 +276,9 @@ func _drive(dt: float) -> void:
 	car_v += acc * dt
 	if absf(car_v) < .12 and gas < .05 and (brk < .05 or hand or not control) or before * car_v < 0.0 and (hand or gas + brk < .05): car_v = 0.0
 	if not control and before > 0.0 and car_v < 0.0: car_v = 0.0
-	var limit := minf(.62, atan(2.6 * grip * 1.15 / maxf(car_v * car_v, 1.0)))
-	car_steer = move_toward(car_steer, steer * limit, dt * (1.5 if steer != 0.0 else 2.6))
-	car.rotation.y += car_v / 2.6 * tan(car_steer) * dt * (1.35 if hand and car_v > 5.0 else 1.0)
+	var limit := minf(.62, atan(_how[3] * grip * 1.15 / maxf(car_v * car_v, 1.0)))
+	car_steer = move_toward(car_steer, steer * limit, dt * (_how[4] if steer != 0.0 else 2.6))
+	car.rotation.y += car_v / _how[3] * tan(car_steer) * dt * (1.35 if hand and car_v > 5.0 else 1.0)
 	var f := Vector3(-sin(car.rotation.y), 0, -cos(car.rotation.y))
 	var motion := f * car_v * dt
 	# Sweep the hull; slide along what it meets and pay for it.
@@ -311,9 +317,9 @@ func _drive(dt: float) -> void:
 	car.position.y = lerpf(car.position.y, StreetArt.ground(car.position), 1.0 - exp(-14.0 * dt))
 	st.gas = maxf(0.0, st.gas - absf(car_v) * dt * .000018)
 	_brake.visible = brk > .1 and car_v > .3 or hand
-	lamp.visible = sim.clock.daylight() < .4
+	lamp.visible = car_on and sim.clock.daylight() < .4
 	wheel_node.rotation.z = car_steer * 3.2; Actors.ride(_ride, dt, car_v, car_steer, car_v * car_v / 2.6 * tan(car_steer))
-	Mats.put(_ride.body, "power", 1.0)
+	Mats.put(_ride.body, "power", 1.0 if car_on else 0.0)
 	_needles[0].rotation.z = lerpf(PI * 1.2, -PI * .2, clampf(absf(car_v) * 2.237 / 80.0, 0.0, 1.0)); _needles[1].rotation.z = lerpf(PI * 1.2, -PI * .2, st.gas)
 	Mats.put(_ride.body, "dent", st.car_damage)
 	_vent -= dt
@@ -338,7 +344,7 @@ func _car_fits() -> bool:
 	q.transform = Transform3D(Basis(Vector3.UP, car.rotation.y), car.position + Vector3(0, _car_art.roof * .5 + .16, 0))
 	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
-var _vent := 0.0
+var _vent := 0.0; var _how: Array = Motor.DRIVE.coupe; var cold := 0.0  ## seconds of wires under the dash before it goes
 var _mode := -1; var _ease := 0.0; var _from := Transform3D.IDENTITY
 ## Changing view, getting in or out: the camera travels there instead of cutting.
 func _camera(dt: float) -> void:
@@ -434,15 +440,18 @@ func _body(dt: float) -> void:
 	human.ready_hand = control and st.weapon != "hands" and st.dragging < 0 and (first and not st.running or Input.is_action_pressed("aim"))
 	var go := human.global_transform.basis.orthonormalized().inverse() * velocity
 	if st.speed > .15 and go.length() > .1: human.travel = human.travel.lerp(Vector2(go.x, go.z).normalized(), 1.0 - exp(-10.0 * dt))
-	human.animate(dt, st.speed)
+	held.pose(dt); human.drunk = st.drunk; human.animate(dt, st.speed); held.place()
 	var layer := 2 if sim.map.indoors(position) else 1
 	human.body_mesh.layers = layer; human.head_mesh.layers = layer; _prop.layers = 3
-	var held := "rag" if scrubbing else "handset" if pose == "phone" else human.weapon
-	if _prop_name != held: _prop_name = held; _prop.mesh = prop_mesh(held)
+	var holds := "rag" if scrubbing else "handset" if pose == "phone" else human.weapon
+	if _prop_name != holds: _prop_name = holds; _prop.mesh = prop_mesh(holds)
 	_breath -= dt
 	if _breath <= 0.0 and st.stamina < .45: _breath = 1.7; Sound.ui("breath_hard", -16.0 + (0.5 - st.stamina) * 14.0)
 
 var scrubbing := false
+var held := Held.new()    ## what is in his hand when it is not a weapon
+var hud: Hud
+signal told_him(line: String)
 var deed: Deed            ## while it lasts, it decides where everybody is
 ## From one place to look from to another without going through his head on the way: round him, not across.
 func _swing(from: Transform3D, to: Transform3D, w: float) -> Transform3D:

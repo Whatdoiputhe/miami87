@@ -2,7 +2,7 @@ class_name PlayerState
 extends RefCounted
 ## Everything about the player that the city can know, and everything the body feels.
 
-const PRICES := {"coffee": .55, "sandwich": 2.95, "breakfast": 3.50, "dinner": 5.75, "soda": .60, "beer": 1.75, "paper": .25, "call": .25, "haircut": 7.0, "dye": 4.29, "bandage": 2.19, "rags": 1.99, "bleach": 1.29, "shirt": 5.0, "jacket": 14.0, "gloves": 8.5, "shoes": 11.0, "glasses": 6.0, "knife": 8.99, "hammer": 7.49, "pistol": 165.0, "rounds": 11.0, "bus": .75, "ticket": 640.0, "gas": 9.0, "laundry": 1.25, "checkup": 45.0, "paint": 140.0}
+const PRICES := {"coffee": .55, "sandwich": 2.95, "breakfast": 3.50, "dinner": 5.75, "soda": .60, "beer": 1.75, "paper": .25, "call": .25, "haircut": 7.0, "dye": 4.29, "bandage": 2.19, "rags": 1.99, "bleach": 1.29, "shirt": 5.0, "jacket": 14.0, "gloves": 8.5, "shoes": 11.0, "glasses": 6.0, "knife": 8.99, "hammer": 7.49, "pistol": 165.0, "rounds": 11.0, "bus": .75, "candy bar": .40, "chips": .55, "cigarettes": 1.10, "umbrella": 5.95, "flashlight": 4.49, "aspirin": 1.89, "magazine": 1.50, "ticket": 640.0, "gas": 9.0, "laundry": 1.25, "checkup": 45.0, "paint": 140.0}
 const RENT := 60.0
 const WAGE := 4.15
 ## kg, litres, how hard to hide 0..1, dB of ordinary use, wound type, reach, tiring
@@ -19,6 +19,8 @@ var job_b := -1
 var work := {}               ## what the job remembers: who hands over, what has been said, the raise
 var inside_car := false; var running := false; var sneaking := false
 var tucked := ""         ## carried where a hand can find it, out of sight
+var hand := ""           ## what he is holding that is not a weapon: see Goods
+var drunk := 0.0
 var weapon := "hands"; var weapon_out := false; var rounds := 0; var dragging := -1
 var wanted := false; var caught_t := 0.0; var last_stop := -1e9
 
@@ -40,7 +42,7 @@ var closet: Array = ["work shirt", "white guayabera"]
 var dirty := {}           ## outfit -> blood left in the cloth
 var hair := 1; var beard := .15; var glasses := false; var hairlen := 0
 var face := [.62, .35, .48, .71]
-var car_color := 5; var car_damage := 0.0; var gas := .55
+var car_type := "coupe"; var car_color := 5; var car_damage := 0.0; var gas := .55
 var car_pos := Vector3.ZERO; var car_heading := 0.0; var trunk: Array = []
 var shifts := 0; var missed := 0; var warned := 0; var fired := false
 var on_shift := false; var shift_start := 0.0; var pay_due := 0.0; var worked_today := -1
@@ -56,7 +58,7 @@ var ate_at := 0.0; var acted_strange := 0.0
 
 func attrs() -> Dictionary:
 	return {"sex": 0, "height": 3, "build": 1, "hair": hair, "hairlen": hairlen, "beard": 1 if beard > .5 else 0, "glasses": 1 if glasses else 0,
-		"top": OUTFITS[outfit].top, "car": car_color if inside_car else 0, "face": face}
+		"top": OUTFITS[outfit].top, "car": Motor.look(car_type, car_color) if inside_car else 0, "face": face}
 
 func look() -> Dictionary:
 	var o: Dictionary = OUTFITS[outfit]
@@ -65,7 +67,7 @@ func look() -> Dictionary:
 
 func carried_kg() -> float:
 	var k := 0.0
-	for i: String in items: k += items[i] * WEAPONS.get(i, {"kg": .4}).kg
+	for i: String in items: k += items[i] * Goods.of(i).kg
 	return k
 
 ## What his hand would come out with.
@@ -96,7 +98,7 @@ func live(dt: float, gs: float, temp_c: float, sleeping := false) -> void:
 	fatigue = clampf(fatigue + (h * .050 if not sleeping else -h * .125 * (1.0 - .45 * maxf(0.0, urge - .4))), 0.0, 1.0)
 	stress = clampf(stress - h * (.05 if not sleeping else .10) + h * .06 * maxf(0.0, hunger - .7), 0.0, 1.0)
 	stability = clampf(stability - h * .0035 * (.55 + 1.3 * urge) - h * .010 * maxf(0.0, stress - .55) - h * .008 * maxf(0.0, fatigue - .75) + (h * .013 if sleeping else 0.0), 0.0, 1.0)
-	quiet = maxf(0.0, quiet - h / 60.0)
+	quiet = maxf(0.0, quiet - h / 60.0); drunk = maxf(0.0, drunk - h * .16)
 	beard = minf(1.0, beard + h / 24.0 / 9.0)
 	var heat := maxf(0.0, temp_c - 29.0) * .02
 	stamina = clampf(stamina + dt * (.11 - .05 * fatigue - .03 * hunger - heat * .3) * (0.0 if running and speed > 3.5 else 1.0) - (dt * (.050 + .04 * fatigue + heat) if running and speed > 3.5 else 0.0), 0.0, 1.0)

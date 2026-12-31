@@ -74,10 +74,21 @@ func _park() -> void:
 
 func _curbs(eye: Vector3) -> void:
 	for i in range(_frame % 10, parked.size(), 10):
+		if sim.motor.gone.has(i): continue
 		var key := "p%d" % i; var d := (parked[i][0] as Vector3).distance_squared_to(eye)
 		if cars.has(key):
 			if d > 210.0 * 210.0: cars[key].node.queue_free(); cars.erase(key)
 		elif d < 170.0 * 170.0: car(key, _of_year(i), parked[i][3], parked[i][0], parked[i][1], 0.0, false)
+
+## His own and the borrowed, wherever he left them; and what he has driven away is not at the kerb.
+func settle_cars() -> void:
+	for key: String in cars.keys():
+		if key[0] == "p" and sim.motor.gone.has(int(key.substr(1))) or key[0] == "r": cars[key].node.queue_free(); cars.erase(key)
+	for r: Dictionary in sim.motor.rides: if r.pos.distance_to(sim.player.pos) < 190.0: car("r%d" % r.id, r.type, r.color, r.pos, r.yaw, 0.0, false)
+func _rides(eye: Vector3) -> void:
+	if _frame % 20: return
+	for r: Dictionary in sim.motor.rides: if r.pos.distance_squared_to(eye) < 190.0 * 190.0: car("r%d" % r.id, r.type, r.color, r.pos, r.yaw, 0.0, false)
+	for key: String in cars.keys(): if key[0] == "r" and not sim.motor.rides.any(func(r: Dictionary) -> bool: return "r%d" % r.id == key and r.pos.distance_squared_to(eye) < 230.0 * 230.0): cars[key].node.queue_free(); cars.erase(key)
 
 func _of_year(i: int) -> String:  # somebody on this street has bought a new one
 	var t: String = parked[i][2]; return ("minivan" if i % 3 == 0 else "aero") if t not in ["pickup", "aero", "minivan"] and fposmod(i * .618034, 1.0) < Traffic.late(sim.clock.date().year) else t
@@ -88,7 +99,7 @@ func car(key: String, type: String, color: int, pos: Vector3, yaw: float, dt: fl
 		var m := CarArt.meshes(type, color)
 		var n := Node3D.new(); add_child(n)
 		var sprung := Node3D.new(); n.add_child(sprung); var wh := MeshInstance3D.new(); wh.mesh = m.wheels; Mats.own(wh); wh.visibility_range_end = 120.0; n.add_child(wh)
-		var b := MeshInstance3D.new(); b.mesh = m.body; sprung.add_child(b); Mats.power(b, 0.0 if key[0] == "p" else 1.0); b.visibility_range_end = 230.0
+		var b := MeshInstance3D.new(); b.mesh = m.body; sprung.add_child(b); Mats.power(b, 0.0 if key[0] in ["p", "r"] else 1.0); b.visibility_range_end = 230.0
 		var k := MeshInstance3D.new(); k.mesh = m.brake; k.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; sprung.add_child(k)
 		var bl := []; for q: ArrayMesh in m.blink: var i := MeshInstance3D.new(); i.mesh = q; i.visible = false; i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; sprung.add_child(i); bl.append(i)
 		var dr: MeshInstance3D = null; if key[0] in ["t", "u"]: dr = MeshInstance3D.new(); dr.mesh = CarArt.driver(type, key.hash()); dr.visibility_range_end = 45.0; dr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; sprung.add_child(dr)
@@ -103,7 +114,7 @@ func car(key: String, type: String, color: int, pos: Vector3, yaw: float, dt: fl
 	var was := node.position; var yaw0 := node.rotation.y
 	node.position = node.position.lerp(Vector3(pos.x, g, pos.z), k2); node.rotation.y = lerp_angle(node.rotation.y, yaw, k2)
 	c.brake.visible = brake
-	if dt > 0.0 and key[0] != "p" and was.distance_to(node.position) < 4.0:
+	if dt > 0.0 and key[0] not in ["p", "r"] and was.distance_to(node.position) < 4.0:
 		var v := (node.position - was).dot(-node.global_basis.z) / dt; var turn := wrapf(node.rotation.y - yaw0, -PI, PI) / dt
 		ride(c, dt, v, clampf(turn * 2.6 / maxf(absf(v), 1.5), -.6, .6), v * turn)
 	for i in 2: c.blink[i].visible = blink == i * 2 - 1 and fmod(_t * 1.4 + key.hash() % 10 * .1, 1.0) < .55
@@ -129,7 +140,7 @@ func update(dt: float, eye: Vector3) -> void:
 		var v: Dictionary = people[id]; var to: Vector3 = v.h.position - eye; var d := to.length(); v.late = v.get("late", 0.0) + dt
 		var each := 1 if v.doll != null or id == sim.gripped or id == talking or d < 7.0 else 4 if to.dot(fwd) < -.05 * d else 2 if d > 52.0 else 1
 		v.each = each; if (_frame + id) % each == 0: v.go = v.get("go", 0) + 1; _person(id, v, v.late, eye); v.late = 0.0
-	_curbs(eye)
+	_curbs(eye); _rides(eye)
 	_traffic(dt, eye)
 	_police(dt, eye)
 
@@ -451,7 +462,7 @@ func _traffic(dt: float, eye: Vector3) -> void:
 	Sound.bed("traffic", "tyres", linear_to_db(clampf(9.0 / maxf(near, 4.0), 0.0, 1.0) * clampf(sp / 12.0, .05, 1.0)) - 12.0 - (14.0 if map.indoors(CityMap.under(eye)) else 0.0) if near < 60.0 else -80.0, .8 + sp * .03)
 	for key: String in cars.keys():
 		var c: Dictionary = cars[key]
-		if key[0] == "p":
+		if key[0] in ["p", "r"]:
 			c.seen = _frame; var vis: bool = c.node.position.distance_to(eye) < 200.0
 			if c.node.visible != vis: c.node.visible = vis
 	for key: String in cars.keys():

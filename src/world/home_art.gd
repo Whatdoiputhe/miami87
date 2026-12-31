@@ -11,6 +11,9 @@ const PALETTE := {"old": [["wallpaper", "d8c49a"], ["wallpaper", "c8b0a0"], ["pl
 const FLOORS := {"old": [["carpet", "8a7a50"], ["wood", "8a6040"]], "worker": [["lino", "b0a488"], ["wood", "7a5438"]], "young": [["wood", "8a6040"], ["carpet", "6a5a58"]], "family": [["carpet", "a07850"], ["terrazzo", "c0ac90"], ["wood", "8a6040"]], "poor": [["lino", "8e8670"], ["concrete", "8e8a80"], ["wood", "5e4632"]],
 	"rich": [["terrazzo", "d0c4b0"], ["carpet", "c0b098"]], "night": [["carpet", "7a3a44"], ["lino", "a89c90"]], "artist": [["wood", "9a7048"], ["concrete", "a09888"]]}
 
+## What somebody has carried off, as "building:item"; the stand it stood on is still there.
+static var gone := {}
+
 static func P(u: float, y: float, v: float) -> Vector3: return Vector3(u, y, -v)
 
 ## One face of a wall between two plan points, seen from the side n points to. holes: [t0, t1, y0, y1] measured from a.
@@ -499,7 +502,8 @@ static func interior(b: Dictionary) -> Array:
 			if room.k != "bath": s.rod("i.label", P(c.x, H - .1, c.y), P(c.x, H - .22, c.y), .19, .14, 10, Shape.tint("ffd8a0", 1.0, .8))
 			ul.append({"p": P(c.x, H - .65, c.y), "c": warm, "e": .55 if room.k == "bath" else 1.2, "r": 3.4 if room.k == "bath" else 5.8, "k": "unit", "room": room.k})
 		out.append({"shape": s, "unit": u.id, "lights": ul})
-	for i: Dictionary in p.items:
+	for at_ in p.items.size():
+		var i: Dictionary = p.items[at_]; if gone.has("%d:%d" % [b.id, at_]): i = i.duplicate(); i["gone"] = true
 		var at := Vector2(i.u, i.v); var who := -1
 		for u: Dictionary in p.units: if at.x >= u.u0 - .1 and at.x <= u.u1 + .1 and at.y >= u.v0 - .1 and at.y <= u.v1 + .1: who = u.id
 		if who < 0 and not open.is_empty() and (open[0] as Rect2).has_point(at): continue  # the court is drawn with the street

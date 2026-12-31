@@ -24,6 +24,9 @@ var years := Years.new()
 var unease := Unease.new()
 var shadow := Shadow.new()
 var leavings := Leavings.new()
+var goods := Goods.new()
+var theft := Theft.new()
+var motor := Motor.new()
 var buses := Buses.new()
 var manners := Manners.new()
 var passers := Passers.new()
@@ -153,7 +156,7 @@ func tick() -> void:
 	if ticks % 15 == 0: _reach()
 	if ticks % 30 == 0: unease.beat(self, TICK * 30.0); lure.beat(self, TICK * 30.0); if player.seat >= 0: _seated()
 	if shadow.on: shadow.step(self, TICK)
-	if ticks % 30 == 15: manners.beat(self)
+	if ticks % 30 == 15: manners.beat(self); motor.second(self)
 	if ticks % 30 == 7: passers.beat(self)
 	traffic.centre = CityMap.ground(player.pos)
 	traffic.wet = weather.wetness
@@ -235,7 +238,7 @@ func _hourly() -> void:
 		media.step_day(self, rng.media)
 		emit("PAPER", Vector3.ZERO, {"day": last_media_day})
 	if hr == 4: lure.day(self); years.day(self); passers.day(self)
-	shadow.hourly(self); leavings.hourly(self)
+	shadow.hourly(self); leavings.hourly(self); goods.hourly(self); theft.hourly(self); motor.hourly(self)
 	if hr == 6 and not years.passing: unease.day(self)
 	if hr == 23 and last_job_day != clock.day_index():
 		last_job_day = clock.day_index()
@@ -263,6 +266,7 @@ func _road_users() -> void:
 	if player_active and map.building_at(player.pos) < 0: o.append(player.pos)
 	traffic.unblock()
 	if not player.inside_car and not traffic.block(CityMap.ground(player.car_pos)): o.append(player.car_pos)
+	for q: Dictionary in motor.rides: if q.pos.distance_squared_to(player.pos) < 90000.0: traffic.block(q.pos)
 	for n in people:
 		if n.place < 0 and not n.far and not n.hidden and not n.gone and n.speed > .1:
 			for a in CityMap.AVENUES:
@@ -1004,7 +1008,7 @@ func _seated() -> void:
 		if u.pos.distance_to(v.pos) < 9.0 and rng.police.randf() < (.10 if bloody else .02) * (.4 + .6 * lum) and not police.pursuing: police.begin_pursuit(self, "blood"); return
 	for m in people:
 		if m.far or m.hidden or m.down() or m.alarm != "" or m.act == "sleep" or m.pos.distance_squared_to(v.pos) > 20.0 or not sees(m, v.pos) or rng.witness.randf() > (.05 if bloody else .010) * (.3 + .7 * lum): continue
-		var at := Senses.observe(rng.witness, player.attrs(), .5, .5, false, lum) if player.inside_car else {}; at["car"] = [player.car_color, .85]
+		var at := Senses.observe(rng.witness, player.attrs(), .5, .5, false, lum) if player.inside_car else {}; at["car"] = [Motor.look(player.car_type, player.car_color), .85]
 		remember(m, "odd", v.pos, at, .75, .5, v.incident); m.fear = minf(1.0, m.fear + .4); emit("NOTICED", m.pos, {"who": m.id, "seat": true}); _start_call(m, "assault", v.pos); return
 
 ## Something of his, on somebody else's floor.
@@ -1220,7 +1224,7 @@ func identity_pressure() -> float:
 	return worst
 
 ## --- save, load, hash ---
-const PARTS := ["clock", "weather", "police", "cases", "media", "player", "locks", "years", "unease", "manners", "passers", "lure", "shadow", "leavings", "buses"]
+const PARTS := ["clock", "weather", "police", "cases", "media", "player", "locks", "years", "unease", "manners", "passers", "lure", "shadow", "leavings", "buses", "goods", "theft", "motor"]
 func save() -> Dictionary:
 	var d := {"seed": seed_value, "ticks": ticks, "carry": carry, "last_hour": last_hour, "last_media_day": last_media_day, "last_job_day": last_job_day, "over": over, "stats": stats.duplicate(), "traces": traces.duplicate(true), "marks": marks.duplicate(true), "bodies": _bodies.duplicate(), "occupied": _occupied.duplicate(), "log": log.duplicate(true), "version": 2}
 	for p: String in PARTS: d[p] = Ser.dump(get(p))

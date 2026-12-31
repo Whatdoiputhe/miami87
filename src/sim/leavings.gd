@@ -49,6 +49,18 @@ func throw(sim: CitySim, thing: String, where: String, pos: Vector3) -> void:
 	else: used.erase(thing)
 	if inc >= 0 and not seen: thrown.append({"thing": thing, "where": where, "pos": pos, "inc": inc, "t": sim.clock.seconds, "blood": blood, "gone": false, "gun": p.gun})
 
+## Put down where somebody can fall over it, or in his own room.
+func lay(sim: CitySim, thing: String, pos: Vector3, o: Dictionary) -> void:
+	var inc: int = bag.get("inc", -1) if thing == "bag" else used.get(thing, {}).get("inc", -1); o["inc"] = inc
+	if thing == "bag": o["bag"] = bag; bag = {}
+	elif used.has(thing): o["used"] = used[thing]; used.erase(thing)
+	var b := sim.map.building_at(pos); var home := b >= 0 and b == sim.player.home and sim.map.unit_at(sim.map.buildings[b], pos) == sim.player.unit
+	if inc >= 0 and not home: thrown.append({"thing": thing, "where": "street", "pos": pos, "inc": inc, "t": sim.clock.seconds, "blood": .5, "gone": false, "gun": sim.player.gun, "loose": o.id})
+func lift(_sim: CitySim, o: Dictionary) -> void:
+	if o.has("bag"): bag = o.bag
+	if o.has("used"): used[o.k] = o.used
+	for q: Dictionary in thrown: if q.get("loose", -1) == o.id: thrown.erase(q); break
+
 ## Once an hour somebody might look where it is.
 func hourly(sim: CitySim) -> void:
 	var r: RandomNumberGenerator = sim.rng.police; var now := sim.clock.seconds
@@ -60,6 +72,10 @@ func hourly(sim: CitySim) -> void:
 			if int(sim.clock.hour()) == 7 and sim.clock.weekday() in [1, 4] and age > .2: thrown.remove_at(i); continue  # the truck comes Tuesday and Friday
 			odds = .0012; how = "a man who collects cans"
 			if inc.get("scene_done", false) and near < 130.0 and now - inc.reported < 2.5 * DAY and inc.reported >= 0.0: odds = .10 * (1.0 - near / 170.0); how = "officers going through the dumpsters"
+		elif q.where == "street":
+			var walk := CityMap.kind_at(q.pos.x, q.pos.z) if sim.map.building_at(q.pos) < 0 else "room"
+			odds = {"walk": .11, "road": .09, "sand": .05}.get(walk, .035) * (.35 if sim.clock.hour() < 6.0 else 1.0); how = ["a woman walking her dog", "a man delivering milk", "the man who sweeps the sidewalk", "a mailman"][r.randi() % 4]
+			if inc.get("scene_done", false) and near < 90.0 and inc.reported >= 0.0: odds = maxf(odds, .5); how = "officers walking the block"
 		else:
 			odds = .00008 if age > 1.0 else 0.0; how = ["a snapper fisherman", "a man diving for golf balls", "a dredging crew"][r.randi() % 3]
 			if q.thing == "bag": odds *= 4.0  # cloth floats, and comes back
@@ -67,7 +83,8 @@ func hourly(sim: CitySim) -> void:
 		if r.randf() < odds: _found(sim, q, how); thrown.remove_at(i)
 
 func _found(sim: CitySim, q: Dictionary, how: String) -> void:
-	turned_up += 1; var wet: bool = q.where == "water"; var r: RandomNumberGenerator = sim.rng.police
+	turned_up += 1; if q.has("loose"): sim.goods.loose = sim.goods.loose.filter(func(o: Dictionary) -> bool: return o.id != q.loose)
+	var wet: bool = q.where == "water"; var r: RandomNumberGenerator = sim.rng.police
 	var name_: String = {"bag": "a bag of stained clothes", "knife": "a knife", "hammer": "a hammer", "pistol": "a pistol"}[q.thing]
 	var src := "%s, turned in by %s" % [name_, how]
 	# Water takes the prints and leaves the thing.

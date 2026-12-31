@@ -4,8 +4,8 @@ extends RefCounted
 
 const INK := Color("26211c")
 
-static func lay(hud: Hud, e: Dictionary, m: Media) -> void:
-	var v := hud.sheet(980, 660); v.add_theme_constant_override("separation", 5); var big: bool = e.get("big", false)
+static func lay(hud: Hud, e: Dictionary, m: Media, onto: VBoxContainer = null) -> void:
+	var v: VBoxContainer = onto if onto else hud.sheet(980, 660); v.add_theme_constant_override("separation", 5); var big: bool = e.get("big", false)
 	var top := HBoxContainer.new(); v.add_child(top)
 	_ear(hud, top, "%s\n%d° today" % [str(e.weather).capitalize(), e.temp])
 	var t := hud.text(top, "THE BEACH EXAMINER", 46, INK, false); t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -46,6 +46,12 @@ static func lay(hud: Hud, e: Dictionary, m: Media) -> void:
 		var l := hud.text(c, str(bits[i].title).to_upper(), 14, INK); l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; _body(hud, c, str(bits[i].body).get_slice(" —", 0), 14)
 		if " —" in str(bits[i].body): hud.text(c, "— " + str(bits[i].body).get_slice(" —", 1), 13, Color(INK, .8)).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_more(c, 4.2, 1)
+
+## The same page on paper that can be held: set once, then it is a picture.
+static func press(hud: Hud, e: Dictionary, m: Media) -> SubViewport:
+	var w := SubViewport.new(); w.size = Vector2i(1040, 700); w.disable_3d = true; w.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var p := PanelContainer.new(); var sb := StyleBoxFlat.new(); sb.bg_color = Hud.PAPER; sb.set_content_margin_all(26); p.add_theme_stylebox_override("panel", sb); p.size = Vector2(1040, 700); w.add_child(p)
+	var v := VBoxContainer.new(); p.add_child(v); lay(hud, e, m, v); return w
 
 static func _ear(hud: Hud, p: Control, t: String) -> void:
 	var b := PanelContainer.new(); var s := StyleBoxFlat.new(); s.bg_color = Color.TRANSPARENT; s.border_color = Color(INK, .7); s.set_border_width_all(1); s.set_content_margin_all(5); b.add_theme_stylebox_override("panel", s); b.custom_minimum_size = Vector2(112, 46); b.size_flags_vertical = Control.SIZE_SHRINK_CENTER; p.add_child(b)

@@ -146,7 +146,7 @@ func beat(sim: CitySim, dt: float) -> void:
 		if in_car and p.speed > 6.0: ease = 0.0; return  # nobody opens a door at that speed; the moment it slows, they will
 		var scared := warned >= 2 and (in_car or far > best + 60.0 or p.blood > .1); sim.emit("LURE", n.pos, {"who": who, "what": "bolt" if scared else "leave"}); var car := in_car; part(sim, false)
 		if scared:
-			sim.remember(n, "odd", p.pos, Senses.observe(sim.rng.witness, p.attrs(), .8, .5, false, lum), .8, .5, sim._recent_incident(p.pos)); if car: n.memories[-1].attrs["car"] = [p.car_color, .8]
+			sim.remember(n, "odd", p.pos, Senses.observe(sim.rng.witness, p.attrs(), .8, .5, false, lum), .8, .5, sim._recent_incident(p.pos)); if car: n.memories[-1].attrs["car"] = [Motor.look(p.car_type, p.car_color), .8]
 			n.call_kind = "suspicious"; n.call_pos = p.pos; n.alarm = "flee"; n.alarm_t = 0.0; n.alarm_pos = p.pos; sim._go(n, sim._away(n, p.pos), 4.0 if n.age < 60 else 2.1)
 			n.set_meta("report", sim.clock.seconds + 240.0); sim.media.ways.ride = minf(1.0, sim.media.ways.ride + .06)
 
@@ -156,7 +156,7 @@ func _watched(sim: CitySim, n: Npc) -> void:
 	for m in sim.people:
 		if m == n or m.far or m.pos.distance_squared_to(p.pos) > 900.0 or m.down() or not sim.sees(m, p.pos) or sim.rng.witness.randf() > .16: continue
 		if seen.any(func(s: Dictionary) -> bool: return s.by == m.id and s.who == n.id): continue
-		var a := Senses.observe(sim.rng.witness, p.attrs(), .55 if not in_car else .25, .1, false, sim.light(p.pos)); if in_car: a["car"] = [p.car_color, .7]
+		var a := Senses.observe(sim.rng.witness, p.attrs(), .55 if not in_car else .25, .1, false, sim.light(p.pos)); if in_car: a["car"] = [Motor.look(p.car_type, p.car_color), .7]
 		seen.append({"by": m.id, "who": n.id, "t": sim.clock.seconds, "attrs": a, "knows": m.knows_player, "told": false}); if seen.size() > 80: seen.pop_front()
 
 ## A name in the paper, and somebody puts down their coffee. inc: the incident it belongs to.

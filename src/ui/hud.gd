@@ -12,6 +12,8 @@ var prompt := Label.new()
 var dot := Label.new()
 var corner := Label.new()
 var meters := Label.new()
+var hand := Label.new()      ## what he is holding and what can be done with it
+var _near: TextureRect       ## the newspaper, held up close
 var panel: Control          ## whatever currently has the floor
 var options: Array = []
 var pick := 0
@@ -34,6 +36,7 @@ func _ready() -> void:
 	_label(dot, 16, Color(1, 1, 1, .55)); dot.text = "·"; dot.set_anchors_and_offsets_preset(Control.PRESET_CENTER); dot.offset_left = -20; dot.offset_right = 20; dot.offset_top = -14; dot.offset_bottom = 14; dot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; dot.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_label(corner, 19, CREAM); corner.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT); corner.position = Vector2(34, 26); corner.size = Vector2(620, 90)
 	_label(meters, 15, CREAM); meters.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT); meters.offset_left = 30; meters.offset_top = -120; meters.offset_right = 300; meters.offset_bottom = -26; meters.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_label(hand, 16, CREAM); hand.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT); hand.offset_left = -330; hand.offset_top = -150; hand.offset_right = -34; hand.offset_bottom = -30; hand.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM; hand.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 func _label(l: Label, size: int, c: Color) -> void:
 	l.add_theme_font_override("font", serif); l.add_theme_font_size_override("font_size", size); l.add_theme_color_override("font_color", c); l.add_theme_color_override("font_outline_color", Color(0, 0, 0, .85)); l.add_theme_constant_override("outline_size", 6); l.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(l)
@@ -69,6 +72,14 @@ func _process(dt: float) -> void:
 	_corner_t -= dt
 	corner.modulate.a = clampf(_corner_t, 0.0, 1.0)
 	black = move_toward(black, black_want, dt * 1.5); fade_rect.color.a = black
+
+## Held up to the eyes while he goes on walking. Nothing stops for it.
+func up_close(t: Texture2D) -> void:
+	if t == null:
+		if _near: _near.queue_free(); _near = null
+		return
+	if _near == null: _near = TextureRect.new(); _near.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; _near.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; _near.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); _near.offset_left = 120; _near.offset_right = -120; _near.offset_top = 14; _near.offset_bottom = -34; _near.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(_near); move_child(_near, 1)
+	_near.texture = t
 
 ## --- choices ---
 func choose(title: String, opts: Array, body := "", closable := true) -> void:
@@ -326,6 +337,14 @@ class StreetMap extends Control:
 		var pen := Color(.16, .15, .19, .82); var blue := Color(.12, .19, .42, .85); var p := sim.player
 		for w: Array in [[p.home, "home"], [p.job_b, "work"]]:
 			if w[0] >= 0: var c := _p(sim.map.buildings[w[0]].rect.get_center().x, sim.map.buildings[w[0]].rect.get_center().y); _pencil(c, 15.0, blue); _word(f, c + Vector2(30, -12), w[1], 14, blue)
+		for w: int in ([p.job_b] if not p.fired and sim.map.building_at(p.pos) != p.job_b else []):  # the way he walks it
+			var from := CityMap.ground(p.pos); var bi := sim.map.building_at(from); if bi >= 0: from = sim.map.buildings[bi].outside
+			var was := _p(from.x, from.z); var run := 0.0
+			for q: Vector3 in sim.map.route(from, sim.map.buildings[w].outside):
+				var z := _p(q.x, q.z); var n := int(was.distance_to(z) / 5.0)
+				for i in n: run += 1.0; if int(run) % 2 == 0: draw_line(was.lerp(z, float(i) / n), was.lerp(z, float(i + 1) / n), blue, 1.8)
+				if n > 0: was = z
+		var me := CityMap.ground(p.pos); var mine := _p(me.x, me.z); draw_circle(mine, 4.0, Color(.62, .12, .1, .9)); draw_arc(mine, 8.0, 0, TAU, 20, Color(.62, .12, .1, .8), 1.6, true); _word(f, mine + Vector2(-22, 14), "me", 13, Color(.62, .12, .1))
 		var car := _p(p.car_pos.x, p.car_pos.z); draw_line(car + Vector2(-5, -4), car + Vector2(5, 4), pen, 1.8); draw_line(car + Vector2(5, -4), car + Vector2(-5, 4), pen, 1.8); _word(f, car + Vector2(16, 12), "car", 12, pen)
 		for i: Dictionary in sim.cases.incidents:
 			if i.get("found", -1.0) >= 0.0 or i.reported >= 0.0:
