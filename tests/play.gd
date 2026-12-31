@@ -98,18 +98,20 @@ func _doors(part: int) -> void:
 				if got: break
 			if not got: 
 				var by := []; for k in p.get_slide_collision_count(): by.append([p.get_slide_collision(k).get_position(), p.get_slide_collision(k).get_normal(), str(p.get_slide_collision(k).get_collider().get_path()).right(60)])
-				shut.append([b.name, w[0], w[1], p.position, by, g.actors.people.values().filter(func(v: Dictionary) -> bool: return v.h.position.distance_to(p.position) < 1.0).map(func(v: Dictionary) -> String: var q: Npc = g.sim.people[g.actors.people.find_key(v)]; return "%s %s %.1f %s %s" % [q.act, q.pose, q.speed, q.alarm, q.pos])])
+				print("      ", b.name, " state ", g.state, " control ", p.control, " busy ", g.hud.busy(), " ", g.hud.options.map(func(o: Dictionary) -> String: return o.text), " driving ", p.driving, " deed ", p.deed, " visit ", g.visit, " drag ", g.sim.player.dragging); shut.append([b.name, w[0], w[1], p.position, by, g.actors.people.values().filter(func(v: Dictionary) -> bool: return v.h.position.distance_to(p.position) < 1.0).map(func(v: Dictionary) -> String: var q: Npc = g.sim.people[g.actors.people.find_key(v)]; return "%s %s %.1f %s %s" % [q.act, q.pose, q.speed, q.alarm, q.pos])])
 			if absf(p.position.y) > .5 or not p.position.is_finite(): fell += 1
 	ok(shut.is_empty(), "every one of %d doors can be walked through %s" % [n, shut.slice(0, 6)]); ok(fell == 0, "nobody falls through the ground (%d)" % fell)
 
 ## Knocking, listening, trying handles and breaking doors, the way a player would.
 func latch() -> void:
-	await fresh(); calm(); g.all_open = false; var sim := g.sim; sim.player.items["hammer"] = 1; var shut := 0; var came := 0; var seen := 0; var broke := 0; var tried := 0; var prompts := 0; var entered := 0; var r := RandomNumberGenerator.new(); r.seed = 5
+	await fresh(); calm(); g.all_open = false; var sim := g.sim; var shut := 0; var came := 0; var seen := 0; var broke := 0; var tried := 0; var prompts := 0; var entered := 0; var r := RandomNumberGenerator.new(); r.seed = 5
 	var homes := sim.map.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "apts" and b.style != "tower")
 	for i in 22:
 		var b: Dictionary = homes[r.randi() % homes.size()]; var u: Dictionary = b.plan.units[r.randi() % b.plan.units.size()]; if b.id == sim.player.home and u.id == sim.player.unit: continue
+		if i % 3 == 2: sim.player.items["hammer"] = 1  # nobody opens to a man with one in his hand
+		else: sim.player.items.erase("hammer"); sim.player.weapon = "hands"
 		calm(); sim.police.pursuing = false; sim.player.caught_t = 0.0; var q: Vector2 = u.door - u["in"] * .75; var at := CityMap.local(b, q.x, q.y); var to := CityMap.local(b, u.door.x, u.door.y) - at; _at = Vector3.INF; await put(at, atan2(-to.x, -to.z)); tried += 1
-		var a := _act("Number"); if a.is_empty(): print("    no prompt at ", b.name, " ", b.style, " ", u.id, " ", at, " ", g.acts.map(func(x: Dictionary) -> String: return x.text)); continue
+		var a := _act("Number %d" % (u.id + 1 + b.get("level", 0) * 100)); if a.is_empty(): print("    no prompt at ", b.name, " ", b.style, " ", u.id, " ", at, " ", g.acts.map(func(x: Dictionary) -> String: return x.text)); continue
 		prompts += 1; (a.fn as Callable).call(); await frames(1); ok(g.hud.busy(), "%s: %s" % [b.name, a.text]) if not g.hud.busy() else null
 		var before := p_in(b, u); await press("forward", 30); if g.hud.busy() and not p_in(b, u): shut += 1
 		if i % 3 == 0:
@@ -118,7 +120,7 @@ func latch() -> void:
 		elif i % 3 == 1: g.hud._take(1); await frames(4); g.hud._take(2) if g.hud.busy() else null; await frames(4)
 		else:
 			for go in 8:
-				if not g.hud.busy(): a = _act("Number"); if a.is_empty(): break
+				if not g.hud.busy(): a = _act("Number %d" % (u.id + 1 + b.get("level", 0) * 100)); if a.is_empty(): break
 				if not g.hud.busy(): (a.fn as Callable).call(); await frames(1)
 				sim.player.stamina = 1.0; g.hud._take(3); await frames(3); if not sim.locks.locked(sim, b.id, u.id): break
 			if not sim.locks.locked(sim, b.id, u.id): broke += 1
@@ -618,7 +620,8 @@ func gait() -> void:
 			else: n.speed = 0.0
 			await get_tree().process_frame
 			var vel := Vector2(h.position.x - at.x, h.position.z - at.z).length() * 30.0; var turn := absf(wrapf(h.rotation.y - yaw, -PI, PI)) * 30.0; var step := h.position - at
-			worst[0] = maxf(worst[0], (vel - was) * 30.0); worst[1] = maxf(worst[1], (was - vel) * 30.0); worst[2] = maxf(worst[2], turn); worst[3] = maxf(worst[3], n.pos.distance_to(h.position))
+			if i > 1: worst[0] = maxf(worst[0], (vel - was) * 30.0)  # not the shuffle to where he was just put
+			worst[1] = maxf(worst[1], (was - vel) * 30.0); worst[2] = maxf(worst[2], turn); worst[3] = maxf(worst[3], n.pos.distance_to(h.position))
 			if step.length() > .004 and step.dot(-h.global_basis.z) < 0.0: slid += step.length()
 			if i % 10 == 0: line.append("%.2f/%.1f" % [vel, h.rotation.y])
 			was = vel; yaw = h.rotation.y; at = h.position

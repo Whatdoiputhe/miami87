@@ -165,8 +165,11 @@ static func shores() -> Array[Shape]:
 	var edge := func(a: Vector3, b: Vector3, n: Vector3) -> void:  # n points at the water
 		var len := a.distance_to(b); var d := (b - a) / len; var t := 0.0
 		while t < len:
-			var u := minf(12.0, len - t); var m := a + d * (t + u * .5); t += u
-			var kind := CityMap.kind_at(m.x - n.x * .6, m.z - n.z * .6); if CityMap.kind_at(m.x + n.x * 1.5, m.z + n.z * 1.5) != "water": continue
+			var u := 0.0; while t + u < len and u < 12.0:  # as far as there is water, and not across the foot of a bridge
+				var e := a + d * (t + u + .25) + n * 1.5; if CityMap.kind_at(e.x, e.z) != "water": break
+				u += .5
+			if u == 0.0: t += .5; continue
+			var m := a + d * (t + u * .5); t += u; var kind := CityMap.kind_at(m.x - n.x * .6, m.z - n.z * .6)
 			var s := Shape.new(); var size := Vector3(absf(d.x) * u + absf(n.x) * .5, 0, absf(d.z) * u + absf(n.z) * .5)
 			s.box("concrete", m + n * .1 + Vector3(0, -.75, 0), size + Vector3(0, 2.3, 0), stone, "xXzZY", false, .5); s.solid(m + Vector3(0, .8, 0), size + Vector3(0, 1.6, 0))
 			if kind == "quay": for k in 3: var p := m + d * (k - 1) * u * .33 + n * .5; s.rod("bark", p + Vector3(0, -2.0, 0), p + Vector3(0, 1.0, 0), .16, .15, 8, Shape.tint("5a4a3c"))
