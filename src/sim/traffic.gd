@@ -250,7 +250,7 @@ func step(dt: float, rng: RandomNumberGenerator) -> void:
 				for o: Dictionary in links[j].cars:
 					if j == c.choice and c.link < 0 and _beside(c, o): continue
 					var d: float = o.s - c.s if c.link >= 0 else seg.len - c.s + o.s
-					if d > 0.0 and o.s - o.len * .5 < 7.0 + absf(c.lat) * 3.0 and d - (c.len + o.len) * .5 < gap: c.by = "tail"; gap = maxf(.1, d - (c.len + o.len) * .5); dv = c.v - o.v
+					if d > 0.0 and o.s - o.len * .5 < 8.4 + absf(c.lat) * 3.0 and d - (c.len + o.len) * .5 < gap: c.by = "tail"; gap = maxf(.1, d - (c.len + o.len) * .5); dv = c.v - o.v
 		if c.link < 0 and seg.sib >= 0 and seg.len - c.s < 34.0:  # a bus is swinging round the corner next to him: its tail comes this way
 			for j: int in lanes[seg.sib].next:
 				if links[j].kind != "straight": for o: Dictionary in links[j].cars: if o.len > 8.0 and o.s < 13.0 and seg.len - c.s - .4 < gap: c.by = "corner"; gap = maxf(.1, seg.len - c.s - .4); dv = c.v
@@ -331,7 +331,7 @@ func _lean(c: Dictionary, l: Dictionary) -> float:
 func _swing(c: Dictionary, ds: float, dx: float, length: float, his := 0.0) -> float:
 	if absf(ds) > (c.len + length) * .5 + .8: return 1.0
 	if dx * (c.lat_to - c.lat) > 0.0 and ds + length * .5 < -.3 or dx * (c.lat_to - c.lat) < 0.0 and ds - length * .5 > .3: return 1.0  # behind the nose that goes in, or ahead of the tail that comes out
-	return maxf(.03, (absf(dx) - his - 1.84) / (c.len * .5))
+	return maxf(.05, (absf(dx) - his - 1.84) / (c.len * .5))
 
 ## Is the road clear for this far behind him?
 func _behind(c: Dictionary, seg: Dictionary, i: int, room: float) -> bool:
@@ -384,6 +384,7 @@ func _beside(c: Dictionary, o: Dictionary) -> bool:
 	if o.has("turn"): return false
 	if c.link < 0 and c.choice >= 0 and links[c.choice].kind != "straight" and lanes[c.lane].len - c.s < 15.0 and o.s > c.s + 2.0: return false  # nobody turns the corner from alongside
 	var apart: float = absf(c.lat - o.lat)
+	if o.get("still", false) and c.v < 2.5 and minf(apart, absf(c.lat_to - o.lat)) >= 1.86: return true  # squeezing by at a crawl
 	if apart >= WIDE: return absf(c.lat_to - o.lat) >= WIDE - .15 or o.lane == c.lane and o.link == c.link and o.s - c.s < (c.len + o.len) * .5  # on the way in behind somebody is behind them already
 	return c.lat_to != c.lat and _clears(c, o.s - c.s - (c.len + o.len) * .5 if o.lane == c.lane and o.link == c.link else 99.0, o.lat)
 ## Will it be clear of something at this lateral place by the time it gets there?
@@ -421,7 +422,9 @@ func _siren(c: Dictionary, l: Dictionary, gap: float) -> float:
 ## Everybody else hears it, pulls over and stops till it is by.
 func _aside(c: Dictionary, l: Dictionary, limit: float, fwd: Vector3) -> float:
 	for h: Dictionary in hots:
+		if c.link < 0 and h.lane == c.lane and l.room < .5: continue  # nowhere to pull over, and it is behind him: the kindest thing is to get along
 		var r: Vector3 = c.pos - h.pos; var hf := Vector3(-sin(h.heading), 0, -cos(h.heading)); var f := r.dot(hf)
+		if f > 0.0 and h.has("berth") and h.v < 2.5 and absf(h.halt - h.s) < 10.0: continue  # it is stopping there: on you go, it wants the space
 		if (h.v > 1.0 or h.wait < 5.0) and f > -6.0 and f < 58.0 and absf(r.x * hf.z - r.z * hf.x) < 9.0 and absf(hf.dot(fwd)) > .7: c.aside = time + .9; break
 	if c.aside < time:
 		if c.lat_to > 0.0 and not c.has("round"): c.lat_to = 0.0
@@ -583,6 +586,7 @@ func _steer(c: Dictionary) -> void:
 
 func _open_kerb(c: Dictionary, l: Dictionary) -> bool:
 	for o: Dictionary in l.cars: if o.id != c.id and o.get("still", false) and o.s > c.s - 6.0 and o.s < c.halt + (o.len + c.len) * .5: return false
+	for o: Dictionary in l.cars: if o.id != c.id and o.s > c.s and o.s - c.s < (o.len + c.len) * .5 + 6.0 and o.v < c.v + 1.0 and o.lat > c.lat + .5: return false  # somebody is still pulling over in front of him
 	return true
 
 func _keyed(c: Dictionary, _dt: float) -> void:
