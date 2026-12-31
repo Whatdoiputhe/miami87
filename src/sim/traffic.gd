@@ -197,6 +197,7 @@ func may_enter(c: Dictionary) -> bool:
 var hots: Array = []       ## on the siren, this tick
 var odds: Array = []       ## anything not simply keeping to its lane
 const SLIP := .32          ## how far across for each metre on
+func _slip(c: Dictionary) -> float: return .55 if c.get("back", -99.0) > time - 10.0 else SLIP  # full lock, after backing off for it
 const WIDE := 1.95         ## middle to middle, for two cars to get past each other
 
 func step(dt: float, rng: RandomNumberGenerator) -> void:
@@ -262,7 +263,8 @@ func step(dt: float, rng: RandomNumberGenerator) -> void:
 			var side := absf(r.x * fwd.z - r.z * fwd.x); var tight := 3.6 if o.has("turn") else 1.85; var x := 0.0
 			if c.link < 0:  # everything between where he is across the road and where he is going to be, not where his nose points this moment
 				var run: Vector3 = (seg.b - seg.a) / seg.len; var on := absf(run.dot(Vector3(-sin(o.heading), 0, -cos(o.heading)))) > .8
-				if on and o.link < 0: f = r.dot(run); x = r.x * -run.z + r.z * run.x + c.lat; side = maxf(0.0, maxf(minf(c.lat, c.lat_to) - x, x - maxf(c.lat, c.lat_to))); if f <= 0.0: continue
+				if on and o.link < 0: f = r.dot(run); x = r.x * -run.z + r.z * run.x + c.lat; side = maxf(0.0, maxf(minf(c.lat, c.lat_to) - x, x - maxf(c.lat, c.lat_to)))
+				if f <= 0.0 or on and o.link < 0 and not c.get("boxed", false) and absf(c.lat_to - x) >= 1.85 and maxf(0.0, WIDE - absf(c.lat - x)) / _slip(c) < f - (c.len + o.len) * .5 - .4: continue  # room to swing out of its way
 			if side < tight and f - (c.len + o.len) * .5 < gap:
 				c.by = "odd"; gap = f - (c.len + o.len) * .5; dv = c.v + o.v * maxf(0.0, -fwd.dot(Vector3(-sin(o.heading), 0, -cos(o.heading))))
 				if o.get("still", false) and c.link < 0 and o.link < 0: lead = {"still": true, "s": c.s + f, "len": o.len, "lat": x, "v": 0.0}
@@ -273,12 +275,16 @@ func step(dt: float, rng: RandomNumberGenerator) -> void:
 		elif not mine or not c.has("berth"): speed_limit = _aside(c, seg, speed_limit, fwd)
 		if not lead.is_empty() and lead.get("still", false) and c.link < 0 and not hot: s0 = 7.6; if gap < 26.0: _round(c, seg, lead, gap)
 		if c.has("round") and (c.link >= 0 or c.s > c.round): c.erase("round"); c.lat_to = 0.0
-		if absf(c.lat - c.lat_to) > .001 and _room_beside(c, seg): var was: float = c.lat; c.lat = move_toward(c.lat, c.lat_to, clampf(c.v * SLIP, 0.0, 2.6) * dt); c.lat_v = (c.lat - was) / dt
+		var over: bool = absf(c.lat - c.lat_to) > .001; c["boxed"] = over and not _room_beside(c, seg)
+		if c.boxed and c.lat < -1.0 and not c.has("round") and not hot: speed_limit = minf(speed_limit, 1.5)  # somebody alongside where he wants to be: he drops in behind
+		if over and not c.boxed: var was: float = c.lat; c.lat = move_toward(c.lat, c.lat_to, clampf(c.v * _slip(c), 0.0, 2.6) * dt); c.lat_v = (c.lat - was) / dt
 		var acc := clampf(idm(c.v, speed_limit, gap, dv, c.headway, 2.6 if hot else 1.6, 2.2, s0), -7.8 * grip, 3.0 if hot else 2.0)
 		if c.link < 0 and not mine and c.pos.distance_squared_to(centre) > FAR * FAR: seg.cars.erase(c); cars.erase(c); continue
 		if c.mood == "drunk": acc += sin(time * .9 + c.id) * .5
 		if c.link < 0 and c.wait > 5.0 and gap < 7.4 and lead.get("still", false) and not c.has("round") and c.s > 4.0 and (i + 1 >= seg.cars.size() or c.s - seg.cars[i + 1].s > (c.len + seg.cars[i + 1].len) * .5 + 1.2):  # too close to get round it: back a little
 			c.s -= .9 * dt; c.v = 0.0; c.wait += dt; place(c); continue
+		if c.link < 0 and c.s > 4.0 and (c.by == "odd" and c.wait > 4.0 and gap < 6.4 and absf(c.lat - c.lat_to) > .3 or lead.get("back", -1.0) > time - .3 and gap < 2.4) and (i + 1 >= seg.cars.size() or c.s - seg.cars[i + 1].s > (c.len + seg.cars[i + 1].len) * .5 + .7):  # nose to nose: somebody has to give some road back
+			c["back"] = time; c.s -= .9 * dt; c.v = 0.0; c.wait += dt; place(c); continue
 		c.brake = acc < -.6
 		c.v = maxf(0.0, c.v + acc * dt)
 		c.wait = c.wait + dt if c.v < .3 else 0.0
@@ -360,7 +366,7 @@ func _aside(c: Dictionary, l: Dictionary, limit: float, fwd: Vector3) -> float:
 		var r: Vector3 = c.pos - h.pos; var hf := Vector3(-sin(h.heading), 0, -cos(h.heading)); var f := r.dot(hf)
 		if (h.v > 1.0 or h.wait < 5.0) and f > -6.0 and f < 58.0 and absf(r.x * hf.z - r.z * hf.x) < 9.0 and absf(hf.dot(fwd)) > .7: c.aside = time + .9; break
 	if c.aside < time:
-		if c.lat_to > 0.0: c.lat_to = 0.0
+		if c.lat_to > 0.0 and not c.has("round"): c.lat_to = 0.0
 		return limit
 	if c.link >= 0: return limit  # not in the middle of the junction
 	if l.len - c.s < 14.0 and l.cars[0] == c:  # first at a red with a siren stuck behind: he creeps out and gives it the corner
@@ -371,7 +377,9 @@ func _aside(c: Dictionary, l: Dictionary, limit: float, fwd: Vector3) -> float:
 
 ## Something is standing in the lane. Round it, giving it no more room than it needs, if nothing is coming that would mind.
 func _round(c: Dictionary, l: Dictionary, lead: Dictionary, gap: float) -> void:
-	if c.has("round") or l.sib >= 0 or c.aside > time or c.lat != 0.0: return
+	if c.has("round") or l.sib >= 0 or c.aside > time or c.lat > .05: return
+	if lead.lat < -.4 and lead.lat + WIDE + .05 <= l.room and gap > (lead.lat + WIDE + .05) / _slip(c) + .4:  # half over the line from the other side: along the kerb
+		if not l.cars.any(func(o: Dictionary) -> bool: return o.id != c.id and o.get("still", false) and o.s > c.s and o.s < lead.s + 14.0 and o.lat > .5): c.round = lead.s + (lead.len + c.len) * .5 + 2.5; c.lat_to = lead.lat + WIDE + .05; c.hold_ = []; return
 	var past: float = lead.s + (lead.len + c.len) * .5 + 2.5; var edge: float = l.off + lead.lat; var more := true
 	while more:  # and whatever else is standing there in front of it
 		more = false
