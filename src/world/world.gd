@@ -499,7 +499,7 @@ func _light(dt: float) -> void:
 	var h := cl.hour()
 	var share := .52 * smoothstep(17.2, 20.0, h) * (1.0 - .75 * smoothstep(22.2, 24.0, h)) + .10 * (1.0 if h < 5.0 else 0.0) + .2 * exp(-pow((h - 6.6) / .7, 2))
 	RenderingServer.global_shader_parameter_set("lit_share", share); RenderingServer.global_shader_parameter_set("day", day); RenderingServer.global_shader_parameter_set("wetness", w.wetness); RenderingServer.global_shader_parameter_set("sky_tint", haze.lerp(Color(.3, .5, .8), .4 * day))
-	(Mats.get_mat("leaf") as ShaderMaterial).set_shader_parameter("wind", w.wind)
+	(Mats.get_mat("leaf") as ShaderMaterial).set_shader_parameter("wind", w.wind); (Mats.get_mat("foliage") as ShaderMaterial).set_shader_parameter("wind", w.wind)
 	var on := day < .34
 	for i in range(_n % 4, lamps.size(), 4) if _n > 8 else range(lamps.size()):
 		var near := lamps[i].position.distance_squared_to(_eye) < 10000.0

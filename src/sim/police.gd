@@ -91,6 +91,8 @@ func step(sim: CitySim, dt: float, rng: RandomNumberGenerator) -> void:
 					u.route = road_route(u.pos, alert_pos + Vector3(cos(a), 0, sin(a)) * rng.randf_range(20, 110))
 				_eyes(sim, u, dt, rng)
 				if u.t <= 0.0: u.state = "patrol"
+			"post":
+				if _drive(u, dt, DRIVE * .8): u.foot = u.pos + Vector3(1.9, 0, 1.2); _eyes(sim, u, dt, rng)
 			"pursuit":
 				_pursue(sim, u, dt)
 	_ambulance(sim, dt)

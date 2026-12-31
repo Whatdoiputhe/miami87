@@ -2,8 +2,8 @@ class_name Actors
 extends Node3D
 ## Puts simulated people, traffic and police on screen near the camera. The simulation never depends on this.
 
-const RANGE := 80.0
-const MAX_PEOPLE := 34
+const RANGE := 105.0
+const MAX_PEOPLE := 64
 var sim: CitySim
 var map: CityMap
 var marks: Marks
@@ -108,14 +108,32 @@ func human(id: int) -> Human:
 
 func update(dt: float, eye: Vector3) -> void:
 	_t += dt; _frame += 1; _scan -= dt
-	if _scan <= 0.0: _scan = .2; _pick(eye)
+	if _scan <= 0.0:
+		_scan = .2; _pick(eye); _close.clear()
+		for id: int in people: if people[id].h.position.distance_to(eye) < 26.0: _close.append(id)
 	for id: int in people: _person(id, people[id], dt, eye)
 	_curbs(eye)
 	_traffic(dt, eye)
 	_police(dt, eye)
 
 ## Months have gone by: nobody is who was standing there.
+var _close: Array = []
+
+## A towel under somebody on the sand, and what they brought.
+static var _kits := {}
+func _kit(n: Npc, v: Dictionary, h: Human) -> void:
+	var k := (n.id * 7) % 12
+	if not _kits.has(k):
+		var s := Shape.new(); var c: Array = [["c8402e", "f0e8d8"], ["2f7fa8", "f0e0a8"], ["e8a838", "a83a4a"], ["3a8f7a", "f4efe0"], ["d86a8a", "4a5aa0"], ["e8e0c8", "3a6a9a"]][k % 6]
+		for i in 7: s.box("fabric", Vector3(-.44 + i * .125, .012, -.02), Vector3(.126, .016, 1.86), Shape.tint(c[int(i % 3 == 1)]), "Y")
+		if k % 3 == 0: s.box("trimmat", Vector3(.78, .19, .5), Vector3(.52, .34, .32), Shape.tint(["b83a2e", "3a6a9a"][k % 2])); s.box("trimmat", Vector3(.78, .385, .5), Vector3(.54, .06, .34), Shape.tint("ece8dc"))
+		if k % 3 == 1: s.box("trimmat", Vector3(.72, .12, .7), Vector3(.44, .20, .12), Shape.tint("2a2a2e")); s.rod("chrome", Vector3(.61, .12, .635), Vector3(.61, .12, .63), .07, .07, 9, Shape.tint("8a8e92")); s.rod("chrome", Vector3(.83, .12, .635), Vector3(.83, .12, .63), .07, .07, 9, Shape.tint("8a8e92")); s.rod("chrome", Vector3(.90, .22, .70), Vector3(1.05, .62, .70), .004, .003, 4, Shape.tint("c8ccd0"))
+		if k % 4 == 2: s.box("fabric", Vector3(-.74, .13, .6), Vector3(.34, .26, .20), Shape.tint(c[0])); s.box("trimmat", Vector3(-.72, .035, .1), Vector3(.10, .05, .26), Shape.tint("b08a58")); s.box("trimmat", Vector3(-.60, .035, .06), Vector3(.10, .05, .26), Shape.tint("b08a58"))
+		_kits[k] = s.mesh()
+	var m := MeshInstance3D.new(); m.mesh = _kits[k]; add_child(m); m.position = Vector3(h.position.x, StreetArt.ground(h.position), h.position.z); m.rotation.y = h.rotation.y; v.kit = m; m.layers = 1
+
 func forget() -> void:
+	for id: int in people: if people[id].has("kit"): people[id].kit.queue_free()
 	for id: int in people: people[id].h.queue_free(); people[id].blob.queue_free(); if people[id].doll: people[id].doll = null
 	people.clear(); _scan = 0.0
 
@@ -132,7 +150,9 @@ func _pick(eye: Vector3) -> void:
 	var want := {}
 	for i in mini(list.size(), MAX_PEOPLE): want[list[i][1]] = true
 	for id: int in people.keys():
-		if not want.has(id): people[id].h.queue_free(); people[id].blob.queue_free(); people.erase(id)
+		if not want.has(id):
+			if people[id].has("kit"): people[id].kit.queue_free()
+			people[id].h.queue_free(); people[id].blob.queue_free(); people.erase(id)
 	for id: int in want:
 		if not people.has(id):
 			var n := sim.people[id]; var h := Human.new(); h.dress(n.look); add_child(h)
@@ -197,9 +217,9 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 		v.doll = null; v.pool = null; h.skeleton.reset_bone_poses(); h.position = n.pos; h.rise(); h.material.set_shader_parameter("lids", 0.0)
 	# The simulation lets people share a point; on screen they step around each other.
 	var push := Vector3.ZERO
-	if n.pose not in ["sit", "eat", "lie"] and not gripped:
-		for k: int in people:
-			if k == id or people[k].doll: continue
+	if far < 24.0 and n.pose not in ["sit", "eat", "lie"] and not gripped:
+		for k: int in _close:
+			if k == id or not people.has(k) or people[k].doll: continue
 			var d: Vector3 = h.position - people[k].h.position; d.y = 0.0
 			var l := d.length()
 			if l < .55: push += (d / l if l > .02 else Vector3(cos(id), 0, sin(id))) * (.55 - l)
@@ -228,6 +248,8 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 	h.hurt_leg = minf(leg * 2.0, 1.0); h.hurt_arm = minf(arm * 2.0, 1.0); h.tired = .5 if n.trauma == "impaired" else 0.0
 	h.drunk = .6 if n.act in ["bar", "club"] and id % 3 == 0 and sim.clock.hour() < 5.0 else 0.0
 	var a: String = "talk" if id == talking and n.pose not in ["sit", "eat"] else {"phone": "phone", "sit": "sit", "eat": "eat", "work": "work", "smoke": "smoke", "lie": "lie", "freeze": "hands_up", "dead": "dead"}.get(n.pose, "")
+	a = _habit_of(n, v, a, far)
+	h.grieving = clampf(n.grief * 1.4, 0.0, 1.0) if n.alarm == "" else 0.0
 	if v.speed > .4 and a in ["sit", "eat", "lie", "work", "smoke"]: a = ""
 	if n.act == "club" and n.spot >= 0 and a == "" and v.speed == 0.0 and n.place >= 0 and map.buildings[n.place].plan.spots[n.spot].t == "dance":
 		h.rotation.y += sin(_t * 3.1 + id) * .5 * dt * 6.0; h.position.y += absf(sin(_t * 6.2 + id)) * .035; a = "work" if id % 3 == 0 else ""
@@ -239,21 +261,64 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 		if v.jab < 0.0: v.jab = randf_range(.7, 1.5); h.action_time = 0.0
 		if h.action_time < h.swing_time: a = "swing"
 	h.act(a)
-	var held: String = {"phone": "handset", "smoke": "cigarette", "eat": "fork"}.get(a, "") if far < 25.0 else ""
-	if held != v.held: v.held = held; v.prop.mesh = Player.prop_mesh(held)
+	var held: String = {"phone": "handset", "smoke": "cigarette", "eat": "fork", "sweep": "broom", "mop": "mop", "wipe": "rag"}.get(a, "") if far < 25.0 else ""
+	if n.act == "vigil" and n.place < 0 and a == "" and v.speed < .3 and not gripped and h.deed.is_empty() or v.get("candle", false) and n.act == "vigil" and v.speed < .3:
+		v.candle = true; held = "candle"; var fw := -h.global_basis.z; var rt := h.global_basis.x; var up_ := h.global_position + Vector3(0, 1.16 * h.height, 0) + fw * .27
+		h.deed = {"w": 1.0, "hips": Vector3.ZERO, "lean": .03, "twist": 0.0, "roll": .02 * sin(id * 1.7), "nod": .22 + .10 * sin(id * 2.1), "r": up_ + rt * .05, "l": up_ - rt * .03 - Vector3(0, .05, 0), "lw": 1.0 if id % 3 else 0.0, "rp": Vector3(.6, -1, .2), "lp": Vector3(-.6, -1, .2)}
+	elif v.get("candle", false): v.candle = false; h.deed = {}
+	if held != v.held: v.held = held; v.prop.mesh = Player.prop_mesh(held); v.prop.transform = Transform3D(Basis(Quaternion(Vector3.BACK, PI * .25)), Vector3.ZERO)
 	v.prop.layers = layer
 	h.look_target = eye if id == talking or (far < 4.5 and n.alarm == "" and (id + int(_t * .3)) % 3 == 0) else Vector3.INF
-	if far < 40.0 or (_frame + id) % 3 == 0: h.animate(dt if far < 40.0 else dt * 3.0, v.speed)
+	if n.glance > 0.0: n.glance -= dt; h.look_target = sim.player.pos + Vector3(0, 1.6, 0) if n.glance_at == Vector3.INF else n.glance_at + Vector3(0, 1.5, 0)
+	elif n.glance_at != Vector3.INF: n.glance_at = Vector3.INF
+	if n.has_meta("chat"): var o := sim.people[n.get_meta("chat")]; h.look_target = Vector3(o.pos.x, h.position.y + 1.58, o.pos.z)
+	elif n.has_meta("gawk") and v.speed == 0.0 and sim.clock.seconds < n.get_meta("gawk")[0]: h.look_target = sim.people[n.get_meta("gawk")[1]].pos + Vector3(0, .2, 0)
+	var every := 1 if far < 22.0 else 2 if far < 38.0 else 3 if far < 60.0 else 5  # a body the height of a fingernail does not need every frame
+	v.lag = v.get("lag", 0.0) + dt
+	if (_frame + id) % every == 0: h.animate(v.lag, v.speed); v.lag = 0.0
+	if held in ["broom", "mop"]:  # both hands on one pole, and the other end on the floor
+		var r_: Vector3 = h.hand_right.global_transform * Vector3(-.022, -.083, 0); var l_: Vector3 = h.hand_left.global_transform * Vector3(.022, -.083, 0); var hi: Vector3 = r_ if r_.y > l_.y else l_; var lo: Vector3 = l_ if r_.y > l_.y else r_
+		var dir: Vector3 = lo - hi; if dir.length() < .12 or dir.normalized().y > -.45: dir = h.global_basis.z * -.45 + Vector3.DOWN
+		dir = dir.normalized(); var tip: Vector3 = hi + dir * ((hi.y - h.position.y - .02) / -dir.y); var x_: Vector3 = dir.cross(h.global_basis.z).normalized(); v.prop.global_transform = Transform3D(Basis(x_, -dir, x_.cross(-dir)), tip)
+	if held == "candle": v.prop.global_transform = Transform3D(Basis.IDENTITY, h.hand_right.global_transform * Vector3(-.022, -.075, 0))
 	v.blob.visible = far < 26.0 and h.action != "lie"
 	v.blob.position = Vector3(h.position.x, StreetArt.ground(h.position) + (.03 if inside else .015), h.position.z)
 	if h.bleeding_step(v.speed * dt) and n.bleed_rate() > .0012: marks.add(0, h.position, .5, .5, randf() * TAU, .85)
 	if a == "smoke" and far < 14.0 and fx:
 		v.puff = v.get("puff", randf() * 3.0) - dt
 		if v.puff < 0.0: v.puff = randf_range(2.2, 4.0); fx.burst("smoke", h.position + Vector3(0, 1.58 * h.height, 0) + Vector3(-sin(h.rotation.y), 0, -cos(h.rotation.y)) * .16, Vector3(-sin(h.rotation.y), .5, -cos(h.rotation.y)), .7)
+	if n.act == "beach" and v.speed == 0.0 and not v.has("kit") and h.action == "lie": _kit(n, v, h)
+	elif v.has("kit") and n.act != "beach": v.kit.queue_free(); v.erase("kit")
 	v.murmur -= dt
 	if v.murmur < 0.0:
 		v.murmur = randf_range(5.0, 16.0)
 		if far < 14.0 and n.act in ["bar", "club", "eat", "lobby", "work"] and n.alarm == "": Sound.voice(n.sex, h.position + Vector3(0, 1.6, 0), -14.0)
+
+## Which of the things a body can be doing: the simulation says "at work", the eye wants a broom.
+var force := {}  ## id -> action, for pictures
+func _habit_of(n: Npc, v: Dictionary, a: String, far: float) -> String:
+	if force.has(n.id): return force[n.id]
+	if n.has_meta("chat"):
+		var o: int = n.get_meta("chat"); var arg := false
+		for c: Dictionary in sim.manners.chats: if c.a == n.id or c.b == n.id: arg = c.kind == "argue"
+		var lo := mini(n.id, o); var turn := int((_t + lo * 1.7) / (3.5 + lo % 4)); var mine: bool = (turn + int(n.id == lo)) % 2 == 0; v.h.nod = 0.0 if mine or arg else 1.0
+		if arg: return "argue" if n.id == lo else "argue_b"
+		if mine and far < 13.0 and v.get("turn", -1) != turn: v.turn = turn; Sound.voice(n.sex, v.h.position + Vector3(0, 1.6, 0), -15.0)
+		if turn % 7 == 5 and n.social > .5: return "laugh"
+		return "talk" if mine else ""
+	v.h.nod = 0.0
+	var beat := int(_t / 14.0 + n.id * .618)
+	if a == "work" and v.speed < .1: return ["work", "work", "sweep", "work", "wipe", "", "mop", "work"][(beat + n.id) % 8]
+	if a != "" or v.speed > .1 or n.alarm != "": return a
+	if n.has_meta("gawk"): return "cry_low" if n.id % 9 == 0 else a
+	if n.act == "funeral": return "cry" if n.grief > .4 or n.id % 6 == 0 else a
+	if n.act == "vigil": return a
+	if n.grief > .55 and (beat + n.id) % 5 < 2: return "cry" if n.id % 2 else "cry_low"
+	if n.place >= 0 and n.act == "home":
+		if (beat + n.id) % 11 == 3 and n.unit >= 0: return "sweep"
+		if (beat + n.id) % 13 == 6: return "wipe"
+	var h := sim.clock.hour(); if (h > 21.5 or h < 7.5) and (beat * 7 + n.id) % 9 == 0 and fmod(_t / 14.0 + n.id * .618, 1.0) < .48: return "yawn"
+	return a
 
 func _traffic(dt: float, eye: Vector3) -> void:
 	var night := sim.clock.daylight() < .4

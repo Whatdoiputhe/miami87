@@ -480,7 +480,9 @@ func story() -> void:
 		if g.state == "play" and g.player.control and g.guest == null and sim.player.notes.size() > before: seen += 1
 		else: print("    beat ", k, " ", g.state, g.player.control, g.guest, sim.player.notes.size() - before)
 	ok(seen == Story.BEATS.size(), "all %d visits and calls happen, a day apart (%d days, bond %d)" % [seen, day, g.story.bond()]); print("    ", sim.player.notes.slice(-3))
-	var i := sim.cases.open_incident("assault", sim.clock.seconds - 7200.0, Vector3(-20, 0, 100), -1, 60, "hands"); sim.people[60].alive = false; sim.people[60].trauma = "dead"; sim.cases.new_violence(sim); sim.police.call_in(sim, "body", Vector3(-20, 0, 100), i, {}, "a passerby"); sim.skip(300.0); g.hints["bond"] = 3; sim.cases.cleared.erase("-1")
+	var vic := 60
+	while not sim.people[vic].alive or sim.people[vic].gone: vic += 1
+	var i := sim.cases.open_incident("assault", sim.clock.seconds - 7200.0, Vector3(-20, 0, 100), -1, vic, "hands"); sim.people[vic].alive = false; sim.people[vic].trauma = "dead"; sim.cases.new_violence(sim); sim.police.call_in(sim, "body", Vector3(-20, 0, 100), i, {}, "a passerby"); sim.skip(300.0); g.hints["bond"] = 3; sim.cases.cleared.erase("-1")
 	for q in sim.people: q.memories = q.memories.filter(func(m: Dictionary) -> bool: return m.kind != "sighting")
 	calm(); await put(room); ok(not sim.cases.cases.is_empty(), "a case is opened")
 	if not sim.cases.cases.is_empty():
@@ -492,7 +494,13 @@ func story() -> void:
 	for k in 400:
 		if g.hud.busy(): break
 		await get_tree().process_frame
-	ok(g.hud.busy() and g.hints.has("year"), "a year comes round (day %d)" % sim.clock.day_index()); g.hud._take(0); await frames(12); ok(g.state == "end", "a quiet life is an ending"); 
+	ok(g.hud.busy() and g.hints.has("year"), "a year comes round (day %d)" % sim.clock.day_index()); g.hud._take(0); await frames(12); ok(g.state == "play", "the first year is not the end of it")
+	while sim.clock.day_index() < 400: sim.clock.seconds += 86400.0
+	await _until(13.0); calm(); g.visit = {}; await put(room); g.hints["beat_day"] = -1
+	for k in 400:
+		if g.hud.busy(): break
+		await get_tree().process_frame
+	g.hud._take(0); await frames(12); ok(g.state == "end", "a second quiet year can be an ending"); 
 
 func _until(h: float) -> void:
 	# The days between are not what is tested here, so the clock is moved and only the last minutes are lived.

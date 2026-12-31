@@ -46,7 +46,7 @@ func setup(s: CitySim) -> void:
 	_light.visible = false; _light.omni_range = 9.0; _light.light_color = Color(1, .78, .42); add_child(_light)
 	var brass := Shape.new(); brass.rod("chrome", Vector3(-.012, .006, 0), Vector3(.012, .006, 0), .006, .006, 6, Shape.tint("b8923c"))
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = false; mm.mesh = brass.mesh(); mm.instance_count = 48; mm.visible_instance_count = 0
-	_litter.multimesh = mm; _litter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; _litter.layers = 3; _litter.custom_aabb = AABB(Vector3(-250, -5, -60), Vector3(460, 12, 480)); add_child(_litter)
+	_litter.multimesh = mm; _litter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; _litter.layers = 3; _litter.custom_aabb = AABB(Vector3(-1300, -5, -400), Vector3(1700, 40, 1100)); add_child(_litter)
 	var sq := PlaneMesh.new(); sq.size = Vector2(.17, .17); _splash_m.shader = Shader.new()
 	_splash_m.shader.code = "shader_type spatial; render_mode unshaded, depth_draw_never, shadows_disabled; uniform float now; uniform vec3 tone = vec3(.7); varying flat float born; void vertex(){ born = INSTANCE_CUSTOM.x; } void fragment(){ float a = (now - born) / .28; float d = length(UV - .5) * 2.0; float r = smoothstep(.16, .0, abs(d - a * .85)); ALBEDO = tone; ALPHA = (a >= 0.0 && a < 1.0) ? r * (1.0 - a) * .55 : 0.0; }"
 	sq.material = _splash_m; var sm := MultiMesh.new(); sm.transform_format = MultiMesh.TRANSFORM_3D; sm.use_custom_data = true; sm.mesh = sq; sm.instance_count = DROPS

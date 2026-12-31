@@ -8,6 +8,8 @@ const SIT := ["sit_knees", "sit_slouch", "sit_lean", "sit_ankle", "sit_plain", "
 const SIT_SKIRT := ["sit_lean", "sit_perch", "sit_knees"]
 const EAT := ["sit_lean", "sit_perch", "sit_knees"]
 const WALK := ["walk_a", "walk_b", "walk_c", "walk_d", "walk_e", "walk_brisk", "walk_shy"]
+## Things a whole body does that only a recording gets right.
+const WHOLE := {"argue": "argue_a", "argue_b": "argue_b", "laugh": "laugh", "cry": "cry", "cry_low": "cry_low", "yawn": "yawn", "sweep": "sweep", "mop": "mop", "wipe": "wipe"}
 const SWAP := [0, 1, 2, 3, 4, 8, 9, 10, 5, 6, 7, 14, 15, 16, 11, 12, 13]
 
 class Clip:

@@ -32,6 +32,15 @@ func quad(mat: String, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Colo
 		p.c.append(col if k < 2 or c2 == null else c2)
 	p.i.append_array([o, o + 2, o + 1, o, o + 3, o + 2])
 
+## A square of leaves: turned any way, but lit as part of the round thing it grows on.
+func spray(at: Vector3, size: float, out: Vector3, r: RandomNumberGenerator, col: Color, sway := .6, facing := false) -> void:
+	var p := part("foliage"); var o := p.v.size(); var q := Basis(Vector3(r.randf_range(-1, 1), r.randf_range(-1, 1), r.randf_range(-1, 1)).normalized(), r.randf() * TAU) * size * .5
+	if facing: var z := (out.normalized() + Vector3(r.randf_range(-.35, .35), r.randf_range(-.35, .35), r.randf_range(-.35, .35))).normalized(); var x := (Vector3.UP if absf(z.y) < .8 else Vector3.RIGHT).cross(z).normalized(); q = Basis(z, r.randf() * TAU) * Basis(x, z.cross(x), z) * size * .5
+	var cell := Vector2(r.randi() % 2, r.randi() % 2) * .5; var n := (xf.basis * out).normalized(); var c := Color(col.r, col.g, col.b, 1.0 - sway)
+	for k: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		p.v.append(xf * (at + q.x * k.x + q.y * k.y)); p.n.append(n); p.uv.append(cell + (k * .49 + Vector2(.5, .5)) * .5); p.uv2.append(Vector2.ZERO); p.c.append(c)
+	p.i.append_array([o, o + 2, o + 1, o, o + 3, o + 2])
+
 ## Box from its centre. faces: any of "xXyYzZ" (lower case is the negative side).
 func box(mat: String, at: Vector3, size: Vector3, col: Color, faces := "xXyYzZ", solid := false, ao := 1.0) -> void:
 	var h := size * .5

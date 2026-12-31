@@ -21,6 +21,9 @@ var traffic := Traffic.new()
 var player := PlayerState.new()
 var locks := Locks.new()
 var years := Years.new()
+var unease := Unease.new()
+var manners := Manners.new()
+var passers := Passers.new()
 var rng := {}
 var ticks := 0
 var carry := 0.0
@@ -47,11 +50,12 @@ func _init(seed_ := 87) -> void:
 	people = Population.generate(map, rng.people, 0, {"home": player.home, "unit": player.unit})
 	for n in people:
 		n.knows_player = n.home == player.home or n.work == player.job_b
-	map.warm()
+	passers.setup(self); map.warm()
 	police.setup(rng.police)
 	traffic.setup()
 	weather.step(clock, rng.weather, 0.0)
 	for n in people: _settle(n)
+	passers.beat(self, true)
 	traffic.centre = player.pos
 	for i in 200:
 		var k: int = rng.traffic.randi() % traffic.lanes.size(); var l: Dictionary = traffic.lanes[k]; var at: float = rng.traffic.randf_range(5, maxf(6.0, l.len - 12.0))
@@ -88,6 +92,7 @@ func home_pos(who: int) -> Vector3:
 
 func is_open(b: Dictionary) -> bool:
 	var h := clock.hour()
+	if media.stage == 3 and unease.shuts(self, b, h) or media.watch.get("hits", false) and media.watch.day == clock.day_index() and h > 13.0 and b.kind not in ["apts", "hotel", "police", "clinic"]: return false
 	match b.kind:
 		"mart", "hotel", "apts", "police", "clinic", "gas", "depot": return true
 		"church": return h >= 8.0 and h < 20.0
@@ -137,6 +142,9 @@ func tick() -> void:
 			if (i / 3 + ticks / 3) % 8 == 0: _person(n, TICK * 24.0)
 		else: _person(n, TICK * 3.0)
 	if ticks % 15 == 0: _reach()
+	if ticks % 30 == 0: unease.beat(self, TICK * 30.0)
+	if ticks % 30 == 15: manners.beat(self)
+	if ticks % 30 == 7: passers.beat(self)
 	traffic.centre = player.pos
 	traffic.wet = weather.wetness
 	if ticks % 6 == 0: _road_users()
@@ -147,7 +155,7 @@ func tick() -> void:
 
 ## Skip ahead (sleep, a shift). Same schedules, injuries, police and detective, minus the walking.
 func skip(game_minutes: float, sleeping := false) -> void:
-	coarse = true
+	coarse = true; for c: Dictionary in manners.chats.duplicate(): manners._part(self, c)
 	var left := game_minutes
 	while left > 0.0 and over == "":
 		var m := minf(left, 5.0)
@@ -167,10 +175,32 @@ func skip(game_minutes: float, sleeping := false) -> void:
 			police.step(self, ds, rng.police); at += ds
 		player.live(real, m * 60.0, weather.temp_c, sleeping)
 		player.running = false
+		if not unease.post.is_empty(): unease._post(self)
 		_hourly()
 	coarse = false
 	for n in people:
 		if n.alive and not n.gone and n.alarm == "": _settle(n)
+	_reach(); _underway(); passers.beat(self, true)
+
+## A city looked at again is already busy: some are halfway down the street, and nobody's errand started on the same minute.
+func _underway() -> void:
+	var r: RandomNumberGenerator = rng.people
+	for n in people:
+		if not n.alive or n.gone or n.in_custody or n.down() or n.alarm != "" or n.act in ["gone", "away", "sleep"]: continue
+		n.until = clock.seconds + maxf(0.0, n.until - clock.seconds) * r.randf()
+		var from := Vector3.INF; var to := n.pos; var walking: bool = n.act == "stroll" and n.place < 0
+		if walking: from = n.pos; to = _on_walk(r, n.pos); n.set_meta("aim", [-1, -1])
+		elif not n.far and n.place >= 0 and n.act not in ["home", "work", "lobby"] and r.randf() < .14:
+			from = map.buildings[n.home].outside if n.home >= 0 and n.home != n.place and map.buildings[n.home].door.distance_to(n.pos) < 260.0 else _on_walk(r, map.buildings[n.place].outside)
+		if from == Vector3.INF or from.distance_to(to) > 290.0 or from.distance_to(to) < 3.0: continue
+		n.pos = from; n.place = map.building_at(from); _go(n, to, gait_speed(n))
+		var left := 0.0; var a := n.pos
+		for q in n.path: left += a.distance_to(q); a = q
+		left *= r.randf_range(.0, .8); a = n.pos
+		while n.path_i < n.path.size() - 1 and left > a.distance_to(n.path[n.path_i]): left -= a.distance_to(n.path[n.path_i]); a = n.path[n.path_i]; n.path_i += 1
+		if n.path_i < n.path.size(): var d := n.path[n.path_i] - a; n.pos = a + d.limit_length(left); d.y = 0.0; if d.length() > .1: n.heading = atan2(-d.x, -d.z)
+		n.place = map.building_at(n.pos); n.until = maxf(n.until, clock.seconds + 60.0)
+		if walking and r.randf() < .24 + (.6 * n.fear if Unease.dark(self) else 0.0): unease.pair_up(self, n)
 
 func _reach() -> void:
 	for n in people: n.far = n.pos.distance_squared_to(player.pos) > 170.0 * 170.0
@@ -193,7 +223,8 @@ func _hourly() -> void:
 		_sketches()
 		media.step_day(self, rng.media)
 		emit("PAPER", Vector3.ZERO, {"day": last_media_day})
-	if hr == 4: years.day(self)
+	if hr == 4: years.day(self); passers.day(self)
+	if hr == 6 and not years.passing: unease.day(self)
 	if hr == 23 and last_job_day != clock.day_index():
 		last_job_day = clock.day_index()
 		_job_day()
@@ -230,7 +261,10 @@ func _road_users() -> void:
 
 ## --- everyday life ---
 func _choose(n: Npc) -> Dictionary:
+	if n.taste == "visitor" and not n.gone and not n.in_custody: return passers.choose(self, n)
 	if n.gone or n.in_custody: return {"act": "gone", "place": n.home, "types": [], "hours": 6.0}
+	if not unease.gathering.is_empty() and unease.called(self, n) and Population.on_shift(n, clock.hour(), clock.weekday()) <= 0.0:
+		return {"act": unease.gathering.kind, "place": unease.gathering.b, "types": ["pew", "seat"] if unease.gathering.b >= 0 else [], "hours": maxf(.2, (unease.gathering.to - clock.seconds) / 3600.0 + .1 * Unease.mark(n.id, 2))}
 	var p := Population.plan(n, clock.hour(), clock.is_weekend() or clock.holiday() != "", rng.people, weather.rain < .15, n.fear, clock.weekday())
 	var act: String = p[0]
 	# Free time bends toward whatever is most lacking.
@@ -303,7 +337,9 @@ func _target(n: Npc, c: Dictionary) -> Vector3:
 	var r: RandomNumberGenerator = rng.people
 	n.act = c.act
 	n.until = clock.seconds + c.hours * 3600.0
-	if c.act in ["gone", "away"]: n.set_meta("aim", [-1, -1]); return n.pos
+	if c.act in ["gone", "away"]:
+		n.set_meta("aim", [-1, -1]); if n.taste == "visitor" and c.act == "away": passers.rest(self, n)
+		return n.pos
 	if c.place >= 0:
 		var s := _free_spot(n, c.place, c.types)
 		if s < 0:
@@ -320,6 +356,8 @@ func _target(n: Npc, c: Dictionary) -> Vector3:
 		"beach": return map.beach_spots[r.randi() % map.beach_spots.size()] + Vector3(r.randf_range(-2, 2), 0, r.randf_range(-2, 2))
 		"bench": return _bench(n, r).pos + Vector3(0, 0, r.randf_range(-.5, .5))
 		"alley": return _alley(n.id)
+		"vigil": return unease.stand(self, n)
+		"pass": n.until = clock.seconds + 60.0; return n.get_meta("way", _on_walk(r, n.pos))
 	n.until = clock.seconds + 1200.0
 	return _on_walk(r, n.pos)
 
@@ -370,7 +408,8 @@ func _arrive(n: Npc) -> void:
 		if n.act == "bench": n.pose = "sit"; n.heading = _bench_heading(n.pos)
 		elif n.act == "domino" and n.has_meta("seat"): n.pose = "sit"; var d: Vector3 = n.get_meta("seat")[0] - n.pos; n.heading = atan2(-d.x, -d.z); n.remove_meta("seat")
 		elif n.act == "alley": n.pose = "sit"
-		elif n.act == "beach": n.pose = "lie" if n.id % 3 == 0 and clock.daylight() > .4 else ""; n.heading = -PI * .5
+		elif n.act == "vigil" and not unease.gathering.is_empty(): var d: Vector3 = unease.gathering.pos - n.pos; n.heading = atan2(-d.x, -d.z)
+		elif n.act == "beach": n.pose = "lie" if (n.id * 5 / 3) % 5 < 3 and clock.daylight() > .4 else ""; n.heading = -PI * .5
 		elif n.id % 3 == 0: n.pose = "smoke"
 
 func _bench_heading(p: Vector3) -> float:
@@ -385,7 +424,13 @@ func _go(n: Npc, to: Vector3, speed: float) -> void:
 		n.ride = {"to": to, "until": 0.0, "speed": speed}
 		if b >= 0: to = curb
 		else: to = _on_walk(rng.people, n.pos) if CityMap.kind_at(n.pos.x, n.pos.z) != "walk" else n.pos
+	if n.pose in ["sit", "eat", "lie"] and n.alarm == "" and not coarse and not n.far: n.stagger = 1.1 if n.pose != "lie" else 2.6  # nobody leaves a chair already walking
 	n.path = map.route(n.pos, to); n.path_i = 0; n.speed = speed; n.pose = ""; n.hidden = false
+	if not n.far and n.alarm == "" and not coarse:  # nobody walks the exact middle of a pavement
+		var e := (Unease.mark(n.id, 61) - .42) * 2.1
+		for i in range(1, n.path.size() - 1):
+			var d := n.path[i] - n.path[i - 1]; d.y = 0.0; if d.length() < 2.0 or CityMap.kind_at(n.path[i].x, n.path[i].z) != "walk" or CityMap.kind_at(n.path[i - 1].x, n.path[i - 1].z) == "road": continue
+			var q := n.path[i] + Vector3(-d.z, 0, d.x).normalized() * e; if CityMap.kind_at(q.x, q.z) == "walk" and map.building_at(q) < 0: n.path[i] = q
 
 func _ride(n: Npc) -> void:
 	if n.ride.until <= 0.0:
@@ -410,6 +455,7 @@ func _person(n: Npc, dt: float) -> void:
 	n.stagger = maxf(0.0, n.stagger - dt)
 	if n.alarm != "": _alarmed(n, dt)
 	elif n.in_custody: return
+	elif n.has_meta("chat"): n.speed = 0.0; if n.until < clock.seconds: n.until = clock.seconds + 30.0
 	elif not n.ride.is_empty() and n.path_i >= n.path.size(): _ride(n)
 	elif n.path_i >= n.path.size() and clock.seconds > n.until:
 		_release(n)
@@ -417,7 +463,9 @@ func _person(n: Npc, dt: float) -> void:
 		var to := _target(n, c)
 		n.note(clock, "%s%s" % [n.act, " at " + map.buildings[c.place].name if c.place >= 0 else ""])
 		if n.act in ["gone", "away"] or n.pos.distance_to(to) < .4: _arrive(n)
-		else: _go(n, to, gait_speed(n))
+		else:
+			var from := n.place; _go(n, to, gait_speed(n))
+			if not years.passing and not unease.together(self, n, c) and n.fear > .28: unease.company(self, n, c, from)
 	if n.path_i < n.path.size(): _walk(n, dt)
 	if (n.id + ticks / 3) % 5 == 0 and not n.hidden: _notice(n)
 
@@ -493,6 +541,7 @@ func _sees_player(n: Npc, q: float, lum: float, d: float) -> void:
 	n.threat = true
 	n.note(clock, "saw player at %.0f m: %s, quality %.2f" % [d, why, q])
 	if alarm > .5: frighten(n, p.pos, alarm, "burglary" if why == "intruder" else "suspicious" if why != "body" else "body", why == "weapon" or p.weapon_out and p.weapon != "hands")
+	if why == "intruder" and unease.armed(self, n) and n.bold > .38 and d < 9.0: n.alarm = "gun"; n.alarm_t = 0.0; n.path.clear(); n.speed = 0.0
 	if why == "intruder": emit("INTRUDER", n.pos, {"who": n.id}); if rng.witness.randf() < .5: scream(n)
 
 func _recent_incident(near: Vector3) -> int:
@@ -660,8 +709,13 @@ func _alarmed(n: Npc, dt: float) -> void:
 		"struggle":
 			n.speed = 0.0
 			if n.alarm_t > 2.5: n.alarm = "flee"; _go(n, _away(n, n.alarm_pos), 4.2 if n.age < 60 else 2.2)
-		"follow":
-			pass
+		"gun":  # one warning, more or less
+			n.speed = 0.0; n.pose = ""; n.heading = lerp_angle(n.heading, atan2(-(player.pos.x - n.pos.x), -(player.pos.z - n.pos.z)), 1.0 - exp(-10.0 * dt))
+			if not locks.trespass(self, n) or player.pos.distance_to(n.pos) > 12.0: n.alarm = "get_help"; _start_call(n, "burglary", n.pos)
+			elif n.alarm_t > 2.2 and int(n.alarm_t / 1.3) != int((n.alarm_t - dt) / 1.3) and map.barrier(n.pos, player.pos).clear:
+				var hit: bool = rng.witness.randf() < .42 - .03 * player.pos.distance_to(n.pos) + .15 * n.bold
+				if hit: player.hurt(["arm", "torso", "leg", "torso"][rng.witness.randi() % 4], "ballistic", rng.witness.randf_range(.22, .45), clock.seconds); trace("blood", player.pos, -1, .8, {"abo": player.blood_type, "owner": -1})
+				disturb("gunshot", n.pos, 152.0, -1, false, -1); emit("HOUSE_SHOT", n.pos, {"who": n.id, "hit": hit})
 		"wait":
 			if n.alarm_t > 45.0: _calm(n)
 
@@ -984,7 +1038,7 @@ func identity_pressure() -> float:
 	return worst
 
 ## --- save, load, hash ---
-const PARTS := ["clock", "weather", "police", "cases", "media", "player", "locks", "years"]
+const PARTS := ["clock", "weather", "police", "cases", "media", "player", "locks", "years", "unease", "manners", "passers"]
 func save() -> Dictionary:
 	var d := {"seed": seed_value, "ticks": ticks, "carry": carry, "last_hour": last_hour, "last_media_day": last_media_day, "last_job_day": last_job_day, "over": over, "stats": stats.duplicate(), "traces": traces.duplicate(true), "marks": marks.duplicate(true), "bodies": _bodies.duplicate(), "occupied": _occupied.duplicate(), "log": log.duplicate(true), "version": 2}
 	for p: String in PARTS: d[p] = Ser.dump(get(p))

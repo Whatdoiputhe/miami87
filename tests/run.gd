@@ -1,13 +1,13 @@
 extends SceneTree
 ## Headless acceptance suite: godot --headless --path . --script tests/run.gd -- [suite ...]
-## Suites: units map people determinism police cases traffic life soak
+## Suites: units map people day determinism witness police cases fear campaign traffic life soak
 
 var passed := 0
 var failed := 0
 
 func _initialize() -> void:
 	var want := OS.get_cmdline_user_args()
-	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "campaign", "traffic", "life", "soak"]:
+	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "fear", "manners", "campaign", "traffic", "life", "soak"]:
 		if want.is_empty() and s != "campaign" or s in want:
 			var t := Time.get_ticks_msec()
 			call("t_" + s)
@@ -108,7 +108,7 @@ func t_map() -> void:
 
 func t_people() -> void:
 	var s := CitySim.new(5)
-	between("residents", s.people.size(), 600, 900)
+	between("residents", s.people.size(), 700.0, 1100.0)
 	var minors := 0; var hs := []; var unlogged := 0
 	for n in s.people:
 		if n.minor or n.age < 18: minors += 1
@@ -331,3 +331,86 @@ func t_soak() -> void:
 	for i in 900: s.tick()
 	between("average cost of a simulation tick, ms", (Time.get_ticks_usec() - t1) / 900000.0, 0.0, 2.5)
 	print("     worst single tick %.1f ms" % (worst / 1000.0))
+
+## What fear does to the streets: pairs, glances, candles, road blocks, shutters.
+func t_fear() -> void:
+	var n := int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 3; var s0 := int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 87
+	var out := {}
+	for st: int in [0, 1, 2, 3]:
+		var o := {"pairs": 0, "outside": 0, "solo": 0, "vigil": 0, "posts": 0, "stopped": 0, "crime": 0, "open": 0}; out[st] = o
+		for k in n:
+			var sim := CitySim.new(s0 + k * 17); sim.player_active = false; sim.clock.seconds = 86400.0 * 5 - (19.6667 - 5.5) * 3600.0 + 86400.0; sim.media.last_kill = -99
+			Mood.frighten(sim, st); sim.last_media_day = sim.clock.day_index()
+			var seen := {}; sim.event.connect(func(kind: String, _p: Vector3, _d: Dictionary) -> void: seen[kind] = seen.get(kind, 0) + 1)
+			sim.skip(13.0 * 60.0)
+			var peak := 0; var post := false
+			for q in 34:
+				sim.skip(15.0); for x in sim.people: x.far = false
+				var here := 0; for x in sim.people: here += int(x.act == "vigil" and x.speed < .1 and x.pos.distance_to(sim.unease.gathering.get("pos", Vector3.INF)) < 6.0)
+				peak = maxi(peak, here); if sim.unease.post.get("unit", -1) >= 0: post = true
+				if q == 14:
+					for tick in 30 * 50: sim.step(1.0 / 30.0)
+					for x in sim.people: if x.alive and not x.gone and x.place < 0 and not x.hidden and x.act not in ["alley"] and x.job != "homeless" and x.ride.is_empty(): o.outside += 1; o.solo += int(Unease.new().alone(sim, x)); o[x.act] = o.get(x.act, 0) + 1
+					for b in sim.map.buildings: if b.kind != "apts": o.open += int(sim.is_open(b))
+			o.vigil += peak; o.posts += int(post); o.pairs += sim.unease.pairs; o.crime += sim.cases.incidents.size()
+		print("   stage %d over %d nights: %s" % [st, n, o])
+	ok("fewer people are out at half past ten when the city is afraid", out[3].outside < out[0].outside * .8, "%d against %d" % [out[3].outside, out[0].outside])
+	ok("they go in pairs", out[3].outside - out[3].solo > (out[0].outside - out[0].solo) * 1.3, "%d of %d against %d of %d" % [out[3].outside - out[3].solo, out[3].outside, out[0].outside - out[0].solo, out[0].outside])
+	ok("shops shut early", out[3].open < out[0].open, "%d against %d" % [out[3].open, out[0].open])
+	ok("people come to the vigil", out[1].vigil >= n * 3 and out[2].vigil >= n * 3, [out[1].vigil, out[2].vigil])
+	ok("road blocks only once police say it is one man", out[0].posts + out[1].posts == 0 and out[2].posts + out[3].posts > 0, [out[2].posts, out[3].posts])
+	ok("fear alone kills nobody", out[3].crime == 0, out[3].crime)
+	# Following somebody home.
+	var tally := {}
+	for st: int in [0, 3]:
+		var got := {"look": 0, "cross": 0, "hurry": 0, "calls": 0, "runs": 0, "after": 0.0}; tally[st] = got
+		for k in n * 8:
+			var sim := CitySim.new(s0 + k); sim.clock.seconds = 86400.0 * 3 + 2.6 * 3600.0; Mood.frighten(sim, st); sim.unease.day(sim); sim.player_active = true
+			var who: Npc = sim.people.filter(func(x: Npc) -> bool: return x.alive and not x.gone and x.unit >= 0 and x.home != sim.player.home)[k * 5 % 60]
+			var from: Vector3 = Vector3(73.6, 0, 60.0); sim._release(who); who.place = -1; who.spot = -1; who.hidden = false; who.act = "stroll"; who.pos = from; who.until = 1e12; who.path = PackedVector3Array([Vector3(73.6, 0, 200.0)]); who.path_i = 0; who.speed = 1.35
+			sim.player.pos = from - Vector3(0, 0, 9.0); sim.player.heading = PI; sim.player.speed = 1.4; var calls := sim.police.calls.size() if "calls" in sim.police else 0; var ev := {}
+			sim.event.connect(func(kind: String, _p: Vector3, d: Dictionary) -> void: if kind == "NOTICED" and d.who == who.id: if not ev.has(d.k): ev[d.k] = sim.ticks)
+			var t0 := sim.ticks
+			for q in 30 * 45:
+				sim.step(1.0 / 30.0); var d := who.pos - sim.player.pos; d.y = 0.0
+				if d.length() > 8.0: sim.player.pos += d.normalized() * minf(2.6, d.length() - 7.0) / 30.0
+				sim.player.speed = 1.4
+			got.after += ((ev[2] - t0) / 30.0 if ev.has(2) else 45.0) / (n * 8); got.runs += 1; got.look += int(ev.has(0)); got.cross += int(ev.has(1)); got.hurry += int(ev.has(2)); got.calls += int(who.has_meta("report") or who.called)
+	print("   followed for 45 s: calm %s  afraid %s" % [tally[0], tally[3]])
+	ok("somebody followed at night looks back", tally[3].look > tally[3].runs * .8, tally[3].look)
+	ok("and does it far sooner when the city is afraid", tally[3].after < tally[0].after * .7, [tally[3].after, tally[0].after])
+	# Doors, dogs and guns.
+	var sim2 := CitySim.new(s0); var dogs := [0, 0]; var guns := [0, 0]
+	for st: int in [0, 1]:
+		if st: Mood.frighten(sim2, 3)
+		for b in sim2.map.buildings: for d: Dictionary in b.doors: dogs[st] += int(d.unit >= 0 and sim2.unease.has_dog(sim2, b.id, d.unit))
+		for x in sim2.people: guns[st] += int(sim2.unease.armed(sim2, x))
+	ok("more dogs and more guns behind the doors", dogs[1] > dogs[0] and guns[1] > guns[0] * 1.5, "%s dogs, %s guns" % [dogs, guns])
+	var back := CitySim.new(s0); back.load_state(sim2.save()); ok("the whole mood survives a save", back.unease.gathering == sim2.unease.gathering and back.media.moniker == sim2.media.moniker)
+
+## People stop to talk, nod, stare at a body, and every one of them moves on again.
+func t_manners() -> void:
+	var runs := int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 6; var seed0 := int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 40
+	var talks := 0; var nods := 0; var left := 0; var gazed := 0; var stuck := 0; var over := 0; var road := 0; var argued := 0; var asked := 0
+	for r in runs:
+		var s := CitySim.new(seed0 + r); s.skip([330.0, 760.0, 1330.0, 60.0][r % 4]); s.player.pos = [Vector3(-60, 0, 150), Vector3(-150, 0, 60), Vector3(-1000, 0, 80), Vector3(-60, 0, -120)][r / 4 % 4]
+		var seen := {}
+		for k in 30 * 240:
+			s.step(1.0 / 30.0); if k % 30 == 0: for c: Dictionary in s.manners.chats: seen["%d-%d-%d" % [c.a, c.b, int(c.t)]] = c; if c.kind == "argue": argued += 1
+			if k % 150 == 0: for c: Dictionary in s.manners.chats: if CityMap.kind_at(s.people[c.a].pos.x, s.people[c.a].pos.z) == "road" and s.clock.seconds - c.t > 40.0: road += 1
+		talks += seen.size(); nods += s.manners.nods; for c: Dictionary in s.manners.chats: if s.clock.seconds > c.until + 60.0: left += 1
+		# somebody is lying on the pavement
+		var v: Npc = null
+		for n in s.people: if not n.far and n.place < 0 and n.alive and n.alarm == "" and n.path_i < n.path.size() and CityMap.kind_at(n.pos.x, n.pos.z) != "road": v = n; break
+		if v == null: continue
+		asked += 1; v.wounds.append({"region": "head", "type": "blunt", "severity": 1.0, "time": s.clock.seconds}); v.alive = false; v.trauma = "dead"; s._died(v); s.player.pos = v.pos + Vector3(14, 0, 14); var crowd := {}; var most := 0
+		for k in 30 * 150:
+			s.step(1.0 / 30.0); if k % 30: continue
+			var now_ := 0
+			for n in s.people: if n.has_meta("gawk") and n.alive and not n.far and s.clock.seconds < n.get_meta("gawk")[0]: crowd[n.id] = true; now_ += 1
+			most = maxi(most, now_)
+		gazed += crowd.size(); over += int(most > 12)
+		s.skip(180.0); for n in s.people: if n.alive and not n.gone and n.alarm == "" and n.speed == 0.0 and n.path_i < n.path.size() and not n.has_meta("chat") and n.stagger <= 0.0 and n.ride.is_empty() and not n.has_meta("wait"): stuck += 1
+	print("     %d talks (%d heated samples), %d nods, %d onlookers in %d runs" % [talks, argued, nods, gazed, runs])
+	ok("people stop to talk", talks > runs * 3); ok("people nod", nods > runs); ok("no talk outlives itself", left == 0, str(left)); ok("nobody holds a conversation in the road", road < talks * .15 + 1, "%d of %d" % [road, talks])
+	ok("a body draws people", gazed > asked * .4, "%d for %d" % [gazed, asked]); ok("but never a mob", over == 0, str(over)); ok("and everybody is on their way after", stuck <= runs * 2, str(stuck))

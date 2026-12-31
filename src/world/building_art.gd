@@ -247,20 +247,18 @@ static func far(b: Dictionary) -> Shape:
 		for f in b.floors:
 			for i in n:
 				if f == 0 and side > 1 and st == "": continue
-				var t := len * (i + .5) / n; var c: Vector3 = [Vector3(t, 0, .02), Vector3(t, 0, -d - .02), Vector3(-.02, 0, -t), Vector3(w + .02, 0, -t)][side]; var y: float = 1.0 if f == 0 else H + (f - 1) * UP + .7; if st == "tower" and f > 0: y = 4.6 + (f - 1) * 2.9
+				var t := len * (i + .5) / n; if side == 0 and bits.size() > 1 and t > bits[0].size.x - .9 and t < bits[1].position.x + .9: continue
+				var c: Vector3 = [Vector3(t, 0, .02), Vector3(t, 0, -d - .02), Vector3(-.02, 0, -t), Vector3(w + .02, 0, -t)][side]; var y: float = 1.0 if f == 0 else H + (f - 1) * UP + .7; if st == "tower" and f > 0: y = 4.6 + (f - 1) * 2.9
 				var shop: bool = f == 0 and side == 0 and b.plan.glass; var h := 1.4 if not shop else 2.0; var half := .55 if not shop and b.floors < 5 else len / n * .5 - .2
 				s.quad("window", c - e3 * half + Vector3(0, y, 0), c + e3 * half + Vector3(0, y, 0), c + e3 * half + Vector3(0, y + h, 0), c - e3 * half + Vector3(0, y + h, 0), Shape.tint("8a867c"), [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)], null, Vector2(r.randf() * (1.0 if not shop else .4), 0))
 	return s
 
 static func hedge(s: Shape, at: Vector3, len: float, h: float, r: RandomNumberGenerator) -> void:
-	var n := int(len * 62)
-	s.box("fabric", at + Vector3(0, h * .24, 0), Vector3(len, h * .48, .40), Shape.tint("3d6a30", 1.1), "xXYZz")
+	s.box("fabric", at + Vector3(0, h * .38, 0), Vector3(len - .16, h * .62, .24), Shape.tint("2f5526", .75), "xXYZz")
+	var tone := Color(["3f6b34", "4a7238", "38603a"][r.randi() % 3]); var n := int(len * 17)
 	for i in n:
-		var c := at + Vector3(r.randf_range(-.5, .5) * len, r.randf_range(.12, h), r.randf_range(-.31, .31))
-		var a := r.randf() * TAU; var l := r.randf_range(.10, .21)
-		var d := Vector3(cos(a), r.randf_range(.2, .9), sin(a)) * l; var e := Vector3(-sin(a), .1, cos(a)) * l * .4
-		var g := Shape.tint(["2f5a2c", "3f6b34", "24491f", "557a3c"][r.randi() % 4], r.randf_range(1.0, 1.9))
-		s.quad("fabric", c - e, c + e, c + d + e * .4, c + d - e * .4, g); s.quad("fabric", c + e, c - e, c + d - e * .4, c + d + e * .4, g)
+		var u := r.randf_range(-.5, .5) * len; var side := -1.0 if i % 5 < 2 else 1.0; var top := i % 5 == 4; var y := h * (r.randf_range(.9, 1.02) if top else r.randf_range(.12, .92)); var out := Vector3(0, 1, 0) if top else Vector3(r.randf_range(-.3, .3), .35, side)
+		s.spray(at + Vector3(u, y, r.randf_range(-.18, .18) if top else side * r.randf_range(.14, .22)), r.randf_range(.40, .60), out, r, Shape.tint(tone.lerp(Color("8a9a48"), r.randf() * .25), lerpf(.62, 1.15, y / h)), .25, true)
 
 static func sign_(s: Shape, b: Dictionary, w: float, top: float, r: RandomNumberGenerator) -> void:
 	var neon := Shape.tint(b.neon, 1.0)

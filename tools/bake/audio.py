@@ -214,9 +214,27 @@ def lounge(at, s, bars):
 put("music_freestyle", song(116, 16, freestyle), .7); put("music_bass", song(126, 16, bass), .7); put("music_salsa", song(98, 16, salsa), .7); put("music_lounge", song(72, 12, lounge), .6)
 put("music_club", lp(song(126, 8, bass), 180, 4), .6)
 
+# Added later, so everything above keeps its own dice.
+wood = lambda a, b, k: bp(white(.4), a, b) * env(.4, .001, k)
+put("break", room(mix(1.2, (0, lp(white(.4), 320) * env(.4, .001, 13) * 7), (.01, wood(300, 2600, 26) * 2.4), *[(.03 + R.random() ** 2 * .45, wood(900, 6000, 70) * R.uniform(.3, 1)) for _ in range(14)])), .85)
+put("bedspring", mix(1.0, *[(a, np.sin(2 * np.pi * np.cumsum(wander(.3, f, f * 1.25, 14)) / SR) * env(.3, .01, 14) * .6 + lp(white(.3), 500) * env(.3, .02, 14)) for a, f in ((0, 620), (.16, 830), (.34, 540))]), .28)
+def bark(f0, d, seed):
+    t = t_(d); f = f0 * (1 + .55 * np.sin(np.pi * np.clip(t / d * 1.3, 0, 1)) - .25 * t / d); p = np.cumsum(f) / SR
+    x = sum(np.sin(2 * np.pi * p * h + seed * h) * (np.exp(-((f0 * h - 900) / 420) ** 2) + .35 * np.exp(-((f0 * h - 2100) / 600) ** 2) + .05) for h in range(1, 16))
+    return np.tanh((x + bp(white(d), 700, 3200) * .55) * 1.6) * np.interp(t, [0, .015, d * .45, d], [0, 1, .7, 0])
+put("dog", room(mix(4.2, *[(a, bark(f, .19, k) * g) for k, (a, f, g) in enumerate(((0, 310, 1), (.31, 330, .9), (.95, 300, 1), (1.24, 325, .95), (1.55, 335, .85), (2.7, 305, .8), (3.0, 320, .7)))]), .8, .3, 1800), .8)
+put("dog_small", room(mix(3.4, *[(a, bark(f, .11, k) * g) for k, (a, f, g) in enumerate(((0, 610, 1), (.19, 640, .9), (.38, 625, .9), (1.1, 600, 1), (1.3, 650, .9), (2.2, 620, .7), (2.39, 640, .7)))]), .7, .3, 2600), .6)
+toll = sum(np.sin(2 * np.pi * f * t_(5)) * np.exp(-t_(5) * k) * a for f, k, a in ((233, .7, 1), (277, .9, .7), (466, 1.1, .8), (587, 1.6, .4), (932, 2.6, .3)))
+put("bell_toll", mix(10, (0, toll), (4.6, toll * .9)), .5)
+put("amb_crowd", loop(sum(np.roll(np.tile(murmur(105 + 17 * k + (80 if k % 2 else 0), 3.1 + .37 * k, 60 + k), 8)[:int(SR * 14.5)], int(SR * k * 1.7)) for k in range(7)), .5), .3)
+put("hammering", room(mix(3.0, *[(a, mix(.2, (0, lp(white(.15), 1800) * env(.15, .001, 40)), (0, np.sin(2 * np.pi * 410 * t_(.12)) * env(.12, .001, 45)))) for a in (0, .42, .83, 1.25, 1.9, 2.31)])), .6)
+put("vomit", mix(1.2, (0, lp(murmur(92, .8, 91), 900) * np.hanning(int(SR * .8)) * 2), (.45, bp(white(.6), 300, 2400) * env(.6, .03, 7))), .35)
+put("sob", mix(2.4, *[(a, lp(murmur(f, .34, 95 + k), 1900) * np.hanning(int(SR * .34)) + br(.34, 900, 3200) * .35) for k, (a, f) in enumerate(((0, 300), (.42, 285), (.8, 270), (1.5, 295), (1.9, 262)))]), .35)
+
 if __name__ == "__main__":
     out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
     for name, x in OUT.items():
+        if len(sys.argv) > 2 and name not in sys.argv[2:]: continue  # only the ones asked for
         assert np.isfinite(x).all() and np.abs(x).max() < 1.0, name
         x = finish(name, x)
         p = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "-", "-c:a", "libvorbis", "-q:a", "3", str(out / f"{name}.ogg")], input=x.astype("<f4").tobytes(), check=True)

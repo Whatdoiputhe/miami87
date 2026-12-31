@@ -58,7 +58,17 @@ func traffic() -> void:
 	await at(16.0, Vector3(-15, 0, 120), 0.0); var c: Dictionary = g.sim.traffic.cars[0]; for x: Dictionary in g.sim.traffic.cars: if x.pos.distance_to(Vector3(-20, 0, 120)) < c.pos.distance_to(Vector3(-20, 0, 120)): c = x
 	g.player.place(c.pos + Vector3(4, 0, -3), 0); var d: Vector3 = c.pos - g.player.position; g.player.yaw = atan2(-d.x, -d.z); g.player.first = true; await snap("traffic", 3)
 func perf() -> void:
-	await at(20.5, Vector3(73.5, 0, 110), 0.0); g.sim.skip(3)
+	await at(20.5, Vector3(73.5, 0, 110), 0.0); g.sim.skip(3); await _cost()
+	await at(12.4, Vector3(-745.0, 0, 40), 0.0); g.sim.weather.rain = 0.0; g.sim.clock.seconds += 86400.0 * 4; g.sim.passers.beat(g.sim, true); await _cost(); await snap("downtown", 20)
+func crowd() -> void:  # the same city at the hours people use it
+	for q: Array in [["dt", 12.4, Vector3(-745.0, 0, 40), 0, 3], ["dt2", 17.5, Vector3(-790.0, 0, 110), 1, 3], ["beach", 13.0, Vector3(112, 0, 110), 9, 1], ["beach2", 13.0, Vector3(134, 0, 160), 8, 1], ["ocean", 21.5, Vector3(66, 0, 130), 0, 1], ["ave", 11.0, Vector3(-28, 0, 170), 1, 1], ["lh", 12.5, Vector3(-930, 0, 205), 0, 1], ["lh2", 17.5, Vector3(-1000, 0, 235), 1, 1], ["ot", 17.5, Vector3(-930, 0, 40), 0, 3], ["alton", 15.0, Vector3(-340, 0, 160), 0, 1]]:
+		var yaw := -1.2 if q[3] == 9 else .15
+		if q[3] < 2:  # on the pavement, looking along it
+			var on := CityMap.on_road(q[2]); var half: float = (CityMap.ave(on.span.name).w if on.span.axis == 0 else CityMap.STREET_W) * .5 + CityMap.WALK * .5
+			q[2] = on.pos + (Vector3(half, 0, 0) if on.span.axis == 0 else Vector3(0, 0, half)); yaw = (PI if q[3] else 0.0) if on.span.axis == 0 else (PI * .5 if q[3] else -PI * .5)
+		await at(q[1], q[2], yaw, -.04); g.sim.clock.seconds += 86400.0 * (q[4] - 1); g.sim.weather.rain = 0.0; g.sim.weather.wetness = 0.0; g.sim.weather.cloud = .2; g.sim.last_media_day = g.sim.clock.day_index(); g.world.settle(q[2])
+		g.player.place(q[2], yaw); g.sim.player.pos = q[2]; g.sim._reach(); g.sim.passers.beat(g.sim, true); g.player.first = true; g.player.pitch = -.04; await snap("crowd_" + q[0], 100)
+func _cost() -> void:
 	for w: String in ["all", "nosim", "noactors", "noworld"]:
 		var t := Time.get_ticks_usec(); for i in 90: await get_tree().process_frame
 		print("%s frame %.2f ms cpu" % [w, (Time.get_ticks_usec() - t) / 90000.0])
@@ -210,3 +220,43 @@ func kills(list := "") -> void:
 				im.convert(Image.FORMAT_RGB8); im.resize(480, 270); strip.blit_rect(im, Rect2i(0, 0, 480, 270), Vector2i(n % 4 * 480, n / 4 * 270)); n += 1
 			if not is_instance_valid(d): break
 		strip.save_png("%s_%s.png" % [out, k]); print(k, " offered ", offer, " ", g.sim.people[id].trauma)
+func fear() -> void:  # what a frightened town looks like
+	var sim := g.sim; await at(20.4, Vector3(73.5, 0, 118), PI); sim.clock.seconds += 86400.0 * 30.0; Mood.frighten(sim, 3); sim.last_media_day = sim.clock.day_index(); sim.unease.day(sim); sim.skip(8); sim.player_active = true
+	var v: Dictionary = sim.unease.gathering; g.player.place(v.pos + Vector3(3.6, 0, 3.4), PI * .25); g.player.pitch = -.12; g.player.first = true; await snap("vigil", 70); g.hud.close(); g.hud.hush()
+	var f: Dictionary = sim.media.flyers[0]; var best := 0; for i in sim.map.lamps.size(): if sim.map.lamps[i].distance_to(f.pos) < sim.map.lamps[best].distance_to(f.pos) and Unease.mark(i, f.id * 3 + 5) < .55: best = i
+	var l: Vector3 = sim.map.lamps[best]; var r := CityMap.on_road(l); var to: Vector3 = (r.pos - l).normalized(); await _by(l - to * 1.6 + Vector3(0, 0, .2), l, -.02); await snap("flyer", 40)
+	for s: Dictionary in sim.media.shrines.slice(-1): var e := g.dread._edge(s.pos); print("shrine ", s.pos, " -> ", e, " kind ", CityMap.kind_at(e.x, e.z), " in ", sim.map.building_at(e)); var q := CityMap.on_road(e); await _by(e + (q.pos - e).normalized() * 2.2, e, -.45); await snap("shrine", 40)
+	sim.unease.post = {"pos": Vector3(-392, 0, 110), "yaw": PI * .5, "from": sim.clock.seconds - 10.0, "to": sim.clock.seconds + 9000.0, "unit": -1, "done": true}; await _by(Vector3(-372, 0, 106), Vector3(-392, 0, 110), -.06); await snap("post", 90)
+	for k: String in ["hardware", "mart", "bar"]: var b: Dictionary = sim.map.buildings[sim.map.by_kind[k][0]]; await _by(b.outside + b.out * 1.2 - b.uu * .6, b.door - b.uu * .9, .0); await snap("sign_" + k, 40)
+func _by(p: Vector3, look: Vector3, pitch: float) -> void:
+	var d := look - p; g.player.place(Vector3(p.x, 0, p.z), atan2(-d.x, -d.z)); g.player.pitch = pitch; g.player.first = true; g.hud.close(); g.hud.hush(); g.visit = {}; g.sim.police.pursuing = false; g.world.settle(p); g.dread.settle(p); for i in 4: await get_tree().process_frame
+func feast() -> void:  # December, October, July, and the day before a storm
+	var sim := g.sim; await at(20.0, Vector3(-60, 0, 150), PI * .5)
+	for q: Array in [["xmas", 12, 18, 19.6], ["pumpkin", 10, 30, 19.8], ["flag", 7, 4, 10.0], ["storm1", 9, 9, 15.0], ["storm2", 9, 9, 15.0]]:
+		var c := sim.clock; c.seconds = 86400.0 * 5; while c.date().month != q[1] or c.date().day != q[2]: c.seconds += 86400.0
+		c.seconds += (q[3] - c.hour()) * 3600.0; sim.last_media_day = c.day_index(); sim.media.watch = {} if not q[0].begins_with("storm") else {"name": "Floyd", "from": c.day_index() - 2, "day": c.day_index() + (2 if q[0] == "storm1" else 0), "hits": q[0] == "storm2"}
+		var want: Callable = func(b: Dictionary) -> bool: return b.kind == "apts" and b.style in ["bungalow", "spanish", "duplex"] and Unease.mark(b.id, 47) < .29
+		for kind: String in (["home", "shop"] if q[0] in ["xmas", "storm1", "storm2"] else ["home"]):
+			for b: Dictionary in sim.map.buildings:
+				if kind == "home" and want.call(b) or kind == "shop" and b.plan.glass and b.kind != "police" and Unease.mark(b.id, 47) < .34: await _by(b.outside + b.out * (5.0 if kind == "home" else 7.0) - b.uu * 1.5, b.door + b.uu * .5, .04); await snap(q[0] + "_" + kind, 50); break
+func manners() -> void:  # people with each other, people at work, people around a body
+	var sim := g.sim; await at(16.0, Vector3(-60, 0, 150), PI * .5); sim.weather.rain = 0.0
+	var spot := Vector3(CityMap.AVENUES[1].x + CityMap.AVENUES[1].w * .5 + 2.2, 0, 150); g.player.first = true; var used := {}
+	var pick := func(i: int) -> Npc:
+		for n in sim.people: if n.id % 9 == i and n.alive and not n.gone and not used.has(n.id) and n.act not in ["bench"]: used[n.id] = true; sim._release(n); n.path = PackedVector3Array(); n.path_i = 0; n.speed = 0.0; n.act = "stroll"; n.pose = ""; n.hidden = false; n.far = false; n.fear = 0.0; n.until = sim.clock.seconds + 7200.0; n.place = -1; n.unit = maxi(n.unit, 0); return n
+		return null
+	for k in 3:
+		var a: Npc = pick.call(k); var b: Npc = pick.call(k + 3); a.pos = spot + Vector3(-.5 + .3 * k, 0, -k * .2); b.pos = a.pos + Vector3(1.0, 0, .3)
+		sim.manners.chats = [{"a": a.id, "b": b.id, "until": sim.clock.seconds + 7200.0, "kind": "argue" if k == 1 else "chat", "t": 0.0}]; a.set_meta("chat", b.id); b.set_meta("chat", a.id)
+		for j in 3: await _by(spot + Vector3(.2, 0, 3.4), spot + Vector3(0, 1.3, 0), -.05); await snap("chat%d%d" % [k, j], 40 + 45 * j)
+		a.remove_meta("chat"); b.remove_meta("chat"); a.pos = Vector3(0, 0, 400); b.pos = a.pos; sim.manners.chats = []
+	var acts := ["sweep", "mop", "wipe", "yawn", "cry", "cry_low", "laugh"]
+	for k in acts.size():
+		var n: Npc = pick.call(k % 7); n.pos = spot + Vector3(-1.2 + 1.2 * (k % 3), 0, -float(k / 3) * 1.4); n.heading = PI * .85; g.actors.force[n.id] = acts[k]
+	for j in 3: await _by(spot + Vector3(.2, 0, 3.6), spot + Vector3(0, 1.3, 0), -.05); await snap("acts%d" % j, 50)
+	g.actors.force.clear()
+
+func green() -> void:  # hedges, trees and yards by day
+	await at(10.5, Vector3(-200, 0, 150), 0.0); var k := 0
+	for b: Dictionary in g.sim.map.buildings:
+		if b.kind == "apts" and b.style in ["bungalow", "spanish", "duplex", "shotgun", "court"] and b.id % 7 == 3 and k < 6: k += 1; await _by(b.outside + b.out * 6.5 + b.uu * 4.0, b.door, .02); await snap("green%d" % k, 24)

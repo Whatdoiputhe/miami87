@@ -8,6 +8,8 @@ var world: World
 var marks: Marks
 var actors: Actors
 var player: Player
+var dread: Dread
+var street := Street.new()
 var fx: Fx
 var hud := Hud.new()
 var state := "title"       ## title, loading, play, scene, end
@@ -36,6 +38,7 @@ func _ready() -> void:
 	if not auto: (test_pc if "bench" in OS.get_cmdline_user_args() else title).call_deferred()
 
 func _settings() -> void:
+	if sim: sim.passers.crowd = Settings.v.crowd
 	hud.film.set_shader_parameter("grain", .06 * float(Settings.v.grain)); hud.film.set_shader_parameter("bright", Settings.v.bright)
 	if world: world.set_shadow_range(55.0 if int(Settings.v.shadows) == 1 else 0.0)
 
@@ -45,6 +48,7 @@ func load_city(from := {}) -> void:
 	if world: world.queue_free(); world = null; await get_tree().process_frame
 	sim = CitySim.new(int(from.seed) if from else 87 if auto else randi() % 100000 + 1)
 	if from: sim.load_state(from)
+	sim.passers.crowd = Settings.v.crowd
 	Sound.map = sim.map
 	world = World.new(); add_child(world); world.process_mode = PROCESS_MODE_PAUSABLE
 	world.progress.connect(func(s: float, t: String) -> void: hud.sub.text = "%s...  %d%%" % [t, int(s * 100)])
@@ -53,8 +57,9 @@ func load_city(from := {}) -> void:
 	actors = Actors.new(); world.add_child(actors); actors.setup(sim, marks)
 	player = Player.new(); world.add_child(player); player.setup(sim, world, actors)
 	fx = Fx.new(); world.add_child(fx); fx.setup(sim); player.fx = fx; actors.fx = fx
+	dread = Dread.new(); world.add_child(dread); dread.setup(sim)
 	player.struck.connect(_struck); player.fired.connect(_bang); player.crashed.connect(func(_v: float) -> void: pass)
-	sim.event.connect(_event); story.g = self; opened = {}
+	sim.event.connect(_event); story.g = self; street.g = self; opened = {}
 	world.warden = _may_open
 	_settings(); hud.sub.text = ""
 
@@ -146,7 +151,7 @@ func _process(dt: float) -> void:
 		_look()
 		_keys()
 		_law(dt)
-		story.update(dt)
+		story.update(dt); street.update(dt)
 
 var chance := {}           ## what the moment offers: {id, kind}
 var auto_hold := false
@@ -390,7 +395,7 @@ func _talk_menu(id: int) -> void:
 	var again := func(line: String) -> Callable: return func() -> void:
 		hud.hush(); hud.say(n.first_name(), line); if actors.people.has(id): Sound.voice(n.sex, actors.people[id].h.position + Vector3(0, 1.6, 0), 0.0)
 		player.pose = "" if player.first else "talk"; actors.talking = id; sim.held = id; _talk_menu(id)
-	hud.choose(n.name if n.trust > 0.0 else "Stranger", [{"text": "\"What's the news?\"", "fn": again.call(Talk.news(n, sim))}, {"text": "\"See anything strange lately?\"", "fn": again.call(Talk.saw(n, sim))},
+	hud.choose(n.name if n.trust > 0.0 else "Stranger", [{"text": "\"What's the news?\"", "fn": again.call(Talk.news(n, sim, talk_r))}, {"text": "\"See anything strange lately?\"", "fn": again.call(Talk.saw(n, sim))},
 		{"text": "\"What do you do?\"", "fn": again.call({"retiree": "I'm retired. That means I work here now, on this bench.", "homeless": "I keep an eye on the alley.", "tourist": "I sell insurance. In Ohio. It's raining there.", "nightlife": "Depends who's asking and what time it is.", "student": "I study. In theory."}.get(n.job, "%s." % ["I work at " + sim.map.buildings[n.work].name if n.work >= 0 else "Whatever the hall gives me that morning"][0]))},
 		{"text": "Give a dollar", "off": n.job != "homeless" or sim.player.money < 1.0, "fn": func() -> void: sim.player.pay(1.0); n.trust = minf(1.0, n.trust + .2); sim.player.stability = minf(1.0, sim.player.stability + .02); hud.say(n.first_name(), "God bless you. I mean it.")}, {"text": "Leave them be"}])
 
@@ -745,7 +750,7 @@ func unload() -> void:
 
 ## --- the law ---
 func _event(kind: String, pos: Vector3, data: Dictionary) -> void:
-	if sim.years.passing and kind in ["SCREAM", "WOKE", "WHO", "SURPRISED", "INTRUDER", "PURSUIT", "PURSUIT_LOST", "POLICE_ARRIVE"]: return
+	if sim.years.passing and kind in ["SCREAM", "WOKE", "WHO", "SURPRISED", "INTRUDER", "PURSUIT", "PURSUIT_LOST", "POLICE_ARRIVE", "NOTICED", "DOG", "VIGIL", "FUNERAL", "CHECKPOINT", "HOUSE_SHOT"]: return
 	match kind:
 		"SCREAM": Sound.at("scream_f" if data.sex == 1 else "scream_m", pos + Vector3(0, 1.6, 0), 4.0, 1.0, 14.0)
 		"WOKE": Sound.at("bedspring", pos, -8.0) if Sound.has("bedspring") else Sound.at("cloth", pos, -4.0)
@@ -762,6 +767,7 @@ func _event(kind: String, pos: Vector3, data: Dictionary) -> void:
 		"STOPPED": if visit.is_empty(): visit = {"kind": "stop", "reason": data.reason, "since": sim.clock.seconds, "case": -1}
 		"PURSUIT": hud.say("Police", "You! Stay where you are!"); Sound.at("squelch", pos, 0.0)
 		"PURSUIT_LOST": hud.say("", "No footsteps. No radio. Just me breathing.")
+		"NOTICED", "DOG", "HOUSE_SHOT", "VIGIL", "FUNERAL", "CHECKPOINT", "CANVASS": street.event(kind, pos, data)
 		"POLICE_ARRIVE": if pos.distance_to(sim.player.pos) < 60.0: Sound.at("squelch", pos, -2.0)
 
 func _law(dt: float) -> void:
@@ -779,7 +785,12 @@ func _law(dt: float) -> void:
 	if not visit.is_empty() and player.control and not player.driving and not hud.busy() and not sim.police.pursuing and p.dragging < 0:
 		visit_t += dt
 		if visit.kind == "stop": stopped()
-		elif visit_t > 4.0 and (p.pos.distance_to(sim.home_pos(-1)) < 7.0 and sim.clock.hour() > 7.5 and sim.clock.hour() < 22.0 or sim.clock.seconds - visit.since > 86400.0): visit_t = 0.0; interview()
+		elif visit_t > 4.0 and (p.pos.distance_to(sim.home_pos(-1)) < 7.0 and sim.clock.hour() > 7.5 and sim.clock.hour() < 22.0 or sim.clock.seconds - visit.since > 86400.0): visit_t = 0.0; _visitor()
+
+func _visitor() -> void:
+	if visit.kind != "canvass": interview(); return
+	var v := visit; visit = {}
+	if sim.player.pos.distance_to(sim.home_pos(-1)) < 7.0: street.canvass(v)
 
 func stopped() -> void:
 	var why: String = visit.reason; visit = {}; _hold(); var p := sim.player
@@ -871,7 +882,7 @@ func settings_menu(back: Callable) -> void:
 		var i := 0
 		for q in vals.size(): if absf(float(vals[q]) - float(v[k])) < .001: i = q
 		o.append({"text": "%s:   %s" % [label, names[i]], "fn": func() -> void: Settings.put(k, vals[(i + 1) % vals.size()]); settings_menu(back)})
-	cyc.call("Picture detail", "scale", [.5, .75, 1.0], ["low (fastest)", "tape", "sharp"]); cyc.call("Sun shadows", "shadows", [0, 1], ["off", "on"]); cyc.call("Full screen", "fullscreen", [false, true], ["off", "on"]); cyc.call("Brightness", "bright", [.85, 1.0, 1.2, 1.45], ["dark", "normal", "bright", "very bright"]); cyc.call("Film grain", "grain", [0.0, .5, 1.0], ["none", "light", "full"])
+	cyc.call("Picture detail", "scale", [.5, .75, 1.0], ["low (fastest)", "tape", "sharp"]); cyc.call("Sun shadows", "shadows", [0, 1], ["off", "on"]); cyc.call("People on the street", "crowd", [.4, .7, 1.0, 1.35], ["few", "some", "as it was", "crowded"]); cyc.call("Full screen", "fullscreen", [false, true], ["off", "on"]); cyc.call("Brightness", "bright", [.85, 1.0, 1.2, 1.45], ["dark", "normal", "bright", "very bright"]); cyc.call("Film grain", "grain", [0.0, .5, 1.0], ["none", "light", "full"])
 	cyc.call("Field of view", "fov", [60.0, 68.0, 78.0, 90.0], ["60", "68", "78", "90"]); cyc.call("Sound", "master", [0.0, .3, .6, .9], ["off", "low", "medium", "full"]); cyc.call("Music", "music", [0.0, .35, .7, 1.0], ["off", "low", "medium", "full"]); cyc.call("Look speed", "sens", [.5, .75, 1.0, 1.5, 2.0], ["slowest", "slow", "normal", "fast", "fastest"])
 	cyc.call("Invert look", "invert", [false, true], ["off", "on"]); cyc.call("Subtitle size", "sub_size", [20, 24, 30, 38], ["small", "normal", "large", "largest"]); cyc.call("Blood", "gore", [0, 1], ["reduced", "standard"]); cyc.call("Show needs as numbers", "meters", [false, true], ["off", "on"])
 	o.append({"text": "Back", "fn": back}); hud.choose("Settings", o, "", false)

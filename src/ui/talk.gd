@@ -25,12 +25,8 @@ static func hello(n: Npc, sim: CitySim, r: RandomNumberGenerator) -> Array:
 	var l: Array = HELLO.get(n.job, HELLO.retiree)
 	return [l[r.randi() % l.size()], ""]
 
-static func news(n: Npc, sim: CitySim) -> String:
-	var m := sim.media
-	if m.killings >= 3: return "They're saying it's one person doing all of it. I push the dresser against the door now."
-	if m.killings > 0: return "You read about it? Right here. I walked past that corner the same night."
-	if n.fear > .3: return "Something happened over there. I don't know what. I've been sleeping badly."
-	return "News? The hotel people want to knock down half of Ocean Drive. That's the news."
+static func news(n: Npc, sim: CitySim, r: RandomNumberGenerator) -> String:
+	return Voices.news(n, sim, r)
 
 static func saw(n: Npc, sim: CitySim) -> String:
 	for i in range(n.memories.size() - 1, -1, -1):

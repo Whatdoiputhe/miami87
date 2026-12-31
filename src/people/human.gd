@@ -23,6 +23,8 @@ static var _skin: Skin
 ## How the body feels, 0..1 each. They reshape one gait instead of swapping clips.
 var tired := 0.0
 var drunk := 0.0
+var grieving := 0.0
+var nod := 0.0             ## how much the head agrees with whoever is speaking
 var hurt_leg := 0.0
 var hurt_arm := 0.0
 var scared := 0.0
@@ -45,7 +47,7 @@ var look_target := Vector3.INF
 var height := 1.0
 var material: ShaderMaterial
 var skeleton: Skeleton3D
-var hand_right: BoneAttachment3D
+var hand_right: BoneAttachment3D; var hand_left: BoneAttachment3D
 var body_mesh: MeshInstance3D
 var head_mesh: MeshInstance3D
 var foot_world: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
@@ -153,6 +155,7 @@ func _init() -> void:
 	hand_right = BoneAttachment3D.new()
 	hand_right.bone_name = "hand_r"
 	skeleton.add_child(hand_right)
+	hand_left = BoneAttachment3D.new(); hand_left.bone_name = "hand_l"; skeleton.add_child(hand_left)
 
 
 ## look: {body, head, skin, top, top2, bottom, hair, shoe, pattern, height}
@@ -305,6 +308,9 @@ func animate(delta: float, velocity: float) -> void:
 		var half := Quaternion.IDENTITY.slerp(add, .4)
 		_pose(NECK, _global[NECK].slerp(half * motion.bones[NECK], maxf(free_, real * .5))); _pose(HEAD, _global[HEAD].slerp(half * motion.bones[HEAD], free_))
 
+	if nod > .01 or _agree > .01:
+		_agree = move_toward(_agree, nod, delta * 2.0); var yes := maxf(0.0, sin(_time * 1.1 + habit)) * sin(_time * 9.0) * .07 * _agree
+		_pose(HEAD, Quaternion(Vector3.RIGHT, -yes - .03 * _agree) * _global[HEAD])
 	if _dw > 0.0:
 		var bow := Quaternion(Vector3.UP, _deed.twist * .5 * _dw) * Quaternion(Vector3.RIGHT, -(_deed.lean * .6 + _deed.nod * .5) * _dw) * Quaternion(Vector3.BACK, _deed.roll * .8 * _dw)
 		_pose(NECK, bow * _global[NECK]); _pose(HEAD, Quaternion(Vector3.RIGHT, -_deed.nod * .5 * _dw) * bow * _global[HEAD])
@@ -335,9 +341,9 @@ func flinch() -> void: _flinch = 1.0
 ## Get up off the floor instead of appearing on both feet.
 func rise() -> void: _blend["lie"] = 1.0
 
-var _speaks := 0.0
+var _speaks := 0.0; var _agree := 0.0
 func _face(delta: float) -> void:
-	var on := 1.0 if action in ["talk", "phone"] and fmod(_time * .23 + habit * .31, 1.0) < .7 else 0.0
+	var on := 1.0 if action in ["talk", "phone", "argue", "argue_b", "laugh"] and fmod(_time * .23 + habit * .31, 1.0) < .7 else 0.0
 	var want := on * maxf(0.0, sin(_time * 13.0) * .5 + sin(_time * 8.3 + 1.0) * .5 + .15)
 	if absf(want - _speaks) > .04 or want == 0.0 and _speaks != 0.0: _speaks = want; material.set_shader_parameter("mouth", want)
 
@@ -572,8 +578,11 @@ func bleeding_step(moved: float) -> bool:
 ## Which recording suits this body right now.
 func _walk_clip() -> String:
 	if hurt_leg > .25: return "walk_limp"
+	if action == "carry": return "walk_carry"
+	if grieving > .5 and scared < .5: return "walk_sad"
 	if scared > .6: return "walk_scared"
 	if elderly > .7: return "walk_old"
+	if drunk > .5: return "walk_drunk"
 	if drunk > .3 or tired > .55 or elderly > .3: return "walk_low"
 	return gait if gait != "" else Motion.WALK[habit % Motion.WALK.size()]
 
@@ -581,8 +590,10 @@ func _stay_clip(seated: bool) -> String:
 	if action == "lie" or action == "dead": return "lie_knees" if habit % 2 == 0 and action == "lie" else "lie_back"
 	var shift := int(_time / (24.0 + habit % 13) + habit * .61)  # people do not hold one pose all evening
 	if action == "eat": return Motion.EAT[(habit + shift) % Motion.EAT.size()]
+	if seated and grieving > .5: return "sit_head"
 	if seated: return Motion.SIT_SKIRT[(habit + shift) % Motion.SIT_SKIRT.size()] if _skirt else Motion.SIT[(habit + shift) % Motion.SIT.size()]
 	if action == "talk": return "talk_a" if (habit + shift) % 2 == 0 else "talk_b"
+	if action in Motion.WHOLE: return Motion.WHOLE[action]
 	if weapon != "hands": return "stand_rest"
 	if scared > .5: return "stand_scared"
 	return Motion.STAND[(habit + shift) % Motion.STAND.size()]

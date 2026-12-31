@@ -190,5 +190,5 @@ static func plan(n: Npc, hour: float, weekend: bool, rng: RandomNumberGenerator,
 	# The city adapts: rain and fear keep people in, and off their neighbours' doorsteps.
 	if a in ["bench", "stroll", "beach", "domino"] and not outdoors_ok: a = "home"
 	var night_out := h > 20.5 or h < 5 or fear > .5 and h > 19.0
-	if night_out and a in ["stroll", "bar", "club", "eat", "beach", "visit", "laundry", "gym"] and rng.randf() < fear * (1.15 - n.bold): a = "home"
+	if night_out and a in ["stroll", "bar", "club", "eat", "beach", "bench", "domino", "visit", "laundry", "gym"] and rng.randf() < 1.7 * fear * (1.2 - n.bold): a = "home"
 	return [a, d * rng.randf_range(.75, 1.25)]

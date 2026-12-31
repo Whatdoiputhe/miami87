@@ -207,6 +207,24 @@ def plank():
     return .66 + .07 * s + per_cell(cell, 73, .06) - .38 * e, s * .3 - e * 3, .5 + 0 * x
 
 
+def foliage(path):
+    """Four sprays of leaves on a clear ground. Drawn at four times the size, then brought down, so edges stay leaf-shaped."""
+    from PIL import ImageDraw
+    r = np.random.default_rng(12); big = Image.new("RGBA", (2048, 2048), (70, 78, 60, 0)); d = ImageDraw.Draw(big)
+    for q in range(4):
+        cx, cy = 512 + 1024 * (q % 2), 512 + 1024 * (q // 2); leaves = []
+        for k in range(150):
+            a = r.random() * 2 * np.pi; m = r.random() ** .62 * 395; leaves.append((cx + np.cos(a) * m, cy + np.sin(a) * m * (.8 + .2 * (q % 2)), a + r.normal() * .8, m))
+        for x, y, a, m in leaves:
+            l = r.uniform(62, 104) * (1.0 - m / 1400); w = l * r.uniform(.24, .36); g = r.uniform(.42, 1.0); u = np.array([np.cos(a), np.sin(a)]); v = np.array([-u[1], u[0]])
+            side = [(t, np.sin(np.pi * t ** .8) * w) for t in np.linspace(0, 1, 9)]
+            pts = [tuple(np.array([x, y]) + u * (t - .5) * 2 * l + v * h) for t, h in side] + [tuple(np.array([x, y]) + u * (t - .5) * 2 * l - v * h) for t, h in side[::-1]]
+            c = (np.array([.80, .92, .66]) * g * 255).astype(int); d.polygon(pts, fill=(*c, 255))
+            half = pts[:9] + [tuple(np.array([x, y]) + u * l), tuple(np.array([x, y]) - u * l)]; d.polygon(half, fill=(*(c * .84).astype(int), 255)); d.line([tuple(np.array([x, y]) - u * l), tuple(np.array([x, y]) + u * l * .9)], fill=(*np.minimum(c * 1.18, 255).astype(int), 255), width=4)
+    a = np.asarray(big).astype(float); al = a[..., 3:] / 255; rgb = gaussian_filter(a[..., :3] * al, (6, 6, 0)) / np.maximum(gaussian_filter(al, (6, 6, 0)), 1e-3); a[..., :3] = np.where(al > .5, a[..., :3], np.where(gaussian_filter(al, (6, 6, 0)) > .01, rgb, a[..., :3]))
+    Image.fromarray(np.clip(a, 0, 255).astype("u1"), "RGBA").resize((512, 512), Image.BOX).save(path)
+
+
 if __name__ == "__main__":
     out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
     for fn in (asphalt, concrete, plaster, tile, wood, carpet, grass, sand, brick, metal, ceiling, terrazzo, siding, bark, fabric, goods, window, label, rooftile, shingle, block, wallpaper, stripes, lino, plank):
@@ -221,4 +239,5 @@ if __name__ == "__main__":
         Image.fromarray(((n * .5 + .5) * 255).astype("u1")).save(out / f"{fn.__name__}_n.png")
     n = np.dstack([noise(50, 1.5, 1, 60), noise(51, 1.0, 4, 100), noise(52, .2, 20, 128)]) * .17 + .5
     Image.fromarray((np.clip(n, 0, 1) * 255).astype("u1")).save(out / "noise.png")
+    foliage(out / "foliage.png")
     print("textures ok")

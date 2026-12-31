@@ -431,7 +431,13 @@ static func prop_mesh(w: String) -> Mesh:
 			s.rod("trimmat", at + Vector3(0, .06, .0), at + Vector3(0, -.10, .0), .013, .013, 7, Shape.tint("1a1a1c")); s.rod("trimmat", at + Vector3(.0, -.09, 0), at + Vector3(-.035, -.10, 0), .024, .028, 9, Shape.tint("1a1a1c")); s.rod("trimmat", at + Vector3(.0, .05, 0), at + Vector3(-.035, .065, 0), .024, .028, 9, Shape.tint("1a1a1c"))
 		"cigarette":
 			s.rod("paint", Vector3(-.01, -.128, -.012), Vector3(-.055, -.13, -.012), .0045, .0045, 5, Shape.tint("e8e2d2")); s.rod("paint", Vector3(.02, -.127, -.012), Vector3(-.01, -.128, -.012), .0045, .0045, 5, Shape.tint("c8702a"))
+		"candle":
+			s.rod("label", Vector3(0, -.06, 0), Vector3(0, .11, 0), .011, .011, 7, Shape.tint("efe6cc")); s.rod("label", Vector3(0, .035, 0), Vector3(0, .05, 0), .012, .05, 9, Shape.tint("e8e4d8")); s.rod("i.label", Vector3(0, .115, 0), Vector3(0, .155, 0), .009, .002, 5, Shape.tint("ffc060", 1.0, .97))
 		"fork": s.rod("chrome", at + Vector3(0, .03, .05), at + Vector3(0, -.02, -.10), .004, .006, 5, Shape.tint("c8ccd0"))
+		"broom":  # the origin is the end on the floor
+			s.rod("i.wood", Vector3(0, .22, 0), Vector3(0, 1.42, 0), .012, .012, 6, Shape.tint("b08a58")); s.box("fabric", Vector3(0, .02, 0), Vector3(.30, .20, .05), Shape.tint("c8a860")); s.box("trimmat", Vector3(0, .19, 0), Vector3(.22, .05, .055), Shape.tint("8a3a30"))
+		"mop":
+			s.rod("i.wood", Vector3(0, .16, 0), Vector3(0, 1.42, 0), .012, .012, 6, Shape.tint("a88a60")); for k in 9: var a := TAU * k / 9.0; s.rod("fabric", Vector3(0, .17, 0), Vector3(cos(a) * .12, .008, sin(a) * .12), .016, .020, 4, Shape.tint("c8c2b0"))
 		"rag": s.box("fabric", Vector3(-.03, -.09, 0), Vector3(.03, .15, .13), Shape.tint("b8a890"))
 		_: return null
 	return s.mesh()

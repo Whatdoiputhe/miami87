@@ -16,8 +16,6 @@ const PEOPLE := [
 	["a lottery ticket", "Pick me a number. Go on. Any number.", [["\"Eleven.\"", -.01, "Eleven. You said that fast."], ["\"I'm not lucky.\"", .02, "Honey, nobody in here is."]]],
 	["a coffee", "Four dollars of this is nickels. I'm sorry. I'm so sorry.", [["Count them together", .03, "We lost our place. That's the first time I've laughed all week."], ["\"I trust you.\"", .02, "You shouldn't. But thank you."]]],
 	["a flashlight", "The bulb's out on my stairs. I don't like the stairs any more.", [["\"Get home safe.\"", .02, "I live on the third floor. I count them."], ["\"What's on the stairs?\"", -.03, "Nothing. That's what I don't like."]]]]
-## what they say when the city is afraid
-const AFRAID := ["Do you work here alone? At night? With all this going on?", "My husband's waiting in the car. He's watching us right now. So.", "I crossed the street twice coming here. There was a man. It was just a man.", "They put his picture up outside. Have you looked at it? Really looked?"]
 const CHORES := ["mop", "box", "phone", "cooler", ""]
 
 var g: Game
@@ -108,7 +106,9 @@ func _customer(dt: float) -> void:
 			if _walk(dt) or _wait < 0.0:
 				_step = "pay"; _h.position = at(3.4, 4.0); _h.position.y = StreetArt.ground(_h.position); _h.use(); _wait = 75.0
 				var it: Array = ITEMS[_want[0]]; var s := Shape.new(); s.box("i.label", Vector3(0, it[2].y * .5, 0), it[2], Shape.tint(it[1])); _goods.mesh = s.mesh(); _goods.position = at(2.2, 4.62, .98); _goods.visible = true; Sound.at("cloth", _goods.position, -10.0)
-				say(AFRAID[_who.id % 4] if g.sim.media.fear > .3 and served % 2 == 1 else _want[1])
+				var uneasy: bool = g.sim.media.stage >= 1 and g.talk_r.randf() < .25 + .5 * g.sim.media.fear
+				if uneasy: _want = [_want[0], Voices.counter(g.sim, g.talk_r), [["Watch them to their car", .03, "Thank you. You're good. You're a good person."], ["\"It'll be all right.\"", .01, "You don't know that."], ["Say nothing", -.02, "...Okay. Goodnight."]]]
+				say(_want[1])
 		"pay":
 			_face(g.player.position, dt); _h.act("talk" if _wait > 72.0 else ""); _h.animate(dt, 0.0)
 			if _wait < 0.0: g.hud.say("Customer", "Hello? ...Forget it."); g.sim.player.stability = maxf(0.0, g.sim.player.stability - .02); _leave()

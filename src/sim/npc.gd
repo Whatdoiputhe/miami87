@@ -58,6 +58,8 @@ var stash := ""          ## body hidden: "", dumpster, trunk, ocean
 var found := false; var incident := -1
 var stagger := 0.0
 var choked := false
+var glance_at := Vector3.INF  ## what the look is for; INF: the player
+var glance := 0.0        ## real seconds of looking over a shoulder left
 
 const TRAUMA := ["steady", "hurt", "impaired", "collapsing", "unconscious", "dying", "dead"]
 

@@ -359,9 +359,10 @@ static func _fence(s: Shape, kind: String, a: Vector3, b: Vector3, r: RandomNumb
 			solid.call(.8)
 
 static func _bush(s: Shape, at: Vector3, r: RandomNumberGenerator) -> void:
-	for k in 34:
-		var a := r.randf() * TAU; var l := r.randf_range(.25, .5); var up := r.randf_range(.25, .9); var o := Vector3(cos(a) * l, up * l * 1.5, sin(a) * l); var side := Vector3(-sin(a), 0, cos(a)) * .05; var g := Shape.tint(["3f6b34", "557a3c", "2f5a2c", "8a4a4a"][r.randi() % 4], r.randf_range(.8, 1.4))
-		s.quad("fabric", at - side, at + side, at + o + side * .4, at + o - side * .4, g); s.quad("fabric", at + side, at - side, at + o - side * .4, at + o + side * .4, g)
+	var bloom: Color = [Color("c0435a"), Color("d070a0"), Color("e0a040"), Color("4a7238"), Color("4a7238")][r.randi() % 5]; var tone := Color(["3f6b34", "557a3c", "2f5a2c", "5a6a38"][r.randi() % 4]); var big := r.randf_range(.32, .55)
+	for k in 26:
+		var up := r.randf_range(-.2, 1.0); var a := r.randf() * TAU; var ring := sqrt(1.0 - up * up); var d := Vector3(cos(a) * ring, up * 1.15 + .35, sin(a) * ring)
+		s.spray(at + d * big * r.randf_range(.7, 1.0), r.randf_range(.24, .36), d, r, Shape.tint(bloom if k % 6 == 0 else tone, lerpf(.6, 1.15, clampf(up, 0.0, 1.0))), .3)
 
 ## Mango, avocado, sea grape: a round dark crown. Or a banana clump, or a slim palm.
 static func tree(s: Shape, at: Vector3, r: RandomNumberGenerator, kind := -1) -> void:
@@ -373,10 +374,13 @@ static func tree(s: Shape, at: Vector3, r: RandomNumberGenerator, kind := -1) ->
 		_:
 			var h := r.randf_range(1.7, 2.4); s.rod("bark", at, at + Vector3(0, h, 0), .2, .13, 7, Shape.tint("6a5a48")); var crown := r.randf_range(1.5, 2.3); s.solid(at + Vector3(0, 1, 0), Vector3(.4, 2, .4))
 			for k in 4: var a := k * 1.57 + r.randf(); s.rod("bark", at + Vector3(0, h - .1, 0), at + Vector3(cos(a) * crown * .5, h + crown * .6, sin(a) * crown * .5), .09, .03, 5, Shape.tint("6a5a48"), false)
-			for k in 150:
-				var a := r.randf() * TAU; var up := r.randf_range(-.55, 1.0); var ring := sqrt(1.0 - up * up); var p := at + Vector3(0, h + crown * .62, 0) + Vector3(cos(a) * ring, up * .72, sin(a) * ring) * crown * r.randf_range(.62, 1.0)
-				var e := Vector3(-sin(a), r.randf_range(-.4, .4), cos(a)) * r.randf_range(.22, .42); var f := Vector3(cos(a) * -.35, .5, sin(a) * -.35).rotated(Vector3.UP, r.randf_range(-1, 1)) * r.randf_range(.5, .9); var g := Shape.tint(["2f5428", "3c6430", "24461f", "4a7038"][r.randi() % 4], .55 + .45 * (up * .5 + .5))
-				s.quad("fabric", p - e, p + e, p + e + f, p - e + f, g); s.quad("fabric", p + e, p - e, p - e + f, p + e + f, g)
+			var tone: Color = Color(["4a7a3a", "3f6e38", "5b7f3c", "4d6f44"][r.randi() % 4]); var mid := at + Vector3(0, h + crown * .62, 0); var lumps := []
+			for k in 7: var a := k * TAU / 7.0 + r.randf(); lumps.append([mid + Vector3(cos(a) * r.randf_range(.35, .62), r.randf_range(-.18, .42), sin(a) * r.randf_range(.35, .62)) * crown, crown * r.randf_range(.42, .60)])
+			lumps.append([mid + Vector3(0, .32, 0) * crown, crown * .58])
+			for l: Array in lumps:
+				for k in 21:
+					var up := r.randf_range(-.75, 1.0); var a := r.randf() * TAU; var ring := sqrt(1.0 - up * up); var dir := Vector3(cos(a) * ring, up, sin(a) * ring); var p: Vector3 = l[0] + dir * l[1] * r.randf_range(.72, 1.0)
+					var deep := clampf((p.y - mid.y) / crown * .55 + .62 + .2 * up, .34, 1.12); s.spray(p, crown * r.randf_range(.40, .58), (p - mid).normalized() + dir * .7 + Vector3(0, .25, 0), r, Shape.tint(tone.lerp(Color("8a9a48"), r.randf() * .22), deep))
 
 ## --- inside ---
 ## Parts: the shared hall first, then one per home, so only what is near needs drawing and lighting.
