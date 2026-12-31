@@ -12,22 +12,24 @@ func chatting(id: int) -> Dictionary:
 	return {}
 
 func beat(sim: CitySim) -> void:
-	var now := sim.clock.seconds; var near: Array[Npc] = []
+	var now := sim.clock.seconds; var near := []  ## [x, id]: in a row from west to east, so that nobody is compared with the whole beach
 	for c: Dictionary in chats.duplicate():
 		var a := sim.people[c.a]; var b := sim.people[c.b]
 		if now > c.until or not _able(a) or not _able(b) or a.pos.distance_to(b.pos) > 3.2: _part(sim, c)
 	var dark := Unease.dark(sim); _gawk(sim)
 	for n in sim.people:
 		if n.far or not _free(n) or n.place >= 0 or n.job == "tourist" and n.id % 2: continue
-		near.append(n)
+		if n.pose in ["", "smoke"] or n.path_i < n.path.size(): near.append([n.pos.x, n.id])
+	near.sort()
 	for i in near.size():
-		var a := near[i]
+		var a := sim.people[near[i][1]]
 		if a.has_meta("chat") or a.has_meta("gawk") or a.path_i >= a.path.size() and a.pose not in ["", "smoke"]: continue
 		for j in range(i + 1, near.size()):
-			var b := near[j]
-			if b.has_meta("chat") or b.has_meta("gawk") or b.pose not in ["", "smoke"] or absf(a.pos.x - b.pos.x) > 2.6 or absf(a.pos.z - b.pos.z) > 2.6: continue
+			if near[j][0] - near[i][0] > 2.6: break
+			var b := sim.people[near[j][1]]; if absf(a.pos.z - b.pos.z) > 2.6: continue
+			if b.has_meta("chat") or b.has_meta("gawk") or b.pose not in ["", "smoke"] or absf(a.pos.x - b.pos.x) > 2.6: continue
 			if CityMap.kind_at(a.pos.x, a.pos.z) not in ["walk", "grass", "lot", "sand"] or CityMap.kind_at(b.pos.x, b.pos.z) not in ["walk", "grass", "lot", "sand"]: continue
-			var key := a.id * 5000 + b.id; if _said.has(key) or a.get_meta("with", -1) == b.id: continue
+			var key := mini(a.id, b.id) * 5000 + maxi(a.id, b.id); if _said.has(key) or a.get_meta("with", -1) == b.id: continue
 			_said[key] = true; if _said.size() > 4000: _said.clear()
 			var friends: bool = b.id in a.friends or a.household == b.household and a.household >= 0; var neighbors: bool = a.home == b.home and a.home >= 0
 			var p: float = (.85 if friends else .45 if neighbors else .10 * (a.social + b.social)) * (.45 if dark else 1.0) * (1.0 - .75 * maxf(a.fear, b.fear) * float(not friends))

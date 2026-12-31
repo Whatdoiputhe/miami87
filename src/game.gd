@@ -973,6 +973,7 @@ func _prints(inc: Dictionary) -> void:
 	hud.choose("An ink pad in a tin", [{"text": "Give your fingerprints", "fn": func() -> void: sim.cases.printed["-1"] = true; done.call("printed")}, {"text": "\"Do I have to?\"", "fn": func() -> void: sim.cases.add_evidence("field", .35, sim.clock.seconds, inc.pos, inc.id, "a refusal to give prints", {"who": -1}); hud.say(det(), "No. You don't have to."); done.call("refused prints")}], "\"Rules you out, mostly. That's what it's for.\"", false)
 
 func seized() -> void:
+	if player.deed: player.deed.finish()  # hands on his collar in the middle of it
 	var p := sim.player; player.drop()
 	if p.wanted or p.kills > 0 and (p.blood > .15 or p.dragging >= 0 or sim.identity_pressure() > .15) or sim.people.any(func(n: Npc) -> bool: return n.incident >= 0 and n.pain() > .3 and sim.clock.seconds - sim.cases.incidents[n.incident].time < 7200.0): ending("arrested"); return
 	sim.police.pursuing = false; for u: Dictionary in sim.police.units: if u.state == "pursuit": u.state = "patrol"; u.on_foot = false; u.route = []
@@ -986,6 +987,7 @@ func leave_town() -> void: sim.player.pay(sim.price("ticket")); ending("left")
 
 func ending(how: String) -> void:
 	if state == "end": return
+	if player.deed: player.deed.finish()
 	guest_out()
 	if night: night.over(); night = null
 	state = "end"; sim.over = how; player.control = false; used = {}; hud.prompt.text = ""; Sound.quiet(); hud.hush(); hud.black_want = 1.0

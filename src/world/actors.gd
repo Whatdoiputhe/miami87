@@ -116,7 +116,11 @@ func update(dt: float, eye: Vector3) -> void:
 		_scan = .2; _pick(eye); _close.clear()
 		for id: int in people: if people[id].h.position.distance_to(eye) < 26.0: _close.append(id)
 	wet = sim.weather.rain > .2
-	for id: int in people: _person(id, people[id], dt, eye)
+	var cam := get_viewport().get_camera_3d(); var fwd := -cam.global_basis.z if cam else Vector3.FORWARD
+	for id: int in people:  # who is behind him, or a long way off, can be looked in on less often
+		var v: Dictionary = people[id]; var to: Vector3 = v.h.position - eye; var d := to.length(); v.late = v.get("late", 0.0) + dt
+		var each := 1 if v.doll != null or id == sim.gripped or id == talking or d < 7.0 else 4 if to.dot(fwd) < -.05 * d else 2 if d > 52.0 else 1
+		v.each = each; if (_frame + id) % each == 0: v.go = v.get("go", 0) + 1; _person(id, v, v.late, eye); v.late = 0.0
 	_curbs(eye)
 	_traffic(dt, eye)
 	_police(dt, eye)
@@ -160,8 +164,11 @@ func _pick(eye: Vector3) -> void:
 			if people[id].has("kit"): people[id].kit.queue_free()
 			if people[id].has("sheet"): people[id].sheet.queue_free()
 			people[id].h.queue_free(); people[id].blob.queue_free(); people.erase(id)
+	var many := people.size() < 4; var made := 0  # nobody yet: a cut, so everybody at once
 	for id: int in want:
 		if not people.has(id):
+			if not many and made >= 3: _scan = .04; break
+			made += 1
 			var n := sim.people[id]; var h := Human.new(); h.dress(Wardrobe.of(sim, n, Wardrobe.key(sim, n))); add_child(h)
 			h.position = Vector3(n.pos.x, _height(n), n.pos.z); h.rotation.y = n.heading; h.animate(.01, 0.0)
 			var b := blob(); add_child(b)
@@ -251,8 +258,12 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 	# The simulation lets people share a point; on screen they step around each other.
 	var push := Vector3.ZERO
 	if far < 24.0 and n.pose not in ["sit", "eat", "lie"] and not gripped:
-		for k: int in _close:
-			if k == id or not people.has(k) or people[k].doll: continue
+		if (v.get("go", 0) + id) % 6 == 0 or not v.has("by"):  # who is near enough to matter, looked up now and then
+			var by := []; var at := h.position
+			for k: int in _close: if k != id and people.has(k) and absf(people[k].h.position.x - at.x) < 1.6 and absf(people[k].h.position.z - at.z) < 1.6: by.append(k)
+			v.by = by
+		for k: int in v.by:
+			if not people.has(k) or people[k].doll: continue
 			var d: Vector3 = h.position - people[k].h.position; d.y = 0.0
 			var l := d.length()
 			if l < .55: push += (d / l if l > .02 else Vector3(cos(id), 0, sin(id))) * (.55 - l)
@@ -319,9 +330,9 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 	elif n.glance_at != Vector3.INF: n.glance_at = Vector3.INF
 	if n.has_meta("chat"): var o := sim.people[n.get_meta("chat")]; h.look_target = Vector3(o.pos.x, h.position.y + 1.58, o.pos.z)
 	elif n.has_meta("gawk") and v.speed == 0.0 and sim.clock.seconds < n.get_meta("gawk")[0]: h.look_target = sim.people[n.get_meta("gawk")[1]].pos + Vector3(0, .2, 0)
-	var every := 1 if far < 22.0 else 2 if far < 38.0 else 3 if far < 60.0 else 5  # a body the height of a fingernail does not need every frame
+	var every := 1 if far < 22.0 or v.each == 4 else 2 if far < 38.0 or v.each == 2 else 3  # a body the height of a fingernail does not need every frame
 	v.lag = v.get("lag", 0.0) + dt
-	if (_frame + id) % every == 0: h.animate(v.lag, v.speed); v.lag = 0.0
+	if v.go % every == 0: h.animate(v.lag, v.speed); v.lag = 0.0
 	if held in ["broom", "mop"]:  # both hands on one pole, and the other end on the floor
 		var r_: Vector3 = h.hand_right.global_transform * Vector3(-.022, -.083, 0); var l_: Vector3 = h.hand_left.global_transform * Vector3(.022, -.083, 0); var hi: Vector3 = r_ if r_.y > l_.y else l_; var lo: Vector3 = l_ if r_.y > l_.y else r_
 		var dir: Vector3 = lo - hi; if dir.length() < .12 or dir.normalized().y > -.45: dir = h.global_basis.z * -.45 + Vector3.DOWN

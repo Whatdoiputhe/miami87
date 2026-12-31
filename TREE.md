@@ -6,126 +6,126 @@ could be better, `[ ]` is not done, `[you]` needs a person with ears or a real P
 
 ## 1. The city
 ### 1.1 Shape of the place
-- [ ] Districts: a real city changes every ten blocks. Was one district of three avenues.
-- [ ] Getting between them: a causeway over the bay, buses, traffic that follows you.
-- [ ] Edges: water, a rail line, a river. No invisible wall in the middle of a street.
+- [x] Districts: South Beach, the causeway, Downtown, Brickell, the River, Overtown, Little Havana, each with its own houses, trees, shops and noise.
+- [x] Getting between them: a causeway over the bay, city buses you can ride, traffic that follows you.
+- [x] Edges: ocean, a rail line, an expressway, and streets built on both sides out to the end.
 ### 1.2 Homes
-- [ ] Deco walk-ups with a hall: existed, but every one had the same three rooms a side.
-- [ ] Courtyard buildings: doors open on a shared court with a fountain and laundry.
-- [ ] Bungalows: a porch, a yard, a driveway, one household.
-- [ ] Mediterranean houses: barrel tile, arches, money.
-- [ ] Block houses: carport, awnings, jalousie windows, bars.
-- [ ] Shotgun and duplex rentals: wood, patched, two doors.
-- [ ] Rooming houses: one kitchen, one bath, six locks.
-- [ ] Motels: a row of doors on a parking lot, an office with a bell.
-- [ ] Towers: a lobby, a doorman, balconies, everybody upstairs.
-- [ ] Row housing: concrete, two floors, a door each.
+- [x] Deco walk-ups with a hall, and rooms that differ from landing to landing.
+- [x] Courtyard buildings: doors open on a shared court with a fountain and laundry.
+- [x] Bungalows: a porch, a yard, a driveway, one household.
+- [x] Mediterranean houses: barrel tile, arches, money.
+- [x] Block houses: carport, awnings, jalousie windows, bars.
+- [x] Shotgun and duplex rentals: wood, patched, two doors.
+- [x] Rooming houses: one kitchen, one bath, six locks.
+- [x] Motels: a row of doors on a parking lot, an office with a bell.
+- [~] Towers: a lobby, a doorman, balconies. The flats upstairs are lit and lived in but you cannot ride up to them.
+- [x] Row housing: concrete, two floors, a door each.
 ### 1.3 Inside a home
-- [ ] Who lives here: age, work, money and tidiness should be readable from the furniture.
-- [ ] Doors: a home has a door, and it is locked or it is not. Was an open gap.
-- [ ] Bathrooms and kitchens: every home has both.
-- [ ] Lamps on when somebody is in and awake, a TV flickering, dark when they sleep.
+- [x] Who lives here: age, work, money and tidiness show in the furniture.
+- [x] Doors: every home has a door and a habit about locking it, which fear changes.
+- [x] Bathrooms and kitchens: every home has both.
+- [x] Lamps on when somebody is in and awake, a TV flickering, dark when they sleep.
 ### 1.4 Businesses
-- [~] Shops, diners, bars, clubs, laundry, barber, clinic, offices.
-- [ ] Per district: cafeterias and a domino park, motel strip, bank and bus depot, body shop, church hall, warehouse.
+- [x] Shops, diners, bars, clubs, laundry, barber, clinic, offices.
+- [x] Per district: cafeterias and a domino park, motel strip, bank and bus depot, body shop, church hall, warehouse.
 ### 1.5 The street
-- [~] Signals, lamps, hydrants, payphones, news boxes, dumpsters, poles and wires.
-- [ ] Yards, fences, driveways, mailboxes, laundry lines, street trees that differ by district.
-- [ ] Litter, weeds, patched asphalt where nobody spends money.
+- [x] Signals, lamps, hydrants, payphones, news boxes, dumpsters, poles and wires.
+- [x] Yards, fences, driveways, mailboxes, laundry lines, street trees that differ by district.
+- [x] Litter, weeds, patched asphalt where nobody spends money.
 ### 1.6 Weather and sky
 - [x] Sun, moon, dusk and season computed for Miami's latitude. Rain by month.
-- [ ] A hurricane watch in season. Cold snaps in January.
+- [x] A hurricane watch in season, boarded windows. Cold snaps in January. Umbrellas at four in the afternoon.
 
 ## 2. People
 ### 2.1 How they move
 - [x] Walking from recorded motion, feet that stay planted.
 - [x] Falling: joints that only bend the right way.
 - [~] Turning on the spot, starting and stopping.
-- [ ] Climbing out of bed, getting up from a chair instead of popping.
+- [x] Climbing out of bed, getting up from a chair instead of popping.
 ### 2.2 How they stand
 - [x] Weight on one leg, small shifts, from recordings.
-- [ ] Two people talking face each other an arm's length apart, take turns, nod.
-- [ ] Waiting at a bus stop, leaning on a wall or a car, arms folded.
+- [x] Two people talking face each other an arm's length apart, take turns, nod.
+- [x] Waiting at a bus stop, leaning on a wall.
 ### 2.3 How they sit and lie
 - [x] Chairs, benches, booths, stools.
-- [ ] Asleep on a side or back, under a sheet, breathing.
+- [x] Asleep on a back or with knees up, under a sheet, breathing.
 ### 2.4 Faces and clothes
-- [~] Blinking, looking at you.
-- [ ] Clothes for the hour and season: pyjamas in bed, a jacket in January, uniforms at work.
+- [x] Blinking, looking at you.
+- [x] Clothes for the hour and season: pyjamas in bed, a jacket in January, uniforms at work.
 ### 2.5 Lives
-- [~] Jobs, meals, bars, beach, sleep, by the clock.
-- [ ] Households: people who share a home know each other, worry and wait up.
-- [ ] Ageing, moving away, new tenants, new jobs, deaths that are not yours.
-- [ ] Grief: the family of the dead change how they live.
+- [x] Jobs, meals, bars, beach, sleep, by the clock.
+- [x] Households: people who share a home know each other, worry and wait up.
+- [x] Ageing, moving away, new tenants, new jobs, deaths that are not yours.
+- [x] Grief: the family of the dead change how they live.
 ### 2.6 Talk
-- [~] News, what they saw, what they do.
-- [ ] They speak of the weather, the rent, the killings, each other, and change with fear.
+- [x] News, what they saw, what they do.
+- [x] They speak of the weather, the rent, the killings, each other, and change with fear.
 
 ## 3. You
 ### 3.1 Body
-- [~] Hunger, sleep, nerves, wounds, breath.
+- [x] Hunger, sleep, nerves, wounds, breath.
 ### 3.2 Work and money
-- [~] Night shift, labor hall, rent, a paper trail.
-- [ ] A normal week over years: raises, getting fired, finding another job.
+- [x] Night shift, labor hall, rent, a paper trail.
+- [x] A normal week over years: raises, getting fired, finding another job.
 ### 3.3 Home
-- [~] Bed, sink, TV, clothes, rent envelope.
-- [ ] A calendar on the wall: let days, a week, a month, a season go by.
+- [x] Bed, sink, TV, clothes, rent envelope.
+- [x] A calendar on the wall: let days, a week, a month, a season go by.
 ### 3.4 The urge
-- [ ] It fades after, comes back over weeks or months, and spoils sleep, work and company.
+- [x] It fades after, comes back over weeks or months, and spoils sleep, work and company.
 ### 3.5 Other people in your life
-- [~] The neighbor, the sister on the phone.
-- [ ] A relationship over years: they visit, ask, notice, drift.
+- [x] The neighbor, the sister on the phone.
+- [~] A relationship over years: they visit, ask, notice, drift. After the second year the calls start to repeat.
 
 ## 4. Violence
 ### 4.1 Free hitting and shooting
 - [x] Click to strike or fire, always available.
 ### 4.2 Close killings
-- [ ] From behind, by weapon.
-- [ ] Someone asleep.
-- [ ] Someone sitting.
-- [ ] Face to face.
-- [ ] Someone already down.
-- [ ] They go wrong: a creak, a turn, a bite, a scream, a cut hand.
-- [ ] Letting go: you can stop, and they live, and they saw you.
+- [x] From behind, by weapon.
+- [x] Someone asleep.
+- [x] Someone sitting.
+- [x] Face to face.
+- [x] Someone already down.
+- [x] They go wrong: a creak, a turn, a bite, a scream, a cut hand.
+- [x] Letting go: you can stop, and they live, and they saw you.
 ### 4.3 The body after
 - [x] Falls, bleeding, pools, drag, trunk, dumpster, water.
-- [ ] Stiffness, smell, time to be found, over weeks.
+- [x] Stiffness, smell, time to be found, over weeks.
 ### 4.4 Restraint
 - [x] Reduced blood setting. No children, nothing sexual, no instructions.
-- [ ] Reduced also covers the close killings.
+- [x] Reduced also covers the close killings.
 
 ## 5. The law
 ### 5.1 Patrol
-- [~] Calls, units, search, pursuit.
-- [ ] Two forces: Beach and City, with their own cars, slow to share files.
-- [ ] Patrol by district and hour, thinner when it has been quiet.
+- [x] Calls, units, search, pursuit.
+- [x] Two forces: Beach and City, with their own cars, slow to share files.
+- [x] Patrol by district and hour, thinner when it has been quiet.
 ### 5.2 Detectives
-- [~] Evidence in, beliefs out, canvass, interviews, wrong arrests.
-- [ ] Cases go cold and come back. A detective is moved to other work.
-- [ ] Linking across months, across districts, across the bay.
-- [ ] A task force: what starts it, what it costs, how it ends.
-- [ ] Laboratory over the years: blood types in 1987, more by 1989.
+- [x] Evidence in, beliefs out, canvass, interviews, wrong arrests.
+- [x] Cases go cold and come back. A detective is moved to other work, and another starts the file from page one.
+- [x] Linking across months, across districts, across the bay.
+- [x] A task force: what starts it, what it costs, how it ends.
+- [x] Laboratory over the years: blood types in 1987, more by 1989.
 ### 5.3 Pressure on you
-- [~] The knock, the ink pad, the warrant.
-- [ ] Being watched. A second visit. A question only somebody who knows would ask.
+- [x] The knock, the ink pad, the warrant.
+- [x] Being watched. A second visit. A question only somebody who knows would ask.
 
 ## 6. Fear
-- [ ] Nobody connects them: "missing", "stabbed", page six.
-- [ ] Rumor, mostly wrong, spreading by who knows whom.
-- [ ] A name in the paper, from how it is done.
-- [ ] Streets: fewer people at night, pairs, crossing the road, looking back.
-- [ ] Homes: locks, porch lights, bars, dogs, nobody opens.
-- [ ] Shops: hardware sells out of locks, close early, bars empty.
-- [ ] Walls: missing flyers, police notices, candles and flowers.
-- [ ] TV and radio: experts, false leads, a tip line.
-- [ ] People: accusing, buying guns, moving away, funerals.
-- [ ] It fades when nothing happens and comes back faster.
+- [x] Nobody connects them: "missing", "stabbed", page six.
+- [x] Rumor, mostly wrong, spreading by who knows whom.
+- [x] A name in the paper, from how it is done.
+- [x] Streets: fewer people at night, pairs, crossing the road, looking back.
+- [x] Homes: locks, porch lights, bars, dogs, nobody opens.
+- [x] Shops: hardware sells out of locks, close early, bars empty.
+- [x] Walls: missing flyers, police notices, candles and flowers.
+- [x] TV and radio: experts, false leads, a tip line.
+- [x] People: accusing, buying guns, moving away, funerals.
+- [x] It fades when nothing happens and comes back faster.
 
 ## 7. Time
-- [ ] Skip a few days, a week, a month, a season. Always optional.
-- [ ] Skipped time is lived: work, rent, sleep, calls, cases.
-- [ ] It stops for something that matters.
-- [ ] Holidays you can see. Years that change the cars, the songs, the prices.
+- [x] Skip a few days, a week, a month, a season. Always optional.
+- [x] Skipped time is lived: work, rent, sleep, calls, cases.
+- [x] It stops for something that matters.
+- [x] Holidays you can see. Years that change the cars, the songs, the prices.
 
 ## 8. Graphics
 - [x] Light: sun, lamps, neon, wet streets, haze.
@@ -134,16 +134,16 @@ could be better, `[ ]` is not done, `[you]` needs a person with ears or a real P
 - [you] Frame rate on a real graphics card.
 
 ## 9. Sound
-- [~] Steps, doors, traffic, surf, insects, rain, music by place.
-- [ ] District beds: dogs, a train, roosters, a church, an ice cream bell.
+- [x] Steps, doors, traffic, surf, insects, rain, music by place.
+- [x] District beds: dogs, a train, roosters, a church, boats on the river.
 - [you] Whether it sounds right.
 
 ## 10. Interface
-- [~] Notebook, map, paper, prompts.
-- [ ] The map covers every district.
-- [ ] Menus read well at any window size.
+- [x] Notebook, map, paper, prompts.
+- [x] The map covers every district.
+- [x] Menus read well at any window size.
 
 ## 11. Under the floor
-- [~] Saves, determinism, tests.
+- [x] Saves, determinism, tests.
 - [ ] Hundreds of simulated lives over years: careless, careful, patient, and harmless.
 - [ ] Loading time and memory with a whole city.

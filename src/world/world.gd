@@ -59,6 +59,13 @@ func build(sim_: CitySim) -> void:
 	_group = WorkerThreadPool.add_group_task(func(i: int) -> void: fars[i] = BuildingArt.far(all[i]).bake(), fars.size())
 	while not WorkerThreadPool.is_group_task_completed(_group): await get_tree().process_frame
 	WorkerThreadPool.wait_for_group_task_completion(_group); _group = -1
+	for f in DirAccess.get_files_at("res://assets/people"): if f.ends_with(".mesh.bin"): Human.mesh_for(f.trim_suffix(".mesh.bin"))
+	var cars := CarArt.all(); var made := []; made.resize(cars.size())
+	if not cars.is_empty():
+		_group = WorkerThreadPool.add_group_task(func(i: int) -> void: made[i] = CarArt._make(cars[i][0], cars[i][1]), cars.size())
+		while not WorkerThreadPool.is_group_task_completed(_group): await get_tree().process_frame
+		WorkerThreadPool.wait_for_group_task_completion(_group); _group = -1
+		for i in cars.size(): CarArt._raw["%s%d" % cars[i]] = made[i]
 	for b in map.buildings:
 		var n: MeshInstance3D = fars[b.id].node(); n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(n)
 		rooms.append({"id": b.id, "far": n, "front": null, "inside": null, "busy": "", "near": false, "lights": [], "parts": [], "doors": [], "fresh": true}); _occlude(b)
@@ -118,6 +125,23 @@ func _want(room: Dictionary, at: Vector3) -> void:
 	if room.inside == null:
 		if d < ROOM_IN: _job(room, "inside")
 	elif d > ROOM_OUT: _drop(room, "inside")
+
+## Nearest first, and nearest to where he is about to be: at forty miles an hour that is not the same place.
+var _was := Vector3.INF
+func _queue(eye: Vector3) -> void:
+	var go := Vector3.ZERO if _was == Vector3.INF or _was.distance_to(eye) > 20.0 else (eye - _was) * 12.0; _was = eye  # two seconds on
+	var ahead := eye + go.limit_length(45.0); var free := maxi(2, OS.get_processor_count() - 2) - _jobs.size(); var wait_ := []
+	for room in rooms:
+		var b := map.buildings[room.id]; var d := _gap(b, eye); room.d = d; if room.busy != "": continue
+		if room.front == null:
+			if d < FRONT_IN: wait_.append([minf(d, _gap(b, ahead)) - 40.0, room, "front"])
+		elif d > FRONT_OUT: _drop(room, "front")
+		elif room.inside == null:
+			if d < ROOM_IN: wait_.append([minf(d, _gap(b, ahead)), room, "inside"])
+		elif d > ROOM_OUT: _drop(room, "inside")
+	if free <= 0 or wait_.is_empty(): return
+	wait_.sort_custom(func(x: Array, y: Array) -> bool: return x[0] < y[0])
+	for i in mini(free, wait_.size()): _job(wait_[i][1], wait_[i][2])
 
 func _job(room: Dictionary, kind: String) -> void:
 	if not eager and _jobs.size() >= maxi(2, OS.get_processor_count() - 2): return
@@ -430,7 +454,7 @@ func update(dt: float, eye: Vector3, walkers: Array) -> void:
 	var h := sim.clock.hour(); var day := sim.clock.daylight()
 	if leap: eager = true  # a cut: catch up at once, behind the black
 	if eager: for room in rooms: _want(room, eye)
-	else: for i in range(_n % 8, rooms.size(), 8): _want(rooms[i], eye)
+	elif _n % 3 == 0: _queue(eye)
 	_collect(8 if eager else 1)
 	if eager and _jobs.is_empty(): eager = false
 	for room in rooms:

@@ -11,8 +11,17 @@ static var _cache := {}
 
 static func meshes(type: String, color: int) -> Dictionary:
 	var key := "%s%d" % [type, color]
-	if not _cache.has(key): _cache[key] = _make(type, color)
+	if not _cache.has(key):
+		var m: Dictionary = _raw[key] if _raw.has(key) else _make(type, color); _raw.erase(key)
+		for k: String in ["wheels", "body", "brake"]: m[k] = m[k].mesh()
+		m.blink = m.blink.map(func(q: Shape) -> ArrayMesh: return q.mesh()); _cache[key] = m
 	return _cache[key]
+
+## Every car there is, shaped ahead of time on spare threads, so that none has to be made while he is driving.
+static var _raw := {}
+static func all() -> Array:
+	var l := []; for type: String in TYPES: for c in (2 if type == "police" else 1 if type == "ambulance" else 8): if not _cache.has("%s%d" % [type, c]) and not _raw.has("%s%d" % [type, c]): l.append([type, c])
+	return l
 
 static func _make(type: String, color: int) -> Dictionary:
 	if type == "bus": return _bus(color)
@@ -93,7 +102,7 @@ static func _make(type: String, color: int) -> Dictionary:
 	for k in 2:
 		var e := -1.0 if k == 0 else 1.0
 		blink[k].box("neon", Vector3(e * w * (.955 if not late else .86), lamp, nose + (.03 if not late else .08)), Vector3(.05, .13, .10), Shape.tint("ff8a10"), "xXyYz"); blink[k].box("neon", Vector3(e * w * .935, b - .27, L - .02), Vector3(.06, .12, .09), Shape.tint("ff8a10"), "xXyYZ")
-	return {"wheels": ws.mesh(), "blink": [blink[0].mesh(), blink[1].mesh()], "body": s.mesh(), "brake": brake.mesh(), "len": t.len, "w": t.w, "dash": Vector3(0, b - .06, f0 + .522), "eye": Vector3(-.4, b + .27, z0 + .20), "wheel": Vector3(-.4, b - .06, f0 + .62), "roof": h, "size": Vector3(t.w, h, t.len)}
+	return {"wheels": ws.bake(), "blink": [blink[0].bake(), blink[1].bake()], "body": s.bake(), "brake": brake.bake(), "len": t.len, "w": t.w, "dash": Vector3(0, b - .06, f0 + .522), "eye": Vector3(-.4, b + .27, z0 + .20), "wheel": Vector3(-.4, b - .06, f0 + .62), "roof": h, "size": Vector3(t.w, h, t.len)}
 
 ## Forty feet of city bus: cream, a tired orange band, the line's name lit up over the glass, and people looking out.
 static func _bus(line: int) -> Dictionary:
@@ -153,7 +162,7 @@ static func _bus(line: int) -> Dictionary:
 	var brake := Shape.new(); var blink := [Shape.new(), Shape.new()]
 	for e: float in [-1.0, 1.0]: brake.box("neon", Vector3(e * w * .82, .82, L + .068), Vector3(.16, .12, .02), Shape.tint("ff2010"), "Z")
 	for k in 2: var e := -1.0 if k == 0 else 1.0; blink[k].box("neon", Vector3(e * w * .93, .74, -L - .05), Vector3(.10, .13, .04), Shape.tint("ff8a10"), "xXyYz"); blink[k].box("neon", Vector3(e * w * .82, .66, L + .068), Vector3(.16, .07, .02), Shape.tint("ff8a10"), "Z")
-	return {"wheels": ws.mesh(), "blink": [blink[0].mesh(), blink[1].mesh()], "body": s.mesh(), "brake": brake.mesh(), "len": L * 2.0, "w": w * 2.0, "dash": Vector3(0, 1.3, -L + .7), "eye": Vector3(-.62, floor_ + 1.18, -L + 1.24), "wheel": Vector3(-.62, 1.4, -L + .8), "roof": roof, "size": Vector3(w * 2.0, roof, L * 2.0)}
+	return {"wheels": ws.bake(), "blink": [blink[0].bake(), blink[1].bake()], "body": s.bake(), "brake": brake.bake(), "len": L * 2.0, "w": w * 2.0, "dash": Vector3(0, 1.3, -L + .7), "eye": Vector3(-.62, floor_ + 1.18, -L + 1.24), "wheel": Vector3(-.62, 1.4, -L + .8), "roof": roof, "size": Vector3(w * 2.0, roof, L * 2.0)}
 
 ## Letters that read from in front of a thing whose front is -Z.
 static func _sign(s: Shape, text: String, at: Vector3) -> void:

@@ -75,7 +75,8 @@ func bed(key: String, name: String, db: float, pitch := 1.0, bus := "Ambience") 
 		if db < -50.0: return
 		var p := AudioStreamPlayer.new(); p.bus = bus; p.volume_db = -60.0; add_child(p); beds[key] = {"p": p, "want": db, "name": ""}
 	var b: Dictionary = beds[key]
-	b.want = db; b.p.pitch_scale = maxf(pitch, .05)
+	b.want = db; if db < -50.0 and b.name == "": return  # silent, and already stopped
+	b.p.pitch_scale = maxf(pitch, .05)
 	if b.name != name: b.name = name; b.p.stream = _loop(name); b.p.play(randf() * 3.0)
 
 func quiet() -> void:

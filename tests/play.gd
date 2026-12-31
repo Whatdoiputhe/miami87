@@ -547,6 +547,31 @@ func deeds() -> void: await _deeds(Deed.BLOWS.keys() + Deed.LONG, int(OS.get_env
 func deeds0() -> void: await _deeds(["behind_knife", "behind_hammer", "behind_hands", "behind_pistol", "sit_hands"], int(OS.get_environment("RUNS")), 20)
 func deeds1() -> void: await _deeds(["asleep_knife", "asleep_hammer", "asleep_hands", "asleep_pistol", "sit_pistol"], int(OS.get_environment("RUNS")), 21)
 func deeds2() -> void: await _deeds(["front_knife", "front_hammer", "front_hands", "front_pistol", "sit_knife"], int(OS.get_environment("RUNS")), 22)
+## Taken by the collar halfway through every kind of killing.
+func caught() -> void:
+	await fresh(); calm(); var r := RandomNumberGenerator.new(); r.seed = 5; g.auto_hold = true; var bad := 0; var done_ := 0
+	for k: String in Deed.BLOWS.keys() + Deed.LONG:
+		for how in 2:
+			if g.state != "play": await over(); await fresh()
+			g.auto_hold = true; g.sim.clock.seconds = 86400.0 + (7.3 if k.begins_with("asleep") else 3.0) * 3600.0; calm(); var id: int = await Stage.ready(g, k, r); if id < 0: continue
+			g.act_on(id, k); await frames(8 + r.randi() % 40); done_ += 1
+			if how == 0: g.ending("arrested")
+			else: g.sim.player.kills = 0; g.sim.player.wanted = false; g.sim.player.blood = 0.0; g.seized()
+			var t := 0; while t < 900 and (g.state == "scene" or t < 6): await frames(1); t += 1
+			if g.player.deed != null or g.sim.gripped != -1 or not g.player.human.deed.is_empty(): bad += 1; print("    still at it: ", k, " ", g.state)
+	ok(done_ > 20 and bad == 0, "arrested in the middle of it %d times, %d still going" % [done_, bad]); g.auto_hold = false
+## A fast drive through every neighborhood: how long the game's own work takes per frame, and whether houses are ready when he gets there.
+func ride() -> void:
+	await fresh(); calm(); var p := g.player; await put(p.st.car_pos + Vector3(2, 0, 0)); p.enter_car(); await frames(5); p.control = false; var worst := []
+	for q: Array in [["Collins", Vector3(CityMap.AVENUES[1].x + 2.2, 0, 340), Vector3(CityMap.AVENUES[1].x + 2.2, 0, -30)], ["Flagler", Vector3(-660, 0, 0), Vector3(-1080, 0, 0)], ["the west side", Vector3(-1040, 0, 440), Vector3(-1040, 0, -180)]]:
+		p.car.position = q[1]; g.world.settle(q[1]); await frames(20); var ms := []; var late := 0; var bare := 0; var way: Vector3 = (q[2] - q[1]).normalized(); var n := int(q[1].distance_to(q[2]) / (20.0 / 30.0)); p.car.rotation.y = atan2(-way.x, -way.z)
+		for i in n:
+			var t0 := Time.get_ticks_usec(); p.car.position += way * (20.0 / 30.0); p.car_v = 0.0; await get_tree().process_frame; ms.append((Time.get_ticks_usec() - t0) / 1000.0); OS.delay_usec(maxi(0, 33333 - (Time.get_ticks_usec() - t0)))
+			for room: Dictionary in g.world.rooms:
+				var d := g.world._gap(g.sim.map.buildings[room.id], p.car.position); if room.front == null and d < 70.0: late += 1
+				if room.front == null and d < 25.0: bare += 1
+		ms.sort(); worst.append(ms[int(ms.size() * .99)]); print("    %-14s %d frames, middle %.1f ms, worst hundredth %.1f, longest %.1f; plain fronts within 70 m: %.2f a frame, within 25 m: %d" % [q[0], n, ms[n / 2], ms[int(n * .99)], ms[-1], float(late) / n, bare]); ok(bare == 0, "%s is ready when he gets there" % q[0])
+	p.control = true
 func deeds3() -> void: await _deeds(["down_knife", "down_hammer", "down_hands", "down_pistol", "sit_hammer"], int(OS.get_environment("RUNS")), 23)
 func _topsy(id: int) -> float:  # both feet higher than the hips: nobody falls like that
 	var v: Dictionary = g.actors.people.get(id, {}); if v.is_empty() or v.doll == null: return -9.0
