@@ -66,8 +66,24 @@ func _send(sim: CitySim) -> bool:
 			var at: Vector3 = m.a + way * off; var d := at.distance_to(p)
 			if d > Traffic.NEAR and d < Traffic.FAR - 30.0 and d < bd and (q.pos - at).dot(way) > 0.0: bd = d; best = i; from = off
 			off += 40.0
+	var route := []
+	if best < 0: route = _from_town(sim, q.lane, p); if not route.is_empty(): best = route[0]
 	if best < 0 or not sim.traffic.spawn(r, best, from): return false
-	var c: Dictionary = sim.traffic.cars[-1]; c.type = "bus"; c.len = 11.4; c.mood = "normal"; c.v0 = .84; c.headway = 2.0; c.polite = 1.0; c.color = maxi(0, LINES.keys().find(q.name)); sim.traffic.choose_on(c); return true
+	var c: Dictionary = sim.traffic.cars[-1]; c.type = "bus"; c.len = 11.4; c.mood = "normal"; c.v0 = .84; c.headway = 2.0; c.polite = 1.0; c.color = maxi(0, LINES.keys().find(q.name)); c.route = route; sim.traffic.choose_on(c); return true
+
+## Where the avenue itself starts too close by, it comes out of a side street and turns onto it: [lane, …, the lane of the stop].
+func _from_town(sim: CitySim, goal: int, p: Vector3) -> Array:
+	var tr: Traffic = sim.traffic; var on := {goal: -1}; var todo := [goal]
+	while not todo.is_empty():
+		var i: int = todo.pop_front(); var l: Dictionary = tr.lanes[i]
+		var d: float = (l.a as Vector3).lerp(l.b, clampf(9.0 / maxf(l.len, 1.0), 0.0, 1.0)).distance_to(p)
+		if i != goal and l.len > 40.0 and d > Traffic.NEAR and d < Traffic.FAR - 30.0:
+			var out := [i]; while on[out[-1]] >= 0: out.append(on[out[-1]])
+			return out
+		for k: Dictionary in tr.links:
+			var m: Dictionary = tr.lanes[k.from]; if k.to != i or on.has(k.from) or m.sib >= 0 and not m.outer or k.kind == "left" and l.sib >= 0: continue
+			on[k.from] = i; todo.append(k.from)
+	return []
 
 func _open(sim: CitySim, c: Dictionary) -> void:
 	sim.emit("BUS", door(c), {"id": c.id, "stop": c.stop}); var r: RandomNumberGenerator = sim.rng.people

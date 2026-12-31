@@ -46,8 +46,9 @@ func ask(sim: CitySim, id: int, k: String) -> Dictionary:
 	asked.append({"who": id, "t": sim.clock.seconds, "kind": k, "yes": yes, "told": false}); if asked.size() > 60: asked.pop_front()
 	n.set_meta("asked_by", sim.clock.seconds)
 	if yes:
-		sim._release(n); n.path.clear(); n.path_i = 0; n.speed = 0.0; n.pose = ""; n.ride = {}; n.remove_meta("with"); n.remove_meta("chat"); n.knows_player = true
-		who = id; kind = k; since = sim.clock.seconds; ease = clampf(.55 + .5 * n.trust - .4 * n.fear, .3, 1.0); warned = 0; in_car = false; there = false; n.act = "led"
+		sim._release(n); n.path.clear(); n.path_i = 0; n.speed = 0.0; n.pose = ""; n.ride = {}; n.remove_meta("with"); var c := sim.manners.chatting(id); if c: sim.manners._part(sim, c)
+		n.remove_meta("gawk"); n.knows_player = true
+		who = id; kind = k; side = 0.0; crumbs = []; since = sim.clock.seconds; ease = clampf(.55 + .5 * n.trust - .4 * n.fear, .3, 1.0); warned = 0; in_car = false; there = false; n.act = "led"
 		goal = {"ride": sim.home_pos(id) if n.home >= 0 else n.pos, "walk": sim.home_pos(id), "visit": sim.home_pos(-1), "carry": sim.player.car_pos}[k]; best = _far(sim)
 	else: n.suspicion = minf(1.0, n.suspicion + (.03 if n.knows_player else .08)); n.fear = minf(1.0, n.fear + .05)
 	return {"yes": yes, "odds": o}
@@ -78,26 +79,42 @@ func part(sim: CitySim, well: bool) -> void:
 	if well: n.trust = minf(1.0, n.trust + .22); n.fear *= .8; kept += 1; sim.remember(n, "sighting", sim.player.pos, {}, .9, 0.0, -1)
 	else: n.trust = maxf(-.3, n.trust - .3); n.suspicion = minf(1.0, n.suspicion + .2)
 
-## Thirty times a second, for the one who is with him.
+## Thirty times a second, for the one who is with him. Shoulder to shoulder where there is room, in his footsteps where there is not.
+## They turn like somebody walking and they speed up like somebody walking; they never slide to where they ought to be.
+var side := 0.0              ## which side of him they have settled on
+var crumbs := []             ## where he has just walked
+var _swap := 0.0
 func walk(sim: CitySim, n: Npc, dt: float) -> void:
-	var p := sim.player; n.until = sim.clock.seconds + 600.0
-	if in_car: n.pos = p.pos; n.hidden = true; return
-	var at := p.pos; var beside := false
-	if p.speed > .5 and sim.map.building_at(p.pos) < 0:  # shoulder to shoulder, on whichever side has pavement
-		for s: float in [1.0, -1.0]:
-			var q := p.pos + Vector3(cos(p.heading), 0, -sin(p.heading)) * .85 * s + Vector3(-sin(p.heading), 0, -cos(p.heading)) * .5
-			if not beside and CityMap.kind_at(q.x, q.z) == CityMap.kind_at(p.pos.x, p.pos.z) and sim.map.building_at(q) < 0: at = q; beside = true
-	var d := n.pos.distance_to(at)
-	if beside and d < 4.0:
-		if d > .15: n.path = PackedVector3Array([n.pos, at]); n.path_i = 1; n.speed = clampf(p.speed + (d - .3) * 1.2, .2, 2.8 if n.age < 60 else 2.05); n.pose = ""; n.place = -1; return
-	if d > 2.0 and (n.path_i >= n.path.size() or n.path[-1].distance_to(p.pos) > 1.8) and int(sim.ticks / 3) % 4 == n.id % 4:
-		n.path = sim.map.route(n.pos, p.pos); n.path_i = 0; if n.path.size() > 1 and n.path[-1].distance_to(n.path[-2]) > 1.3: n.path[-1] -= (n.path[-1] - n.path[-2]).normalized() * 1.1
-		n.pose = ""
-	if d < 1.5 or n.path_i >= n.path.size():
-		n.speed = 0.0; n.path.clear(); n.path_i = 0; var v := p.pos - n.pos
-		if v.length() > .2 and not there: n.heading = lerp_angle(n.heading, atan2(-v.x, -v.z), 1.0 - exp(-4.0 * dt))
-	else: n.speed = clampf(1.2 + (d - 1.6) * .5, 1.0, 2.8 if n.age < 60 else 2.05)
-	n.place = sim.map.building_at(n.pos)
+	var p := sim.player; n.until = sim.clock.seconds + 600.0; n.path.clear(); n.path_i = 0
+	if in_car: n.pos = p.pos; n.hidden = true; crumbs = []; return
+	if crumbs.is_empty() or crumbs[0].distance_to(n.pos) > 60.0 and crumbs[0].distance_to(n.pos) < 1500.0: crumbs = Array(sim.map.route(n.pos, p.pos)); side = 0.0
+	if crumbs.is_empty() or crumbs[-1].distance_to(p.pos) > .45: crumbs.append(p.pos)
+	var gap := n.pos.distance_to(p.pos); var fwd := Vector3(-sin(p.heading), 0, -cos(p.heading)); var right := Vector3(-fwd.z, 0, fwd.x); var to := Vector3.INF; var pace := 0.0; var top := 3.6 if n.age < 60 else 2.3
+	var out := sim.map.building_at(p.pos) < 0 and sim.map.building_at(n.pos) < 0 and gap < 5.0
+	if out and p.speed > .4:
+		var free := func(s: float) -> bool: var q: Vector3 = p.pos + right * .92 * s + fwd * .3; return sim.map.building_at(q) < 0 and CityMap.kind_at(q.x, q.z) == CityMap.kind_at(p.pos.x, p.pos.z) and sim.map.barrier(p.pos, q).clear
+		if side == 0.0: var s0 := signf((n.pos - p.pos).dot(right)); s0 = s0 if s0 != 0.0 else 1.0; side = s0 if free.call(s0) else -s0 if free.call(-s0) else 0.0; _swap = 0.0
+		elif free.call(side): _swap = 0.0
+		else:
+			_swap += dt; if _swap > .9: side = 0.0  # a pole goes by between them; a wall sends them behind
+		if side != 0.0 and _swap < .25 and sim.map.barrier(n.pos, p.pos).clear:
+			var slot: Vector3 = p.pos + right * .92 * side; var along := (slot - n.pos).dot(fwd); to = slot + fwd * 1.6; pace = p.speed + along * 1.1; crumbs = [n.pos, p.pos]
+	if to == Vector3.INF:  # behind him, the way he went
+		while crumbs.size() > 1 and n.pos.distance_to(crumbs[0]) < .55: crumbs.pop_front()
+		if crumbs[0].distance_to(n.pos) > 1500.0: n.pos = crumbs[0]; crumbs.pop_front(); return  # the same elevator
+		var left: float = n.pos.distance_to(crumbs[0]); for i in crumbs.size() - 1: if crumbs[i].distance_to(crumbs[i + 1]) < 1500.0: left += crumbs[i].distance_to(crumbs[i + 1])
+		if left > 1.75 or left > 1.35 and n.speed > .3: to = crumbs[0]; pace = clampf(p.speed * .9 + (left - 1.4) * 1.1, .7, top)
+	n.pose = ""
+	if to == Vector3.INF:
+		n.speed = move_toward(n.speed, 0.0, 5.0 * dt); var v := p.pos - n.pos
+		if n.speed <= 0.0 and v.length() > .2 and not there: var a := wrapf(atan2(-v.x, -v.z) - n.heading, -PI, PI); if absf(a) > .5 or absf(a) > .04 and n.get_meta("turning", false): n.heading += clampf(a, -2.4 * dt, 2.4 * dt); n.set_meta("turning", absf(a) > .04)
+	else:
+		var d := to - n.pos; d.y = 0.0; var a := wrapf(atan2(-d.x, -d.z) - n.heading, -PI, PI); n.heading = wrapf(n.heading + clampf(a * 7.0, -4.2, 4.2) * dt, -PI, PI)
+		n.speed = move_toward(n.speed, clampf(pace, 0.0, top) * clampf(1.35 - absf(a), .0, 1.0), (2.8 if pace > n.speed else 4.0) * dt)
+	var step := Vector3(-sin(n.heading), 0, -cos(n.heading)) * n.speed * dt; var next := n.pos + step
+	if to != Vector3.INF and sim.map.building_at(next) != sim.map.building_at(n.pos) or CityMap.aloft(n.pos) or sim.map.building_at(n.pos) >= 0: next = n.pos.move_toward(Vector3(to.x, n.pos.y, to.z), n.speed * dt) if to != Vector3.INF else n.pos  # through a doorway: exactly where he went
+	if next.distance_to(p.pos) < .5 and next.distance_to(p.pos) < n.pos.distance_to(p.pos): next = n.pos
+	n.pos = next; n.place = sim.map.building_at(n.pos)
 
 ## Once a second: how it feels from the other seat, and who is looking.
 func beat(sim: CitySim, dt: float) -> void:

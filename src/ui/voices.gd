@@ -61,6 +61,7 @@ static func news(n: Npc, sim: CitySim, r: RandomNumberGenerator) -> String:
 
 static func pair(sim: CitySim, n: Npc, r: RandomNumberGenerator) -> Array:
 	var k := level(n, sim); var l: Array = PAIRS[{0: 0, 1: 0, 2: 1, 3: 2, 4: 3, 5: 0}[k]]
+	if r.randf() < [.72, .6, .5, .35, .2, .7][k]: var own := Lives.between(sim, n, r); if own: return own  # most of what people say has nothing to do with him
 	return l[r.randi() % l.size()].map(func(t: String) -> String: return fill(t, sim))
 
 static func counter(sim: CitySim, r: RandomNumberGenerator) -> String:

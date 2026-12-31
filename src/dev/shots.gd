@@ -469,3 +469,48 @@ func above(a := "-74;60;55;14") -> void:  # above:x;z;height;hour  straight down
 	var c := Camera3D.new(); add_child(c); c.position = Vector3(q[0], q[2], q[1] + (0.0 if q.size() < 5 else q[4])); c.look_at(Vector3(q[0], 0, q[1]), Vector3.FORWARD); c.fov = 70; c.far = 600; g.hud.visible = false
 	for k in 3: c.make_current(); await get_tree().process_frame
 	g.player.visible = false; c.make_current(); await snap("above_%d_%d" % [q[0], q[1]], 20); c.queue_free()
+
+## A murder in the street and everything that comes after it, looked at from a few steps away.
+func scene(what := "") -> void:
+	var q := what.split(";"); var hr := float(q[0]) if q[0] != "" else 20.5
+	await at(hr, Vector3(-14, 0, 103), 0.0); var s := g.sim; s.skip(3.0); s.player_active = false; var v: Npc = null; var goal := Vector3(float(q[1]), 0, float(q[2])) if q.size() > 2 else Vector3(-16, 0, 110)
+	for n in s.people: if n.place < 0 and not n.hidden and not n.far and (v == null or n.pos.distance_to(goal) < v.pos.distance_to(goal)): v = n
+	v.path.clear(); s.player.pos = v.pos + Vector3(1, 0, 0); for i in 5: if v.alive: s.attack(v.id, "pistol", 1.2)
+	s.player.blood = 0.0; s.player.weapon_out = false; if s.police.calls.is_empty(): s.police.call_in(s, "shooting", v.pos, v.incident, {}, "x")
+	var see := func(p: Vector3, tag: String, far := 8.0) -> void:
+		var best := Vector3.INF
+		for k in 12: var a := k * TAU / 12.0; var c: Vector3 = p + Vector3(cos(a), 0, sin(a)) * far; if s.map.building_at(c) < 0 and s.map.barrier(c, p).clear and (best == Vector3.INF or CityMap.kind_at(c.x, c.z) == "road"): best = c
+		if best == Vector3.INF: best = p + Vector3(3, 0, 3)
+		var to := p - best; g.player.place(best, atan2(-to.x, -to.z)); g.player.first = true; g.player.pitch = -.16; g.hud.hush(); await snap("sc_" + tag, 26); for id: int in g.actors.people: if g.actors.people[id].h.position.distance_to(v.pos) < 3.0: var o: Npc = s.people[id]; var w: Dictionary = g.actors.people[id]; print(tag, " ", id, " v" if o == v else "", " alive ", o.alive, " down ", o.down(), " doll ", w.doll != null, " alarm ", o.alarm, " act ", o.act, " at ", w.h.position, " ", o.pos, " gripped ", s.gripped)
+	var seen := {}
+	for i in 30 * 400:
+		s.tick(); s.player.last_stop = s.clock.seconds; g.visit = {}
+		for u: Dictionary in s.police.units:
+			if u.state == "enroute" and not seen.has("drive"):
+				var c := s.traffic.keyed(u.id); if c.get("hot", false) and c.v > 6.0 and c.pos.distance_to(v.pos) < 95.0: seen.drive = 1; await see.call(c.pos + Vector3(-sin(c.heading), 0, -cos(c.heading)) * 14.0, "drive", 9.0)
+			for k: Dictionary in u.cops:
+				if k.act == "" and k.job != "stake" and k.speed > 1.0 and not seen.has("walk"): seen.walk = 1; await see.call(k.pos, "walk", 5.0)
+				elif k.job != "" and k.trail.is_empty() and k.wait <= 0.0 and not seen.has(k.job): seen[k.job] = 1; for w in 24: s.tick()
+				if seen.get(k.job, 0) == 1 and k.job not in ["walk", "home"]: seen[k.job] = 2; await see.call(k.pos, k.job, 5.0)
+		for c: Dictionary in s.police.scenes.values(): if c.up >= 4 and not seen.has("tape"): seen.tape = 1; await see.call(c.pos, "tape", 10.0)
+		var am: Dictionary = s.police.ambulance; if am.state in ["treating", "loading"] and not seen.has(am.state) and am.since > (1.0 if am.state == "treating" else 5.0) and (am.t < 1e8 or am.state == "loading"): seen[am.state] = 1; await see.call(am.medics[0].pos, "med_" + am.state, 6.0)
+		if seen.has("loading"): break
+	print(seen)
+## The one who gets out and walks behind.
+func tail() -> void:
+	await at(16.0, Vector3(-12, 0, 65), 0.0); var s := g.sim; var inc := s.cases.open_incident("assault", s.clock.seconds - 86400.0 * 9, Vector3(-20, 0, 100), -1, 60, "knife"); s.cases.incidents[inc].reported = s.clock.seconds - 86400.0 * 8.9; s.cases.assign_case(inc, s)
+	s.shadow.begin(s, s.cases.cases.size() - 1); s.shadow.foot = {"pos": Vector3(-12, 0, 58), "heading": PI * .9, "speed": 0.0, "path": PackedVector3Array(), "i": 0, "act": "", "t": 1e6, "home": false}
+	for i in 5: await get_tree().process_frame
+	print("foot ", s.shadow.foot, " on ", s.shadow.on, " there ", s.shadow.there, " drawn ", g.actors.officers.keys()); s.shadow.foot = {"pos": g.player.position + Vector3(.3, 0, -3.6), "heading": PI * .9, "speed": 0.0, "path": PackedVector3Array(), "i": 0, "act": "", "t": 1e6, "home": false}
+	g.player.first = true; await snap("tail", 20); print(s.shadow.foot, " ", g.actors.officers.keys()); s.shadow.foot.act = "smoke"; await snap("tail2", 60)
+## Eight people standing about, looked at three times, some seconds apart.
+func idles(act_ := "") -> void:
+	await at(15.0, Vector3(-15, 0, 118), 0.0); g.set_process(false); var row := []; var root := Node3D.new(); g.add_child(root)
+	for k in 8:
+		var h := Human.new(); h.dress(Wardrobe.of(g.sim, g.sim.people[k * 7 + 3], "")) if false else h.dress({"body": ["m_tee", "f_tank", "m_guayabera", "f_blouse", "m_suit", "f_dress", "m_jacket", "f_tee"][k], "head": ["m_short", "f_long", "m_slick", "f_perm", "m_glasses", "f_bob", "m_mullet", "f_bun"][k], "top": "c8a070"}); root.add_child(h)
+		h.position = Vector3(-18.3 + k * .95, .0, 112.5); h.position.y = StreetArt.ground(h.position); h.rotation.y = PI; h.habit = k; h.act(act_); row.append(h)
+	g.player.visible = false; g.player.cam.global_position = Vector3(-15, 1.45, 118.6); var c := Camera3D.new(); g.add_child(c); c.position = Vector3(-15, 1.35, 118.4); c.fov = 46; c.current = true
+	for q in 3:
+		for i in 200: for h: Human in row: h.animate(1.0 / 30.0, 0.0)
+		c.current = true; g.hud.hush(); await snap("idle_%s%d" % [act_, q], 2)
+	root.queue_free(); g.set_process(true)

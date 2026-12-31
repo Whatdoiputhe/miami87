@@ -184,7 +184,10 @@ func _pick(eye: Vector3) -> void:
 			people[id] = v
 			h.stepped.connect(func(_l: bool) -> void:
 				if h.position.distance_to(_ear()) < 16.0: steps += 1; Sound.step(StreetArt.surface(map, h.position), h.position, -15.0 + minf(v.speed, 5.0) * 1.6, sim.weather.wetness))
-			if n.down(): _fall(id, v, Vector3.ZERO); for i in 260: v.doll.step(); if v.doll.asleep: break
+			if n.down():
+				_fall(id, v, Vector3.ZERO)
+				for i in 260: v.doll.step(); if v.doll.asleep: break
+				v.doll.pose()  # already lying there when he comes into sight
 
 func _ear() -> Vector3:
 	var c := get_viewport().get_camera_3d(); return c.global_position if c else Vector3.ZERO
@@ -473,6 +476,7 @@ func _police(dt: float, eye: Vector3) -> void:
 	var here := {}
 	for u: Dictionary in sim.police.units:
 		for k: Dictionary in u.cops: if k.pos.distance_to(eye) < 150.0: var id := "%d/%d" % [u.id, k.i]; here[id] = true; _officer(id, k, u, dt)
+	if sim.shadow.on and not sim.shadow.foot.is_empty() and sim.shadow.foot.pos.distance_to(eye) < 150.0: here["tail"] = true; _officer("tail", sim.shadow.foot, {}, dt)
 	for k: Dictionary in sim.police.ambulance.medics: if k.pos.distance_to(eye) < 150.0: var id := "m%d" % k.i; here[id] = true; _officer(id, k, {}, dt)
 	for id: String in officers.keys(): if not here.has(id): officers[id].queue_free(); officers.erase(id)
 	_gurney(); _tape(eye)
@@ -480,8 +484,9 @@ func _police(dt: float, eye: Vector3) -> void:
 func _officer(id: String, k: Dictionary, u: Dictionary, dt: float) -> void:
 	var medic := u.is_empty(); var fresh := not officers.has(id)
 	if fresh:
-		var n: int = k.of * 2 + k.i; var h := Human.new(); add_child(h); var look := {"body": "m_cop", "head": "m_cop", "skin": ["d59f7c", "7a4c32", "c48a62", "5a3522", "e0b08e"][n % 5], "top": "c9c2a8", "top2": "3a3a30", "bottom": "2c3a2c", "hair": ["241a14", "4a3422", "15110e"][n % 3], "shoe": "0e0e0e", "height": 1.74 + .03 * (n % 5)}
+		var n: int = k.get("of", 1) * 2 + k.get("i", 0); var h := Human.new(); add_child(h); var look := {"body": "m_cop", "head": "m_cop", "skin": ["d59f7c", "7a4c32", "c48a62", "5a3522", "e0b08e"][n % 5], "top": "c9c2a8", "top2": "3a3a30", "bottom": "2c3a2c", "hair": ["241a14", "4a3422", "15110e"][n % 3], "shoe": "0e0e0e", "height": 1.74 + .03 * (n % 5)}
 		if medic: look.merge({"body": "m_tee", "head": ["m_short", "m_mullet", "m_slick", "m_glasses"][n % 4], "top": "e8e6e0", "top2": "e8e6e0", "bottom": "26304a"}, true)
+		if id == "tail": look.merge({"body": "m_guayabera", "head": "m_glasses", "top": "a8987a", "top2": "8a7a60", "bottom": "4a4238", "badge": false}, true)
 		h.dress(look); h.position = Vector3(k.pos.x, StreetArt.ground(k.pos) if k.pos.y < .5 else k.pos.y, k.pos.z); h.rotation.y = k.heading; officers[id] = h; h.weapon = "hands"; h.set_meta("gun", Player.grip(h)); h.habit = n
 		h.stepped.connect(func(_l: bool) -> void: Sound.step(StreetArt.surface(map, h.position), h.position, -10.0, sim.weather.wetness))
 	var h: Human = officers[id]; var before := h.position; var on: bool = CityMap.aloft(k.pos) or k.pos.y > .5

@@ -11,6 +11,7 @@ var env := Environment.new()
 var sky_mat := ShaderMaterial.new()
 var sun := DirectionalLight3D.new()
 var rooms: Array[Dictionary] = []    ## per building: {id, far, front, inside, doors, lights...}; most of it only exists near the player
+var ajar := {}      ## Locks.key -> how far somebody is holding it, whoever walks up to it
 var doors: Array[Dictionary] = []    ## every door leaf standing right now
 var lamps: Array[OmniLight3D] = []
 var _posts_on := true
@@ -558,6 +559,7 @@ func update(dt: float, eye: Vector3, walkers: Array) -> void:
 		for k in walkers.size():
 			var p: Vector3 = walkers[k]
 			if p.distance_squared_to(q.pos) < 2.4 and (q.swing > .3 or _built(q) and warden.call(q, p) if k == 0 else true): q.want = 1.0; break
+		if not ajar.is_empty(): q.want = ajar.get(Locks.key(q.b, q.unit), q.want)
 	for q in doors:
 		if q.swing == q.want: continue
 		if q.swing == 0.0 and q.pos.distance_squared_to(eye) < 200.0: Sound.at("door_open", q.pos, -14.0)

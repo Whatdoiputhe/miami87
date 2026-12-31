@@ -60,7 +60,7 @@ func load_city(from := {}) -> void:
 	dread = Dread.new(); world.add_child(dread); dread.setup(sim)
 	above = Above.new(); world.add_child(above); above.setup(sim); actors.above = above; scape = Scape.new(); scape.g = self
 	player.struck.connect(_struck); player.fired.connect(_bang); player.crashed.connect(func(_v: float) -> void: pass)
-	sim.event.connect(_event); story.g = self; street.g = self; opened = {}
+	sim.event.connect(_event); story.g = self; street.g = self; opened = {}; doorstep = Doorstep.new(); doorstep.g = self
 	world.warden = _may_open
 	_settings(); hud.sub.text = ""
 
@@ -155,7 +155,7 @@ func _process(dt: float) -> void:
 	if night and state == "scene": night.tick(dt)
 	if state == "play":
 		if sim.held >= 0 and (sim.people[sim.held].alarm != "" or sim.people[sim.held].down()): hud.close()
-		_look()
+		doorstep.step(dt); _look()
 		_keys()
 		_law(dt)
 		story.update(dt); street.update(dt); scape.ones(dt); scape.close(dt)
@@ -358,6 +358,7 @@ func _look() -> void:
 		if not chance.is_empty(): hud.prompt.text += ("\n" if hud.prompt.text != "" else "") + "%s   %s%s" % [Settings.key_name("deed"), Deed.label(chance.kind), "  (hold)" if chance.kind in Deed.LONG else ""]
 
 ## --- doors ---
+var doorstep := Doorstep.new()
 var opened := {}   ## doors he has pushed open himself
 func _may_open(d: Dictionary, _p: Vector3) -> bool:
 	if state == "title" or auto and all_open: return true
@@ -371,6 +372,7 @@ func _doorstep(here: Vector3) -> void:
 	for k: String in opened.keys():
 		var b := sim.map.buildings[int(k.get_slice("/", 0))]; if absf(b.door.x - CityMap.ground(here).x) + absf(b.door.z - CityMap.ground(here).z) > 60.0: opened.erase(k)
 	for d: Dictionary in world.doors:
+		if doorstep.phase not in ["", "shut"] and doorstep.d.pos == d.pos: continue
 		if d.swing > .2 or absf(d.pos.x - here.x) > 1.7 or absf(d.pos.z - here.z) > 1.7 or _may_open(d, here): continue
 		var b := sim.map.buildings[d.b]; if b.kind != "apts" or d.pos.distance_to(here) > 1.7: continue
 		var q := CityMap.to_local(b, here); if d.unit >= 0 and sim.map.unit_at(b, here) == d.unit: opened[Locks.key(d.b, d.unit)] = true; continue  # from the inside there is a latch
@@ -405,17 +407,12 @@ func listen(d: Dictionary) -> void:
 
 func knock(d: Dictionary) -> void:
 	Sound.at("knock", d.pos, 0.0); var res := sim.locks.knock(sim, d.b, d.unit); var n: Npc = res.who
-	await wait(1.6)
-	if state != "play" or n == null and res.how != "empty": return
-	if n: Sound.voice(n.sex, d.pos, -8.0)
-	var late := sim.clock.hour() > 21.5 or sim.clock.hour() < 7.5; var fear := n.fear if n else 0.0
+	await wait(1.2)
+	if state != "play": return
 	match res.how:
-		"open":
-			sim.answer(n); hud.say(n.first_name() if n.knows_player else "Someone", ["Coming, coming." if not late else "Who... hold on.", "Just a minute."][randi() % 2], 2.0)
-		"chain": hud.say("Through the gap", ["Yes? What is it?", "Do I know you?", "If it's about the rent, he's not here."][randi() % 3] if fear < .4 else "The chain stays on. What do you want?")
-		"through": hud.say("Through the door", "Who is it?" if fear < .3 else ["I'm not opening this door.", "Go away. I'm calling somebody.", "My husband is right here. He's right here."][randi() % 3])
-		"silence": hud.say("", "The light under the door goes out." if late else "A board creaks. Nobody says anything.", 3.0)
+		"silence": hud.say("", "The light under the door goes out." if sim.clock.hour() > 21.5 or sim.clock.hour() < 7.5 else "A board creaks. Nobody says anything.", 3.0)
 		"empty": hud.say("", "Nobody comes.", 2.5)
+		_: doorstep.begin(d, res)
 
 func rap(d: Dictionary) -> void:
 	Sound.at("knock", d.pos, 0.0); var res := sim.lure.rap(sim, d.b, d.unit); await wait(2.2)
@@ -478,28 +475,50 @@ func elevator(b: Dictionary, up: bool) -> void:
 	if with_ < 0 and not sim.police.pursuing and randf() < .3: hud.say("", RIDERS[randi() % RIDERS.size()])
 
 ## --- people ---
+var _asked := {}           ## what has been said in this conversation
 func talk(id: int) -> void:
 	var n := sim.people[id]; var p := sim.player
 	if id == sim.lure.who: led_menu(id); return
-	_hold(); actors.talking = id; sim.held = id; player.pose = "" if player.first else "talk"
+	_hold(); actors.talking = id; sim.held = id; player.pose = "" if player.first else "talk"; _asked = {}
 	var first := not p.talked.has(str(id)); var last: float = p.talked.get(str(id), -1.0)
 	p.talked[str(id)] = sim.clock.seconds
-	var l := Talk.hello(n, sim, talk_r, last)
+	var l := Talk.hello(n, sim, talk_r, last); var b := Lives.book(sim, n); b.n += 1
+	if l[1] == "" and _easy(n) and talk_r.randf() < .30 + .35 * n.social: var o := Lives.opener(sim, n, talk_r); if o != "": l[0] = o
 	Sound.voice(n.sex, n.pos + Vector3(0, 1.6, 0), 0.0)
 	hud.hush(); hud.say(n.first_name(), l[0], 0.0, l[1])
 	n.trust = minf(1.0, n.trust + (.10 if first else .02)); n.knows_player = n.knows_player or not first or n.trust > .15
 	p.stability = minf(1.0, p.stability + (.012 if first else .002)); p.stress = maxf(0.0, p.stress - .02)
 	_talk_menu(id)
 
+## In a mood to tell a stranger anything at all.
+func _easy(n: Npc) -> bool: return n.grief < .15 and sim.player.blood < .3 and (n.fear < .5 or n.knows_player and n.fear < .75)
+
+## Nobody stands on a pavement for ever: the talkative last longer, and so do friends.
+func _patience(n: Npc) -> int: return 2 + int(4.0 * n.social + 4.0 * n.trust - 2.5 * n.fear * float(not n.knows_player))
+
 func _talk_menu(id: int) -> void:
-	var n := sim.people[id]
-	var again := func(line: String) -> Callable: return func() -> void:
-		hud.hush(); hud.say(n.first_name(), line); if actors.people.has(id): Sound.voice(n.sex, actors.people[id].h.position + Vector3(0, 1.6, 0), 0.0)
-		player.pose = "" if player.first else "talk"; actors.talking = id; sim.held = id; _talk_menu(id)
-	hud.choose(n.name if n.trust > 0.0 else "Stranger", [{"text": "\"What's the news?\"", "fn": again.call(Talk.news(n, sim, talk_r))}, {"text": "\"See anything strange lately?\"", "fn": again.call(Talk.saw(n, sim))},
-		{"text": "\"How have you been?\"" if n.trust > .2 else "\"What do you do?\"", "fn": again.call(Talk.how(n, sim, talk_r) if n.trust > .2 else Talk.does(n, sim, talk_r))}, {"text": "\"You live around here?\"", "fn": func() -> void: again.call(Talk.home(n, sim, talk_r)).call(); if n.fear > .3: n.suspicion = minf(1.0, n.suspicion + .04)},
-		{"text": "Give a dollar", "off": n.job != "homeless" or sim.player.money < 1.0, "fn": func() -> void: sim.player.pay(1.0); n.trust = minf(1.0, n.trust + .2); sim.player.stability = minf(1.0, sim.player.stability + .02); hud.say(n.first_name(), "God bless you. I mean it.")}]
-		+ ([{"text": "Ask them to come along", "fn": ask_along.bind(id)}] if Lure.ASKS.keys().any(func(k: String) -> bool: return sim.lure.may(sim, n, k)) else []) + [{"text": "Leave them be"}])
+	var n := sim.people[id]; var o := []
+	var ask := func(key: String, text: String, line: Callable) -> void:
+		if not _asked.has(key): o.append({"text": text, "fn": func() -> void: _asked[key] = true; _answer(id, line.call())})
+	if _easy(n): for q: Array in Lives.asks(sim, n, _asked, talk_r).slice(0, 3): ask.call(q[0], q[0], q[1])
+	if n.trust > .2: ask.call("how", "\"How have you been?\"", func() -> String: var l := Lives.opener(sim, n, talk_r) if _easy(n) and talk_r.randf() < .7 else ""; return l if l != "" else Talk.how(n, sim, talk_r))
+	else: ask.call("do", "\"What do you do?\"", func() -> String: return Talk.does(n, sim, talk_r))
+	ask.call("news", "\"What's the news?\"", func() -> String: return Talk.news(n, sim, talk_r))
+	ask.call("saw", "\"See anything strange lately?\"", func() -> String: return Talk.saw(n, sim))
+	ask.call("home", "\"You live around here?\"", func() -> String: n.suspicion = minf(1.0, n.suspicion + .04 * float(n.fear > .3)); return Talk.home(n, sim, talk_r))
+	if not _asked.has("tell") and _easy(n):
+		var t: Array = Lives.TELL[(id + sim.clock.day_index()) % Lives.TELL.size()]; ask.call("tell", t[0], func() -> String: n.trust = minf(1.0, n.trust + .03); return t[1][(id * 7 + sim.clock.day_index()) % t[1].size()])
+	if n.job == "homeless" and not _asked.has("dollar"): o.append({"text": "Give a dollar", "off": sim.player.money < 1.0, "fn": func() -> void: _asked["dollar"] = true; sim.player.pay(1.0); n.trust = minf(1.0, n.trust + .2); sim.player.stability = minf(1.0, sim.player.stability + .02); _answer(id, "God bless you. I mean it.")})
+	if Lure.ASKS.keys().any(func(k: String) -> bool: return sim.lure.may(sim, n, k)): o.append({"text": "Ask them to come along", "fn": ask_along.bind(id)})
+	o.append({"text": "Leave them be"}); hud.choose(n.name if n.trust > 0.0 else "Stranger", o)
+
+func _answer(id: int, line: String) -> void:
+	var n := sim.people[id]; hud.hush(); if line == "": line = Talk.fresh(Talk.HOW, talk_r)
+	if actors.people.has(id): Sound.voice(n.sex, actors.people[id].h.position + Vector3(0, 1.6, 0), 0.0)
+	n.trust = minf(1.0, n.trust + .008); _asked["_"] = int(_asked.get("_", 0)) + 1
+	if int(_asked["_"]) > _patience(n):  # they have somewhere to be
+		hud.say(n.first_name(), line + "  " + Talk.fresh(Lives.DONE, talk_r), 7.0); return
+	hud.say(n.first_name(), line); player.pose = "" if player.first else "talk"; actors.talking = id; sim.held = id; _talk_menu(id)
 
 func ask_along(id: int) -> void:
 	_hold(); var n := sim.people[id]; actors.talking = id; sim.held = id; var o := []
@@ -810,7 +829,7 @@ func guest_in(look: Dictionary, age := 45, door := false) -> void:
 	guest_out(); guest = Human.new(); add_child(guest); guest.dress(look); guest.elderly = 1.0 if age > 72 else .4 if age > 62 else 0.0; guest.habit = 1
 	var at := Vector3.INF
 	if door and story.at_home():
-		var b: Dictionary = sim.map.buildings[sim.player.home]; var u: Dictionary = b.plan.units[sim.player.unit]; var q: Vector2 = u.door + u["in"] * .55; var me2: Vector2 = u.door + u["in"] * 1.95
+		var b: Dictionary = sim.map.buildings[sim.player.home]; var u: Dictionary = b.plan.units[sim.player.unit]; var q: Vector2 = u.door - u["in"] * .22; var me2: Vector2 = u.door + u["in"] * 1.25; world.ajar[Locks.key(b.id, p_unit())] = 1.0
 		at = CityMap.local(b, q.x, q.y); var me := CityMap.local(b, me2.x, me2.y); player.place(me, atan2(-(at.x - me.x), -(at.z - me.z))); player.pitch = -.04
 	else:
 		at = player.position + player.forward() * 1.6; var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(player.position + Vector3(0, 1, 0), at + player.forward() * .3 + Vector3(0, 1, 0), 1))
@@ -819,7 +838,9 @@ func guest_in(look: Dictionary, age := 45, door := false) -> void:
 	var l := 2 if sim.map.building_at(at) >= 0 else 1; guest.body_mesh.layers = l; guest.head_mesh.layers = l; guest.act("talk"); guest.animate(.01, 0.0)
 
 func guest_out() -> void:
-	if guest: guest.queue_free(); guest = null
+	if guest: guest.queue_free(); guest = null; world.ajar.erase(Locks.key(sim.player.home, p_unit()))
+
+func p_unit() -> int: return sim.player.unit
 
 func _release_soon() -> void:
 	_closed()
@@ -946,7 +967,7 @@ func unload() -> void:
 
 ## --- the law ---
 func _event(kind: String, pos: Vector3, data: Dictionary) -> void:
-	if sim.years.passing and kind in ["SCREAM", "WOKE", "WHO", "SURPRISED", "INTRUDER", "PURSUIT", "PURSUIT_LOST", "POLICE_ARRIVE", "NOTICED", "LURE", "DOG", "VIGIL", "FUNERAL", "CHECKPOINT", "HOUSE_SHOT", "CLOCKED", "SLIPPED", "UNWATCHED", "BUS", "BUS_GO"]: return
+	if sim.years.passing and kind in ["SCREAM", "WOKE", "WHO", "SURPRISED", "INTRUDER", "PURSUIT", "PURSUIT_LOST", "POLICE_ARRIVE", "CAR_DOOR", "RADIO", "POLICE_KNOCK", "UNFOUNDED", "NOTICED", "LURE", "DOG", "VIGIL", "FUNERAL", "CHECKPOINT", "HOUSE_SHOT", "CLOCKED", "SLIPPED", "UNWATCHED", "BUS", "BUS_GO"]: return
 	match kind:
 		"BODY_FOUND": scape.found(pos)
 		"SCREAM": Sound.at("scream_f" if data.sex == 1 else "scream_m", pos + Vector3(0, 1.6, 0), 4.0, 1.0, 14.0)
@@ -967,6 +988,10 @@ func _event(kind: String, pos: Vector3, data: Dictionary) -> void:
 		"PURSUIT": hud.say("Police", "You! Stay where you are!"); Sound.at("squelch", pos, 0.0)
 		"PURSUIT_LOST": hud.say("", "No footsteps. No radio. Just me breathing.")
 		"NOTICED", "DOG", "HOUSE_SHOT", "VIGIL", "FUNERAL", "CHECKPOINT", "CANVASS", "CLOCKED", "SLIPPED", "WATCHED", "UNWATCHED", "BUS", "BUS_GO": street.event(kind, pos, data)
+		"CAR_DOOR": if pos.distance_to(sim.player.pos) < 45.0: Sound.at("car_door", pos + Vector3(0, .9, 0), -6.0, randf_range(.94, 1.06))
+		"RADIO": if pos.distance_to(sim.player.pos) < 30.0: Sound.at("squelch", pos + Vector3(0, 1.3, 0), -9.0); if data.get("say", "") != "": hud.say("Police radio", data.say, 4.0)
+		"POLICE_KNOCK": Sound.at("knock", pos + Vector3(0, 1.4, 0), 0.0); if pos.distance_to(sim.player.pos) < 22.0: hud.say("Officer", ["Beach Police. Anybody home?", "Police. We had a call about some noise.", "Police. Could somebody come to the door?"][randi() % 3], 3.5)
+		"UNFOUNDED": if pos.distance_to(sim.player.pos) < 26.0: hud.say("Officer", ["Nothing here. Mark it unfounded.", "Quiet as anything. Show us clear.", "Somebody's television, probably. We're clear."][randi() % 3], 4.0)
 		"POLICE_ARRIVE": if pos.distance_to(sim.player.pos) < 60.0: Sound.at("squelch", pos, -2.0)
 
 func _law(dt: float) -> void:
@@ -1001,7 +1026,7 @@ func stopped() -> void:
 	hud.say("Officer", "Hold on there. You fit somebody's description." if why == "description" else "In a hurry?"); Sound.voice(0, player.position + player.forward() * 2.0, 0.0)
 	var name_taken := func(q: float) -> void:
 		if not sim.cases.incidents.is_empty(): sim.cases.add_evidence("field", q, sim.clock.seconds, p.pos, sim._recent_incident(p.pos) if sim._recent_incident(p.pos) >= 0 else sim.cases.incidents.size() - 1, "an officer's field card", {"who": -1})
-	hud.choose("A flashlight in your eyes", [{"text": "\"Just walking home.\"", "fn": func() -> void: if found != "": hud.say("Officer", "What is that on your %s?" % ("shirt" if found == "blood" else "belt")); sim.police.begin_pursuit(sim, found) else: name_taken.call(.5); p.stress = minf(1.0, p.stress + .1); hud.say("Officer", "Walk faster. It's not a night for it.")},
+	hud.choose("A flashlight in your eyes" if sim.clock.daylight() < .4 else "An officer, in front of you", [{"text": "\"Just walking home.\"", "fn": func() -> void: if found != "": hud.say("Officer", "What is that on your %s?" % ("shirt" if found == "blood" else "belt")); sim.police.begin_pursuit(sim, found) else: name_taken.call(.5); p.stress = minf(1.0, p.stress + .1); hud.say("Officer", "Walk faster. It's not a night for it.")},
 		{"text": "Give your name and address", "fn": func() -> void: name_taken.call(.7); hud.say("Officer", "All right. I'll write it down.") if found == "" else sim.police.begin_pursuit(sim, found)}, {"text": "Run", "fn": func() -> void: name_taken.call(.9); sim.police.begin_pursuit(sim, "running")}], "He has one hand on his belt.", false)
 
 ## The second time and the third time are not the same conversation.

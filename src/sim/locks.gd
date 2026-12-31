@@ -65,8 +65,13 @@ func knock(sim: CitySim, b: int, unit: int) -> Dictionary:
 	var how := "open" if r > worry else "chain" if r > worry * .62 else "through" if r > worry * .3 else "silence"
 	if late and how != "open" and a[0] > 1 and sim.rng.people.randf() < .25 + best.fear * .8:
 		sim.remember(best, "prowler", p.pos, Senses.observe(sim.rng.witness, p.attrs(), .3 if how == "chain" else .1, .4, false, .4), .4, .4, -1); best.call_kind = "suspicious"; best.call_pos = p.pos; best.alarm = "call"; best.alarm_t = 0.0; how = "through"
-	if how == "open": welcome[k] = now + 1500.0
 	return {"how": how, "who": best}
+
+## Whether somebody lets him over the sill. A telephone is easier to ask for than a chair.
+func let_in(sim: CitySim, n: Npc, phone: bool) -> bool:
+	var p := sim.player; if p.blood > .12 or p.weapon_out: return false
+	var h := sim.clock.hour(); var late := h > 21.5 or h < 7.5
+	return sim.rng.people.randf() < (.34 if phone else .10) + 1.0 * n.trust + (.14 if n.knows_player else 0.0) + .25 * (n.social - .5) - 1.1 * n.fear - (.30 if late else 0.0) - .4 * sim.media.ways.home
 
 ## A shoulder or a claw hammer against a wooden door. Returns true once it gives.
 func force(sim: CitySim, b: int, unit: int, tool: bool) -> bool:

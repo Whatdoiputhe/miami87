@@ -145,9 +145,11 @@ func tick() -> void:
 	weather.step(clock, rng.weather, gs)
 	for i in range(ticks % 3, people.size(), 3):  # people streets away are thought about eight times less often
 		var n := people[i]
+		if i == lure.who and n.alarm == "": continue
 		if n.far and n.alarm == "" and n.wounds.is_empty():
 			if (i / 3 + ticks / 3) % 8 == 0: _person(n, TICK * 24.0)
 		else: _person(n, TICK * 3.0)
+	if lure.who >= 0 and people[lure.who].alarm == "": _person(people[lure.who], TICK)  # step for step with him
 	if ticks % 15 == 0: _reach()
 	if ticks % 30 == 0: unease.beat(self, TICK * 30.0); lure.beat(self, TICK * 30.0); if player.seat >= 0: _seated()
 	if shadow.on: shadow.step(self, TICK)
@@ -542,7 +544,7 @@ func _walk(n: Npc, dt: float) -> void:
 		if d > .02: n.heading = lerp_angle(n.heading, atan2(-to.x, -to.z), 1.0 - exp(-9.0 * dt))
 		if n.alarm == "" and _at_curb(n, to):
 			n.speed = maxf(n.speed, .01); n.set_meta("wait", true); return
-		n.remove_meta("wait")
+		if n.has_meta("wait"): n.remove_meta("wait")
 		if d <= left: n.pos = g; left -= d; n.path_i += 1
 		else: n.pos += (g - n.pos) * (left / d); left = 0.0
 	if n.path_i >= n.path.size():
@@ -561,16 +563,23 @@ func _walk_on(n: Npc, dt: float) -> void:
 		if d <= left: n.pos = n.path[n.path_i]; left -= d; n.path_i += 1
 		else: n.pos += (n.path[n.path_i] - n.pos) * (left / d); left = 0.0
 
+## The curbs, by the metre: which street or avenue one is standing at the edge of, if any.
+static var _curb_x := {}; static var _curb_z := {}
+static func _curbs() -> void:
+	for s: Dictionary in CityMap.STREETS: for q in range(floori(s.z - CityMap.STREET_W * .5 - 1.9), floori(s.z + CityMap.STREET_W * .5 + 1.9) + 1): if not _curb_z.has(q): _curb_z[q] = []; _curb_z[q].append(s)
+	for a: Dictionary in CityMap.AVENUES: for q in range(floori(a.x - a.w * .5 - 1.9), floori(a.x + a.w * .5 + 1.9) + 1): if not _curb_x.has(q): _curb_x[q] = []; _curb_x[q].append(a)
+
 func _at_curb(n: Npc, to: Vector3) -> bool:
 	if n.far or n.act == "board": return false
-	for s in CityMap.STREETS:
+	if _curb_z.is_empty(): _curbs()
+	if absf(to.z) > .08: for s: Dictionary in _curb_z.get(floori(n.pos.z), []):
 		var dz: float = n.pos.z - s.z
-		if n.pos.x > s.x0 - 30.0 and n.pos.x < s.x1 and absf(dz) < CityMap.STREET_W * .5 + 1.9 and absf(dz) > CityMap.STREET_W * .5 and to.z * dz < -1.0:
+		if to.z * dz < -1.0 and absf(dz) < CityMap.STREET_W * .5 + 1.9 and absf(dz) > CityMap.STREET_W * .5 and n.pos.x > s.x0 - 30.0 and n.pos.x < s.x1:
 			for c: Dictionary in traffic.cars:
 				if absf(c.pos.z - s.z) < CityMap.STREET_W * .5 and c.v > 1.0 and absf(c.pos.x - n.pos.x) < 20.0 and (n.pos.x - c.pos.x) * -sin(c.heading) > -2.0: return true
-	for a in CityMap.AVENUES:
+	if absf(to.x) > .08: for a: Dictionary in _curb_x.get(floori(n.pos.x), []):
 		var dx: float = n.pos.x - a.x
-		if absf(dx) < a.w * .5 + 1.9 and absf(dx) > a.w * .5 and to.x * dx < -1.0:
+		if to.x * dx < -1.0 and absf(dx) < a.w * .5 + 1.9 and absf(dx) > a.w * .5:
 			for c: Dictionary in traffic.cars:
 				if absf(c.pos.x - a.x) < a.w * .5 and c.v > 1.0 and absf(c.pos.z - n.pos.z) < 24.0 and (n.pos.z - c.pos.z) * -cos(c.heading) > -2.0: return true
 	return false
@@ -683,8 +692,9 @@ func disturb(kind: String, pos: Vector3, db: float, incident: int, by_player: bo
 ## Everybody who heard it and thought it was trouble waits for somebody else to ring. So one or two do, or nobody.
 func _who_rings(kind: String, pos: Vector3, ears: Array, incident := -1) -> void:
 	var r: RandomNumberGenerator = rng.witness; var worry := 0.0; var most := 0.0
-	for c: Array in ears: worry += c[0].fear * .5 + c[0].civic * .5
-	var odds: float = {"gunshot": .86, "break_in": .6, "scream": .42, "struggle": .07}.get(kind, .02) * (1.0 - exp(-ears.size() / 5.0)) * clampf(.62 + .8 * worry / ears.size(), .5, 1.35)
+	var here := map.building_at(pos); var heard := 0.0  # next door, through a wall, nobody mistakes it for a truck
+	for c: Array in ears: worry += c[0].fear * .5 + c[0].civic * .5; heard += 3.0 if here >= 0 and c[0].place == here and kind in ["gunshot", "break_in"] else 1.0
+	var odds: float = {"gunshot": .86, "break_in": .6, "scream": .42, "struggle": .07}.get(kind, .02) * (1.0 - exp(-heard / 5.0)) * clampf(.62 + .8 * worry / ears.size(), .5, 1.35)
 	if incident >= 0:  # the second scream changes few minds that the first one did not
 		var inc: Dictionary = cases.incidents[incident]; var before: int = inc.get("ears_" + kind, 0); inc["ears_" + kind] = before + 1; if before > 0: odds *= .2
 	for go in 3:
@@ -786,8 +796,8 @@ func footfall(db: float) -> void:
 
 ## Somebody comes to the door and stands in it.
 func answer(n: Npc) -> void:
-	var b := map.buildings[n.home]; var u: Dictionary = b.plan.units[n.unit]; var at: Vector2 = u.door + u["in"] * .62
-	_release(n); n.act = "door"; n.pose = ""; n.until = clock.seconds + 1100.0; n.path = map.route(n.pos, CityMap.local(b, at.x, at.y)); n.path_i = 0; n.speed = 1.3
+	var b := map.buildings[n.home]; var u: Dictionary = b.plan.units[n.unit]; var at: Vector2 = u.door + u["in"] * .95
+	_release(n); n.act = "door"; n.pose = ""; n.hidden = false; n.set_meta("aim", [-1, -1]); n.until = clock.seconds + 1100.0; n.path = map.route(n.pos, CityMap.local(b, at.x, at.y)); n.path_i = 0; n.speed = 1.3
 
 func _alarmed(n: Npc, dt: float) -> void:
 	n.alarm_t += dt

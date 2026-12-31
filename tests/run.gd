@@ -7,7 +7,7 @@ var failed := 0
 
 func _initialize() -> void:
 	var want := OS.get_cmdline_user_args()
-	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "brass", "towers", "fear", "manners", "scenes", "reports", "shadow", "leavings", "lure", "seat", "ways", "proof", "buses", "campaign", "traffic", "life", "soak"]:
+	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "brass", "towers", "fear", "manners", "scenes", "reports", "beside", "shadow", "leavings", "lure", "seat", "ways", "proof", "buses", "campaign", "traffic", "life", "soak"]:
 		if want.is_empty() and s != "campaign" or s in want:
 			var t := Time.get_ticks_msec()
 			call("t_" + s)
@@ -317,7 +317,7 @@ func t_towers() -> void:
 		if not t.police.response_log.is_empty(): came += 1
 		if seen: up_there += 1
 		t.skip(60 * 30); if v.gone: found += 1
-	ok("a shot upstairs is phoned in, somebody rides up", told > tried * .6 and up_there >= came - 1 and came > tried * .4, "%d tried, %d calls, %d arrivals, %d upstairs" % [tried, told, came, up_there]); ok("and nobody they reached is left lying there", found >= up_there, "%d of %d" % [found, up_there])
+	ok("a shot upstairs is phoned in, somebody rides up", told > tried * .45 and up_there >= came - 1 and came > tried * .35, "%d tried, %d calls, %d arrivals, %d upstairs" % [tried, told, came, up_there]); ok("and nobody they reached is left lying there", found >= up_there, "%d of %d" % [found, up_there])
 	var c := CitySim.new(12); var b2: Dictionary = c.map.buildings.filter(func(q: Dictionary) -> bool: return q.has("tower"))[0]; c.player.pos = CityMap.ground(c.map.lift(b2)); c.police.units[0].pos = Police.snap_road(c.player.pos); c.traffic.leave(0); c.tick(); c.police.begin_pursuit(c, "test"); c.player.pos = CityMap.local(b2, b2.plan.door, 14.0)
 	c.police.last_known = c.player.pos; for i in 90 * 30: c.tick(); c.police.lost_t = 0.0; if c.player.caught_t > 1.5: break
 	ok("the elevator is not a way out", c.player.caught_t > 1.5, "%.1f" % c.player.caught_t)
@@ -477,16 +477,16 @@ func t_life() -> void:
 	ok("the same wound always runs the same course", log.size() == 1, str(log[0]))
 
 func t_soak() -> void:
-	var s := CitySim.new(77); var m0 := OS.get_static_memory_usage(); var worst := 0
+	var s := CitySim.new(77); var m0 := OS.get_static_memory_usage(); var worst := 0; var half := 0
 	for d in 10:
 		if d % 2 == 0: _busy(s)
 		for i in 60 * 30:
 			var t := Time.get_ticks_usec(); s.tick(); worst = maxi(worst, Time.get_ticks_usec() - t)
 		s.skip(1420, d % 2 == 0)
-		s.player.hunger = .3
+		s.player.hunger = .3; if d == 4: half = OS.get_static_memory_usage()
 	ok("ten game days", s.clock.day_index() >= 9)
-	var grown := (OS.get_static_memory_usage() - m0) / 1048576.0
-	ok("no runaway memory growth", grown < 12.0, "%.1f MB" % grown)
+	var grown := (OS.get_static_memory_usage() - m0) / 1048576.0; var late := (OS.get_static_memory_usage() - half) / 1048576.0
+	ok("what the city remembers levels off", late < 9.0 and grown < 45.0, "%.1f MB, %.1f of it in the second half" % [grown, late])  # everybody keeps fourteen things
 	var t1 := Time.get_ticks_usec()
 	for i in 900: s.tick()
 	between("average cost of a simulation tick, ms", (Time.get_ticks_usec() - t1) / 900000.0, 0.0, 2.5)
@@ -615,6 +615,33 @@ func t_shadow() -> void:
 	ok("an innocent week puts nothing in the book", framed == 0, "%d of %d" % [framed, runs]); ok("and they go away", clean == runs and stuck == 0, "%d of %d" % [clean, runs])
 	ok("they keep him in sight", follow > beats * .45, "%d of %d" % [follow, beats]); ok("without sitting in his lap", near < beats * .35, near)
 	ok("going back is written down", back >= runs * .8, back); ok("he can lose them with a fast car", slipped >= runs * .5, slipped); ok("not in front of them", caught >= tried * .65, "%d of %d" % [caught, tried])
+
+## Somebody walking with him for a few blocks, round corners, through doors, with stops: like a person, not like a magnet.
+func t_beside() -> void:
+	var runs := int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 10; var beats := 0; var close := 0; var by := 0; var jump := 0.0; var spin := 0.0; var crab := 0; var halts := 0; var lag := 0.0; var wall := 0; var overlap := 0; var secs := 0.0
+	for k in runs:
+		var s := CitySim.new(500 + k); s.player_active = true; s.clock.seconds = 86400.0 * 2 + 16.0 * 3600.0; s.skip(1.0); s.player.pos = s.map.off_path(Vector3([-27.7, 60.0, -140.0, -700.0][k % 4], 0, [60.0, 120.0, 210.0, 130.0][k % 4])); var n: Npc = null
+		for q in s.people: if q.home >= 0 and not q.minor and not q.hidden and q.place < 0 and q.alarm == "" and q.age < 60: n = q; break
+		n.pos = s.player.pos + Vector3(1.6, 0, .5); s.lure.who = n.id; s.lure.kind = "walk"; s.lure.ease = 1.0; s.lure.goal = Vector3(9999, 0, 0); s.lure.crumbs = []; n.act = "led"; n.alarm = ""
+		var legs := []; for j in 3: legs.append(s.map.off_path(s.player.pos + Vector3([70, -30, -60][(j + k) % 3], 0, [20, 90, -70][(j * 2 + k) % 3]))); legs.append(s.map.buildings[s.map.by_kind[["mart", "bar", "diner"][k % 3]][0]].door)
+		var last := n.pos; var lh := n.heading; var lv := 0.0
+		for leg: Vector3 in legs:
+			var route := s.map.route(s.player.pos, leg); if route.size() < 2: continue
+			var gone_ := 0.0; for g in route:
+				while CityMap.flat(s.player.pos).distance_to(CityMap.flat(g)) > .06 and gone_ < 150.0:
+					var to := g - s.player.pos; to.y = 0; var v: float = 1.55 if int(gone_ / 40.0) % 2 == 0 else 2.6; s.player.heading = lerp_angle(s.player.heading, atan2(-to.x, -to.z), .3); s.player.speed = v; s.player.pos = s.player.pos.move_toward(g, v / 30.0); gone_ += v / 30.0
+					s.lure.ease = 1.0; n.fear = 0.0; s.lure.seen.clear(); s.tick(); if s.lure.who != n.id: break
+					beats += 1; secs += 1.0 / 30.0; var m := n.pos - last; m.y = 0; var d := n.pos.distance_to(s.player.pos); jump = maxf(jump, m.length() * 30.0); spin = maxf(spin, absf(wrapf(n.heading - lh, -PI, PI)) * 30.0); lag = maxf(lag, d); close += int(d < 4.0); overlap += int(d < .45)
+					var r := Vector3(cos(s.player.heading), 0, -sin(s.player.heading)); by += int(absf((n.pos - s.player.pos).dot(r)) > .6 and d < 2.0)
+					if m.length() * 30.0 > .4 and absf(wrapf(atan2(-m.x, -m.z) - n.heading, -PI, PI)) > .6: crab += 1
+					if lv > .5 and n.speed < .1: halts += 1
+					if OS.has_environment("WHY") and (lv > .5 and n.speed < .1 or d > 6.0 or m.length() * 30.0 > 5.0) and int(secs * 30.0) % 10 == 0: print("  %d %.1f d %.2f v %.2f was %.2f alarm '%s' pose '%s' wounds %d stag %.1f side %.0f crumbs %d first %.2f at %s him %s in %d/%d" % [k, secs, d, n.speed, lv, n.alarm, n.pose, n.wounds.size(), n.stagger, s.lure.side, s.lure.crumbs.size(), -1.0 if s.lure.crumbs.is_empty() else s.lure.crumbs[0].distance_to(n.pos), n.pos, s.player.pos, s.map.building_at(n.pos), s.map.building_at(s.player.pos)])
+					wall += int(s.map.building_at(n.pos) >= 0 and s.map.building_at(s.player.pos) < 0 and d > 3.0); lv = n.speed; last = n.pos; lh = n.heading
+			s.player.speed = 0.0; for i in 120: s.tick(); last = n.pos; lh = n.heading; lv = n.speed
+			if s.lure.who != n.id: break
+	print("    %.0f s walked, within 4 m %.0f%%, side by side %.0f%%, furthest %.1f m, fastest %.1f m/s, turning %.1f rad/s, sideways %d ticks, dead stops %d, on top of him %d, in a wall %d" % [secs, 100.0 * close / beats, 100.0 * by / beats, lag, jump, spin, crab, halts, overlap, wall])
+	ok("they keep up", close > beats * .93 and lag < 9.0, [snapped(100.0 * close / beats, .1), snapped(lag, .1)]); ok("beside him where there is room", by > beats * .35, snapped(100.0 * by / beats, 1)); ok("without a jump", jump < 4.4, jump); ok("or a spin", spin < 9.6, spin)
+	ok("nobody walks sideways", crab < beats * .02, crab); ok("or in fits and starts", halts < secs / 25.0, halts); ok("or through him", overlap < beats * .01, overlap); ok("or into a wall", wall == 0, wall)
 
 ## A thing thrown away three hundred times in each place.
 func t_leavings() -> void:

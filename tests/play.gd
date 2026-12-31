@@ -966,3 +966,55 @@ func _climb(part: int) -> void:
 		if got and absf(p.y) < .2: down += 1
 		elif said < 6: said += 1; print("    down ", b.name, " ", b.style, " stuck at ", CityMap.to_local(b, p), " y ", p.y)
 	ok(up == n, "%d of %d houses climbed to the top" % [up, n]); ok(down == n, "%d of %d come down again" % [down, n])
+
+## A knock on doors all over town: somebody walks to it, opens it, stands in it facing you, and shuts it again.
+func knocks() -> void:
+	if OS.has_environment("SHOT"): RenderingServer.render_loop_enabled = false
+	await fresh(); g.all_open = false; var s := g.sim; var runs := int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 24; var bad_ := []; var hows := {}; var came := 0; var talked := 0; var took := []; var let := 0; var shot := 0
+	var homes := s.map.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "apts" and b.plan.units.size() > 1 and b.id != s.player.home)
+	for k in runs:
+		s.clock.seconds = 86400.0 * (2 + k) + [10.0, 15.0, 19.5, 23.5][k % 4] * 3600.0; s.skip(3.0); calm()
+		var b: Dictionary = homes[(k * 37) % homes.size()]; var u := {}
+		for q: Dictionary in b.plan.units: if s.locks.household(s, b.id, q.id).any(func(n: Npc) -> bool: return n.place == b.id and not n.hidden and n.alarm == ""): u = q; break
+		if u.is_empty(): continue
+		for n in s.locks.household(s, b.id, u.id): n.fear = [.0, .35, .7][k % 3]; n.trust = [.0, .6][k % 2]
+		var at: Vector2 = u.door - u["in"] * .95; await put(CityMap.local(b, at.x, at.y)); await frames(40); calm(); var c := CityMap.local(b, u.door.x, u.door.y); g.player.yaw = atan2(-(c.x - g.player.position.x), -(c.z - g.player.position.z)); g.player.first = true
+		var door := {}
+		for d: Dictionary in g.world.doors: if d.b == b.id and d.unit == u.id: door = d
+		if door.is_empty(): bad_.append("%s %d: no door" % [b.name, u.id]); continue
+		if door.swing > .2: bad_.append("%s %d: open before the knock" % [b.name, u.id])
+		g.knock(door); var t := 0; while t < 100 and g.doorstep.phase == "": await frames(1); t += 1
+		if g.doorstep.phase == "": hows.none = hows.get("none", 0) + 1; continue
+		var n := s.people[g.doorstep.who]; hows[g.doorstep.how] = hows.get(g.doorstep.how, 0) + 1; came += 1; t = 0; var early := false
+		while t < 60 * 26 and g.doorstep.phase in ["coming", "there"]: early = early or g.doorstep.phase == "coming" and door.swing > .05; await frames(1); t += 1
+		took.append(t / 60.0); await frames(70); var tag := "%s %d %s" % [b.name, u.id, g.doorstep.how]
+		if early: bad_.append(tag + ": the door went before anybody got to it")
+		if n.alarm != "": continue
+		if not g.hud.busy(): bad_.append("%s: nobody talks (phase %s)" % [tag, g.doorstep.phase]); g.doorstep.shut(n)
+		else: talked += 1
+		if n.pose != "" or n.act != "door": bad_.append("%s: pose %s act %s" % [tag, n.pose, n.act])
+		if CityMap.flat(n.pos).distance_to(CityMap.flat(door.pos)) > 1.3: bad_.append("%s: stands %.1f m from the door" % [tag, CityMap.flat(n.pos).distance_to(CityMap.flat(door.pos))])
+		if g.doorstep.how == "open" and door.swing < .9 or g.doorstep.how == "through" and door.swing > .01 or g.doorstep.how == "chain" and absf(door.swing - .19) > .03: bad_.append("%s: door %.2f" % [tag, door.swing])
+		if g.actors.people.has(n.id) and g.doorstep.how != "through":
+			var h: Human = g.actors.people[n.id].h; var to := g.player.position - h.position; if absf(wrapf(atan2(-to.x, -to.z) - h.rotation.y, -PI, PI)) > .5: bad_.append("%s: looks %.1f away" % [tag, wrapf(atan2(-to.x, -to.z) - h.rotation.y, -PI, PI)])
+			if h.position.distance_to(n.pos) > .5: bad_.append("%s: drawn %.1f m off" % [tag, h.position.distance_to(n.pos)])
+		var leaf: Vector3 = door.node.global_transform * Vector3(.5, 0, 0); var into := CityMap.local(b, u.door.x + u["in"].x, u.door.y + u["in"].y) - c; if (leaf - c).dot(into) < -.05: bad_.append(tag + ": opens onto the one who knocked")
+		var aim := g.player.position + Vector3(0, 1.6, 0); var ray := get_viewport().get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(aim, Vector3(n.pos.x, g.player.position.y + 1.5, n.pos.z), 1)); if ray and g.doorstep.how == "open": bad_.append("%s: something between them at %.1f of %.1f m" % [tag, aim.distance_to(ray.position), aim.distance_to(n.pos)])
+		if OS.has_environment("SHOT") and shot < 6: shot += 1; g.player.pitch = -.05; await frames(20); if DisplayServer.get_name() != "headless": RenderingServer.render_loop_enabled = true; await frames(4); await RenderingServer.frame_post_draw; get_viewport().get_texture().get_image().save_png("%s_%d.png" % [OS.get_environment("SHOT"), shot]); RenderingServer.render_loop_enabled = false
+		if not g.hud.busy(): continue
+		if g.doorstep.how == "open" and k % 4 == 1:
+			var i := -1; for q in g.hud.options.size(): if "come in" in g.hud.options[q].text: i = q
+			if i >= 0: g.hud._take(i); await frames(3)
+			if g.doorstep.phase == "welcome":
+				let += 1; await frames(120); if door.swing < .9: bad_.append(tag + ": asked in and the door is shut")
+				await put(CityMap.local(b, u.door.x + u["in"].x * 1.2, u.door.y + u["in"].y * 1.2)); await frames(60); if n.alarm != "": bad_.append(tag + ": asked in and then afraid"); continue
+				continue
+		if g.hud.busy(): g.hud._take(g.hud.options.size() - 1)
+		await frames(5); if g.hud.busy(): g.hud.close()
+		t = 0; while t < 60 * 12 and (door.swing > .01 or g.doorstep.phase != ""): await frames(1); t += 1
+		if door.swing > .01: bad_.append("%s: the door stays open (%s)" % [tag, g.doorstep.phase])
+		if n.act == "door": bad_.append(tag + ": still at the door")
+	took.sort(); for q: String in bad_.slice(0, 16): print("    ", q)
+	print("    ", hows, " came ", came, " talked ", talked, " asked in ", let, " seconds to the door ", [took[0], took[took.size() / 2], took[-1]] if took else [])
+	g.all_open = true; ok(bad_.is_empty(), "a knock brings somebody to the door, %d wrong" % bad_.size()); ok(came >= runs * .4, "people come, %d of %d" % [came, runs])
+	# And walking in without being asked.

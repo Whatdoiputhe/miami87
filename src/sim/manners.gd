@@ -45,10 +45,10 @@ func beat(sim: CitySim) -> void:
 		var want := 1.15; var mid := (a.pos + b.pos) * .5; var e := d / l * want * .5; var pa := mid - e; var pb := mid + e
 		if sim.map.building_at(pa) < 0 and sim.map.building_at(pb) < 0 and CityMap.kind_at(mid.x, mid.z) != "road": a.pos = a.pos.move_toward(pa, .5); b.pos = b.pos.move_toward(pb, .5)
 
-static func _able(n: Npc) -> bool: return n.alive and not n.gone and n.alarm == "" and not n.down() and not n.in_custody and n.ride.is_empty()
+static func _able(n: Npc) -> bool: return n.alive and not n.gone and n.alarm == "" and not n.down() and not n.in_custody and n.ride.is_empty() and n.act != "led"
 
 static func _free(n: Npc) -> bool:
-	return n.alive and not n.gone and not n.hidden and n.alarm == "" and not n.down() and n.ride.is_empty() and not n.in_custody and not n.has_meta("chat") and n.act not in ["sleep", "vigil", "work", "alley", "beach", "bench", "domino"]
+	return n.alive and not n.gone and not n.hidden and n.alarm == "" and not n.down() and n.ride.is_empty() and not n.in_custody and not n.has_meta("chat") and n.act not in ["sleep", "vigil", "work", "alley", "beach", "bench", "domino", "led"]
 
 ## A body on the pavement: people slow down, stop short of it, stare, and then remember they have somewhere to be.
 func _gawk(sim: CitySim) -> void:

@@ -73,7 +73,7 @@ static var _said: Array = []
 ## Not something they, or anyone lately, has just told you.
 static func fresh(pool: Array, r: RandomNumberGenerator) -> String:
 	var o := pool.filter(func(t: String) -> bool: return t not in _said); if o.is_empty(): o = pool
-	var t: String = o[r.randi() % o.size()]; _said.append(t); if _said.size() > 60: _said.pop_front()
+	var t: String = o[r.randi() % o.size()]; _said.append(t); if _said.size() > 240: _said.pop_front()
 	return t
 
 static func hello(n: Npc, sim: CitySim, r: RandomNumberGenerator, last := -1.0) -> Array:
@@ -162,6 +162,14 @@ static func news(n: Npc, sim: CitySim, r: RandomNumberGenerator) -> String:
 	return Voices.news(n, sim, r)
 
 static func saw(n: Npc, sim: CitySim) -> String:
+	var l := saw_(n, sim); if l != "": return l
+	return _saw(n, sim)
+
+static func saw_(n: Npc, sim: CitySim) -> String:
+	if n.memories.any(func(m: Dictionary) -> bool: return m.kind != "sighting"): return ""
+	return Lives.lately(sim, n)
+
+static func _saw(n: Npc, sim: CitySim) -> String:
 	for i in range(n.memories.size() - 1, -1, -1):
 		var m: Dictionary = n.memories[i]
 		if m.kind == "sighting" or m.kind.begins_with("heard"): continue

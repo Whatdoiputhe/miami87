@@ -41,15 +41,18 @@ func _ear() -> Vector3:
 	var c := get_viewport().get_camera_3d()
 	return c.global_position if c else Vector3.ZERO
 
-func at(name: String, pos: Vector3, db := 0.0, pitch := 1.0, unit := 4.0, bus := "Sfx") -> AudioStreamPlayer3D:
-	var ear := _ear(); var d := ear.distance_to(pos)
-	if d > unit * 45.0: return null
+## How far off the small sounds are gone altogether, in metres. The rest carry as far as they are loud.
+const REACH := {"cloth": 9.0, "coin": 9.0, "paper": 7.0, "eat": 7.0, "dishes": 14.0, "bedspring": 9.0, "door_open": 20.0, "door_close": 24.0, "door_locked": 16.0, "screen_door": 28.0, "shop_bell": 20.0, "knock": 26.0, "thud": 30.0, "drag": 14.0, "stab": 12.0, "hit": 22.0,
+	"gasp": 14.0, "groan": 18.0, "sob": 14.0, "squelch": 32.0, "car_door": 45.0, "register": 16.0, "scrub": 10.0, "reload": 12.0, "dry_fire": 12.0, "vomit": 18.0, "shutter": 40.0, "break": 45.0, "elevator": 20.0, "phone_dial": 8.0}
+func at(name: String, pos: Vector3, db := 0.0, pitch := 1.0, unit := 4.0, bus := "Sfx", reach := 0.0) -> AudioStreamPlayer3D:
+	var ear := _ear(); var d := ear.distance_to(pos); if reach <= 0.0: reach = REACH.get(name, unit * 45.0)
+	if d > minf(reach, unit * 45.0): return null
 	log.append(name)
 	if log.size() > 40: log.pop_front()
 	var walls := 0
 	if map and d > 1.0: walls = map.barrier(ear, pos).walls
 	var p := pool[_next]; _next = (_next + 1) % pool.size()
-	p.stream = stream(name); p.position = pos; p.volume_db = db - 9.0 * mini(walls, 3); p.pitch_scale = pitch * randf_range(.96, 1.04); p.unit_size = unit; p.bus = bus
+	p.stream = stream(name); p.position = pos; p.volume_db = db - 9.0 * mini(walls, 3); p.pitch_scale = pitch * randf_range(.96, 1.04); p.unit_size = unit; p.max_distance = reach; p.bus = bus
 	p.attenuation_filter_cutoff_hz = 20500.0 if walls == 0 else 1100.0 if walls == 1 else 520.0
 	p.attenuation_filter_db = -4.0 if walls == 0 else -30.0
 	p.play()
@@ -67,7 +70,8 @@ func step(surface: String, pos: Vector3, db: float, wet: float) -> void:
 	if wet > .35 and surface in ["concrete", "asphalt", "grass"]: at("step_wet_%d" % (randi() % 4), pos, db - 7.0 + 5.0 * wet, 1.0, 2.0)
 
 func voice(sex: int, pos: Vector3, db := -4.0) -> void:
-	at("voice_%s_%d" % ["f" if sex == 1 else "m", randi() % 4], pos, db, 1.0, 3.0, "Voice")
+	# Two people talking are a murmur at ten metres and nothing at fifteen. Somebody shouting carries down the block.
+	var loud := smoothstep(0.0, 5.0, db); at("voice_%s_%d" % ["f" if sex == 1 else "m", randi() % 4], pos, db, 1.0, lerpf(1.7, 4.5, loud), "Voice", lerpf(15.0, 60.0, loud))
 
 ## A steady layer whose loudness is steered every frame. db below -50 stops it.
 func bed(key: String, name: String, db: float, pitch := 1.0, bus := "Ambience") -> void:

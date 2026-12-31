@@ -615,7 +615,7 @@ func _stay_clip(seated: bool) -> String:
 	if seated: return Motion.SIT_SKIRT[(habit + shift) % Motion.SIT_SKIRT.size()] if _skirt else Motion.SIT[(habit + shift) % Motion.SIT.size()]
 	if action == "talk": return "talk_a" if (habit + shift) % 2 == 0 else "talk_b"
 	if action in Motion.WHOLE: return Motion.WHOLE[action]
-	if weapon != "hands" or not deed.is_empty(): return "stand_rest"
-	if scared > .5: return "stand_scared"
+	if weapon != "hands" or not deed.is_empty(): return "calm_stand_rest"
+	if scared > .5: return "stand_scared" if (habit + shift) % 3 else Motion.STAND[[0, 2, 4][habit % 3]]  # only somebody frightened walks up and down
 	if narrow or against > .5: return Motion.STILL[(habit + shift) % Motion.STILL.size()]
-	return Motion.STAND[(habit + shift) % Motion.STAND.size()]
+	return Motion.CALM[(habit + shift) % Motion.CALM.size()]

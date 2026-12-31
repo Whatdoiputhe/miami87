@@ -145,6 +145,9 @@ func _choose(c: Dictionary, rng: RandomNumberGenerator) -> void:
 ## A bus goes where it says on the front.
 func choose_on(c: Dictionary) -> void:
 	for k: int in lanes[c.lane].next: if links[k].kind == "straight": c.choice = k; c.blink = 0
+	var way: Array = c.get("route", []); var at := way.find(c.lane)
+	if at < 0 or at + 1 >= way.size(): return
+	for k: int in lanes[c.lane].next: if links[k].to == way[at + 1]: c.choice = k; c.blink = {"straight": 0, "left": -1, "right": 1}[links[k].kind]
 
 func may_enter(c: Dictionary) -> bool:
 	var k: Dictionary = links[c.choice]; var l: Dictionary = lanes[c.lane]
@@ -445,7 +448,7 @@ func _cost(path: PackedInt64Array) -> float:
 	return n
 
 func _plan(c: Dictionary) -> void:
-	var net: AStar2D = nets[1 if c.hot else 0]; var best := []; var bd := 1e9; var first := berth(c.goal)
+	var net: AStar2D = nets[1 if c.get("hot", false) or c.get("nimble", false) else 0]; var best := []; var bd := 1e9; var first := berth(c.goal)
 	for k in 2:
 		var g := first if k == 0 else berth(c.goal, true); if k == 1 and g[2] > first[2] + 9.0: continue
 		var s: float = g[1]; var l: Dictionary = lanes[g[0]]
@@ -513,7 +516,7 @@ func _turn_round(c: Dictionary, l: Dictionary) -> void:
 	c.erase("vmax"); c.turn = {"t": 0.0, "arcs": arcs, "i": 0, "x": l.off + c.lat, "s": c.s, "a": 0.0, "wait": .3, "lane": c.uturn}; c.erase("uturn"); c.v = 0.0
 
 func _plan_on(c: Dictionary) -> void:  # no room to turn here: by the streets, then
-	var h: bool = c.hot; c.hot = false; _plan(c); c.hot = h
+	var h: bool = c.get("hot", false); var q: bool = c.get("nimble", false); c.hot = false; c.nimble = false; _plan(c); c.hot = h; c.nimble = q
 
 const RADIUS := 5.3
 ## [[radians turned, +1 forwards or -1 back], ...] that bring a car from x facing up the road to about x1 facing down it.

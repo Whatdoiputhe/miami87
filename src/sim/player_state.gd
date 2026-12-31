@@ -51,6 +51,7 @@ var urge := .35           ## 0 just after, 1 when it is all he can hear
 var records: Array = []   ## checks, cards and pawn slips: a paper trail
 var notes: Array = []
 var talked := {}
+var chats := {}           ## who has told him what about themselves: see Lives
 var ate_at := 0.0; var acted_strange := 0.0
 
 func attrs() -> Dictionary:
