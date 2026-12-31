@@ -347,7 +347,7 @@ class StreetMap extends Control:
 		var me := CityMap.ground(p.pos); var mine := _p(me.x, me.z); draw_circle(mine, 4.0, Color(.62, .12, .1, .9)); draw_arc(mine, 8.0, 0, TAU, 20, Color(.62, .12, .1, .8), 1.6, true); _word(f, mine + Vector2(-22, 14), "me", 13, Color(.62, .12, .1))
 		var car := _p(p.car_pos.x, p.car_pos.z); draw_line(car + Vector2(-5, -4), car + Vector2(5, 4), pen, 1.8); draw_line(car + Vector2(5, -4), car + Vector2(-5, 4), pen, 1.8); _word(f, car + Vector2(16, 12), "car", 12, pen)
 		for i: Dictionary in sim.cases.incidents:
-			if i.get("found", -1.0) >= 0.0 or i.reported >= 0.0:
+			if i.get("found", false) is bool and i.get("found", false) or i.reported >= 0.0:
 				if i.victim >= 0 and not sim.people[i.victim].alive: var c := _p(i.pos.x, i.pos.z); draw_circle(c, 3.0, Color(.55, .1, .08, .8))  # as printed in the paper
 		for x in range(1, 6): var at := size.x * x / 6.0; draw_line(Vector2(at, 0), Vector2(at, size.y), Color(.25, .2, .1, .13), 2.0); draw_line(Vector2(at + 2, 0), Vector2(at + 2, size.y), Color(1, 1, .9, .22), 2.0)
 		draw_line(Vector2(0, size.y * .5), Vector2(size.x, size.y * .5), Color(.25, .2, .1, .13), 2.0); draw_line(Vector2(0, size.y * .5 + 2), Vector2(size.x, size.y * .5 + 2), Color(1, 1, .9, .22), 2.0)

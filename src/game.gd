@@ -466,7 +466,7 @@ func _inside(b: Dictionary) -> void:
 			var at := CityMap.local(b, i.u, i.v, .8)
 			match i.k:
 				"calendar": _add("The calendar", at + Vector3(0, .7, 0), calendar)
-				"bed": _add("Lie down", at, bed)
+				"bed", "mattress": _add("Lie down", at, bed)
 				"dresser": _add("Change clothes", at, wardrobe)
 				"kitchenette": _add("Sink and icebox", at, kitchen)
 				"tv": _add("Turn on the television", at, tv)

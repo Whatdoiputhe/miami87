@@ -209,7 +209,9 @@ func _height(n: Npc) -> float:
 		var b := map.buildings[n.place]
 		if n.spot < b.plan.spots.size() and map.spot_pos(b, n.spot).distance_to(n.pos) < .3:
 			var s: Dictionary = b.plan.spots[n.spot]
-			if s.t.begins_with("bed") and n.pose == "lie": return y + .36
+			if s.t.begins_with("bed") and n.pose == "lie":
+				for i: Dictionary in b.plan.items: if i.k == "mattress" and Vector2(i.u - s.u, i.v - s.v).length() < .8: return y + .12
+				return y + .36
 			if s.t == "seat":
 				for i: Dictionary in b.plan.items:
 					if i.k == "stool" and absf(i.u - s.u) < .3 and absf(i.v - s.v) < .3: return y + .20

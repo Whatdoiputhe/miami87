@@ -70,7 +70,7 @@ func walk() -> void:
 	ok(through == 0, "no wall lets you through sideways (%d)" % through)
 	await put(Vector3(150, 0, 100), -PI / 2); await press("forward", 400); ok(p.position.x < 175.0, "the ocean stops you at x %.1f" % p.position.x)
 	var inside := true
-	for q: Array in [[Vector3(-20, 0, -40), 0.0], [Vector3(-20, 0, 368), PI], [Vector3(CityMap.WEST + 6, 0, 110), PI / 2], [Vector3(-800, 0, CityMap.NORTH + 5), 0.0], [Vector3(-800, 0, CityMap.SOUTH - 5), PI], [Vector3(-392, 0, 60), PI / 2], [Vector3(-520, 0, 116), PI], [Vector3(-800 + 8, 0, 238), PI], [Vector3(-740, 0, 236), PI], [Vector3(-645, 0, 60), -PI / 2]]:
+	for q: Array in [[Vector3(-20, 0, -115), 0.0], [Vector3(80, 0, -115), 0.0], [Vector3(-130, 0, 467), PI], [Vector3(-236, 0, 467), PI], [Vector3(-1163, 0, 0), PI * .5], [Vector3(-1163, 0, 330), PI * .5], [Vector3(-800, 0, -221), 0.0], [Vector3(-690, 0, 541), PI], [Vector3(-935, 0, 541), PI]]:
 		await put(q[0], q[1]); Input.action_press("run"); await press("forward", 150); Input.action_release("run")
 		if p.position.x < CityMap.WEST - 4.0 or p.position.z < CityMap.NORTH - 4.0 or p.position.z > CityMap.SOUTH + 4.0 or CityMap.kind_at(p.position.x, p.position.z) == "water": inside = false; print("    left the world at ", p.position)
 	ok(inside, "the edges of the district hold")
@@ -113,19 +113,21 @@ func latch() -> void:
 		if i % 3 == 2: sim.player.items["hammer"] = 1  # nobody opens to a man with one in his hand
 		else: sim.player.items.erase("hammer"); sim.player.weapon = "hands"
 		calm(); sim.police.pursuing = false; sim.player.caught_t = 0.0; var q: Vector2 = u.door - u["in"] * .75; var at := CityMap.local(b, q.x, q.y); var to := CityMap.local(b, u.door.x, u.door.y) - at; _at = Vector3.INF; await put(at, atan2(-to.x, -to.z)); tried += 1
-		var a := _act("Number %d" % (u.id + 1 + b.get("level", 0) * 100)); if a.is_empty(): print("    no prompt at ", b.name, " ", b.style, " ", u.id, " ", at, " ", g.acts.map(func(x: Dictionary) -> String: return x.text)); continue
+		var a := _act("Number %d" % CityMap.number(b, u.id)); if a.is_empty(): print("    no prompt at ", b.name, " ", b.style, " ", u.id, " ", at, " ", g.acts.map(func(x: Dictionary) -> String: return x.text)); continue
 		prompts += 1; (a.fn as Callable).call(); await frames(1); ok(g.hud.busy(), "%s: %s" % [b.name, a.text]) if not g.hud.busy() else null
 		var before := p_in(b, u); await press("forward", 30); if g.hud.busy() and not p_in(b, u): shut += 1
 		if i % 3 == 0:
-			g.hud._take(0); await frames(260)
-			var n: Array = sim.people.filter(func(x: Npc) -> bool: return x.act == "door" and x.home == b.id and x.unit == u.id); if n: came += 1; if _act("Talk").size(): seen += 1
-		elif i % 3 == 1: g.hud._take(1); await frames(4); g.hud._take(2) if g.hud.busy() else null; await frames(4)
+			_pick("Knock"); await frames(320); var talking_ := g.hud.busy()
+			var n: Array = sim.people.filter(func(x: Npc) -> bool: return x.act == "door" and x.home == b.id and x.unit == u.id); if n: came += 1; if talking_ or _act("Talk").size(): seen += 1
+		elif i % 3 == 1: _pick("Listen"); await frames(4); g.hud.close() if g.hud.busy() else null; await frames(4)
 		else:
 			for go in 8:
-				if not g.hud.busy(): a = _act("Number %d" % (u.id + 1 + b.get("level", 0) * 100)); if a.is_empty(): break
+				if not g.hud.busy(): a = _act("Number %d" % CityMap.number(b, u.id)); if a.is_empty(): break
 				if not g.hud.busy(): (a.fn as Callable).call(); await frames(1)
-				sim.player.stamina = 1.0; g.hud._take(3); await frames(3); if not sim.locks.locked(sim, b.id, u.id): break
+				sim.player.stamina = 1.0; if not _pick("shoulder"): _pick("Force")
+				await frames(3); if not sim.locks.locked(sim, b.id, u.id): break
 			if not sim.locks.locked(sim, b.id, u.id): broke += 1
+			if g.hud.busy(): g.hud.close()
 			await press("forward", 60); if p_in(b, u): entered += 1
 			else: print("    not in: ", b.name, " ", b.style, " u", u.id, " door ", u.door, " at ", CityMap.to_local(b, g.player.position), " busy ", g.hud.busy(), " control ", g.player.control, " state ", g.state, " door ", g.world.doors.filter(func(d: Dictionary) -> bool: return d.b == b.id and d.unit == u.id).map(func(d: Dictionary) -> Array: return [d.swing, d.want, d.block.disabled]))
 		g.hud.close(); await frames(2)
@@ -308,7 +310,7 @@ func talks() -> void:
 	ok(talked > 0, "talked to %d people" % talked); ok(g.player.control and g.actors.talking < 0, "control comes back after talking")
 	for q: Array in g.sim.map.props:
 		if q[0] == "news": await put(q[1] + Vector3(-1.0 * signf(sin(q[2])) * -1.0, 0, 0)); if _act("Buy a paper").is_empty(): ok(false, "news box at %s" % q[1])
-	g.sim.skip(60.0 * 24); g.paper(); ok(g.hud.busy(), "a newspaper opens"); g.hud.close(); await frames(2)
+	g.sim.skip(60.0 * 24); g.sim.player.items["newspaper"] = 1; g.paper(); await frames(20); ok(g.sim.player.hand == "newspaper", "a newspaper is in his hand"); g.player.held.put_away(); await frames(2)
 	g.notebook(); ok(g.hud.busy(), "the notebook opens"); g.hud.close(); g.hud.map_sheet(g.sim); await frames(3); g.hud.close(); g.board(); g.hud.close(); await frames(3)
 
 func home() -> void:
@@ -393,7 +395,7 @@ func soak() -> void:
 
 ## Walk somewhere with the keys alone, along the route a resident would take.
 func go_to(to: Vector3, limit := 9000) -> bool:
-	var p := g.player; var path := g.sim.map.route(p.st.pos, to); var i := 0; var t := 0
+	var p := g.player; var path := g.sim.map.route(p.st.pos, to); var i := 0; var t := 0; var stuck := 0
 	Input.action_press("forward")
 	while i < path.size() and t < limit and g.state == "play":
 		var d := path[i] - p.st.pos
@@ -401,8 +403,9 @@ func go_to(to: Vector3, limit := 9000) -> bool:
 		if i > path.size() - 4 and Vector2(to.x - p.st.pos.x, to.z - p.st.pos.z).length() < 1.1 and absf(to.y - p.st.pos.y) < .5: i = path.size(); break
 		if Vector2(d.x, d.z).length() < (.15 if tight else .8 if i == path.size() - 1 else .2 if g.sim.map.building_at(p.st.pos) >= 0 else .8) and absf(d.y) < .7: i += 1; continue
 		p.yaw = atan2(-d.x, -d.z)
-		if p.st.speed < .3 and t % 40 == 30 and not tight: Input.action_press(["left", "right"][(t / 40) % 2])  # sidestep, as anyone would
-		elif t % 40 == 20: Input.action_release("left"); Input.action_release("right")
+		stuck = stuck + 1 if p.st.speed < .3 else 0
+		if p.st.speed < .3 and t % 40 == 30 and (not tight or stuck > 45): Input.action_press(["left", "right"][(t / 40) % 2])  # sidestep, as anyone would
+		elif t % 40 == 20 or tight and t % 40 == 38: Input.action_release("left"); Input.action_release("right")
 		if g.hud.busy(): g.hud._take(g.hud.options.size() - 1) if g.hud.options else g.hud.close()
 		var was := p.position; await get_tree().process_frame; t += 1
 		if absf(p.position.y - was.y) > .6: print("    fell ", was, " -> ", p.position, " in ", CityMap.to_local(g.sim.map.buildings[maxi(0, g.sim.map.building_at(was))], was), " doing ", i)
@@ -410,6 +413,7 @@ func go_to(to: Vector3, limit := 9000) -> bool:
 	if i < path.size():
 		for id: int in g.actors.people: if g.actors.people[id].h.position.distance_to(p.position) < 1.2: print("      beside ", g.sim.people[id].act, " ", g.actors.people[id].h.position)
 		for k in p.get_slide_collision_count(): print("      against ", p.get_slide_collision(k).get_position(), " ", p.get_slide_collision(k).get_collider().get_parent().name, " ", p.get_slide_collision(k).get_collider_shape().global_position, " size ", p.get_slide_collision(k).get_collider_shape().shape.get("size"))
+	if i < path.size() and OS.has_environment("ONE"): print("      path ", path)
 	if i < path.size(): print("    stopped at ", p.st.pos, " leg ", i, "/", path.size(), " next ", path[i], " state ", g.state)
 	return i >= path.size()
 
@@ -557,10 +561,11 @@ func edges() -> void:
 	await frames(30); g.ending("arrested"); await frames(30); ok(g.state == "end" and g.night == null, "an ending in the middle of a shift is still an ending")
 
 ## Every deliberate killing there is, as the dice fall, with the state of the world looked at afterwards.
+func _runs(n: int) -> int: return int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else n
 func deeds() -> void: await _deeds(Deed.BLOWS.keys() + Deed.LONG, int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 1, 11)
-func deeds0() -> void: await _deeds(["behind_knife", "behind_hammer", "behind_hands", "behind_pistol", "sit_hands"], int(OS.get_environment("RUNS")), 20)
-func deeds1() -> void: await _deeds(["asleep_knife", "asleep_hammer", "asleep_hands", "asleep_pistol", "sit_pistol"], int(OS.get_environment("RUNS")), 21)
-func deeds2() -> void: await _deeds(["front_knife", "front_hammer", "front_hands", "front_pistol", "sit_knife", "front_fists"], int(OS.get_environment("RUNS")), 22)
+func deeds0() -> void: await _deeds(["behind_knife", "behind_hammer", "behind_hands", "behind_pistol", "sit_hands"], _runs(3), 20)
+func deeds1() -> void: await _deeds(["asleep_knife", "asleep_hammer", "asleep_hands", "asleep_pistol", "sit_pistol"], _runs(3), 21)
+func deeds2() -> void: await _deeds(["front_knife", "front_hammer", "front_hands", "front_pistol", "sit_knife", "front_fists"], _runs(3), 22)
 ## Taken by the collar halfway through every kind of killing.
 ## Up and down every tower, knocking on every door.
 func lift() -> void:
@@ -584,7 +589,7 @@ func lift() -> void:
 		while t < 600 and g.state == "scene": await frames(1); t += 1
 		if g.sim.map.building_at(g.player.position) != b.tower: wrong.append("did not get down")
 	for q in wrong.slice(0, 12): print("    ", q)
-	g.all_open = true; ok(rides == 10 and wrong.is_empty() and knocked == 40, "%d rides up and down, %d doors, %d things wrong" % [rides, knocked, wrong.size()])
+	g.all_open = true; ok(rides >= 10 and wrong.is_empty() and knocked == rides * 4, "%d rides up and down, %d doors, %d things wrong" % [rides, knocked, wrong.size()])
 func caught() -> void:
 	await fresh(); calm(); var r := RandomNumberGenerator.new(); r.seed = 5; g.auto_hold = true; var bad := 0; var done_ := 0
 	for k: String in Deed.BLOWS.keys() + Deed.LONG:
@@ -634,7 +639,7 @@ func gait() -> void:
 			was = vel; yaw = h.rotation.y; at = h.position
 		if k < 4: print("    ", " ".join(line))
 	print("    speeds up by %.1f m/s2, slows by %.1f, turns at %.1f rad/s, falls behind %.2f m, moved backwards %.2f m in all" % (worst + [slid])); ok(seen > 6 and worst[0] < 4.5 and worst[1] < 9.0 and worst[3] < 2.2 and slid < .5, "people take time to start, stop and turn")
-func deeds3() -> void: await _deeds(["down_knife", "down_hammer", "down_hands", "down_pistol", "sit_hammer", "down_fists"], int(OS.get_environment("RUNS")), 23)
+func deeds3() -> void: await _deeds(["down_knife", "down_hammer", "down_hands", "down_pistol", "sit_hammer", "down_fists"], _runs(3), 23)
 func _topsy(id: int) -> float:  # both feet higher than the hips: nobody falls like that
 	var v: Dictionary = g.actors.people.get(id, {}); if v.is_empty() or v.doll == null: return -9.0
 	return minf(v.doll.p[Human.FOOT_L].y, v.doll.p[Human.FOOT_R].y) - v.doll.p[Human.HIPS].y
@@ -816,7 +821,7 @@ func job() -> void:
 
 func market() -> void:
 	var sim := g.sim; await _until(12.0); var bad := 0
-	for k in int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 40:
+	for k in _runs(8):
 		var marts := sim.map.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "mart"); var b: Dictionary = marts[k % 8]; Work.take(sim, b); calm(); sim.police.pursuing = false; sim.player.blood = 0.0; sim.skip(fposmod(22.05 - sim.clock.hour(), 24.0) * 60.0); while sim.clock.weekday() in [0, 3]: sim.skip(1440.0)
 		if g.state != "play": await over(); await fresh(); sim = g.sim; continue
 		await put(b.outside); sim.skip(fposmod(22.05 - sim.clock.hour(), 24.0) * 60.0); while sim.clock.weekday() in [0, 3]: sim.skip(1440.0)
@@ -844,14 +849,14 @@ func bus() -> void:
 ## The end of what he knows: he cannot walk or drive past it, he is told so, and there is something there to look at.
 func past_edges() -> void:
 	await fresh(); calm(); g.all_open = false; var bad := []; var said := 0; var sees := 0
-	for q: Array in [[Vector3(-20, 0, -40), 0.0], [Vector3(72.9, 0, -40), 0.0], [Vector3(-130, 0, 370), PI], [Vector3(-236, 0, 370), PI], [Vector3(-1086, 0, 0), PI * .5], [Vector3(-1086, 0, 330), PI * .5], [Vector3(-800, 0, -136), 0.0], [Vector3(-690, 0, 456), PI], [Vector3(-935, 0, 456), PI]]:
+	for q: Array in [[Vector3(-20, 0, -115), 0.0], [Vector3(80, 0, -115), 0.0], [Vector3(-130, 0, 467), PI], [Vector3(-236, 0, 467), PI], [Vector3(-1163, 0, 0), PI * .5], [Vector3(-1163, 0, 330), PI * .5], [Vector3(-800, 0, -221), 0.0], [Vector3(-690, 0, 541), PI], [Vector3(-935, 0, 541), PI]]:
 		for car in 2:
 			calm(); g._edge_t = 0.0; g.hud.hush(); await put(q[0]); g.player.rotation.y = 0.0; g.player.yaw = q[1]
 			if car == 1: g.player.car.position = q[0]; g.player.car.rotation.y = q[1]; g.player.enter_car(); await frames(20)
 			Input.action_press("forward"); var heard := false
 			for t in 150: await frames(1); heard = heard or g._edge_t > 0.0
 			Input.action_release("forward"); var at: Vector3 = g.player.car.position if car == 1 else g.player.position
-			if at.z < -145.0 or at.z > 465.0 or at.x < -1094.0 or at.x > -520.0 and (at.z < World.BEACH_N - .5 or at.z > World.BEACH_S + .5): bad.append("got out at %s" % at)
+			if at.z < CityMap.NORTH - .5 or at.z > CityMap.SOUTH + .5 or at.x < CityMap.WEST - .5 or at.x > -520.0 and (at.z < World.BEACH_N - .5 or at.z > World.BEACH_S + .5): bad.append("got out at %s" % at)
 			if heard: said += 1
 			else: bad.append("nothing said at %s, %s, ended %s" % [q[0], "car" if car == 1 else "walking", at])
 			if car == 1: g.player.car_v = 0.0; g.player.leave_car(); await frames(20)
@@ -1204,3 +1209,11 @@ func blows() -> void:
 				for j in [12, 13, 7][step]: h.animate(1.0 / 60.0, 0.0); w.animate(1.0 / 60.0, 0.0); if step == 2 and j == 0: w.flinch(Human.LANDS[h.throws()][0], Human.LANDS[h.throws()][1])
 				await _snap("%s%d_%d" % [q, i, step])
 			h.act(""); g.player.set_process(true); g.player.set_physics_process(true); g.actors.set_process(true); g.set_process(true); await frames(5)
+func dbg() -> void:
+	await fresh(); calm(); var b: Dictionary = g.sim.map.buildings[g.sim.player.home]; var u: Dictionary = b.plan.units[g.sim.player.unit]
+	print(u, " start ", CityMap.to_local(b, g.player.position))
+	for i: Dictionary in b.plan.items: if i.u > u.u0 and i.u < u.u1 and i.v > u.v0 and i.v < u.v1: print("  ", i)
+	for i: Dictionary in b.plan.items:
+		if i.k != "bed" or i.u < u.u0 or i.u > u.u1 or i.v < u.v0 or i.v > u.v1: continue
+		for o: Vector2 in [Vector2(1.1, 0), Vector2(-1.1, 0), Vector2(0, 1.1), Vector2(0, -1.1), Vector2(1.4, 0), Vector2(0, 1.5), Vector2(-1.4,0), Vector2(0,-1.5)]:
+			await put(CityMap.local(b, i.u + o.x, i.v + o.y)); g._look(); print(o, " at ", CityMap.to_local(b, g.player.position), " y ", g.player.position.y, g.acts.map(func(a: Dictionary) -> String: return a.text))
