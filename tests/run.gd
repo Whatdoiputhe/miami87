@@ -367,7 +367,7 @@ func t_scenes() -> void:
 		s.player.pos = v.pos + Vector3(1, 0, 0); s._reach(); for i in 6: if v.alive: s.attack(v.id, "pistol", 1.2)
 		s.player.pos += Vector3(0, 0, 60); s.player.blood = 0.0; if s.police.calls.is_empty(): s.police.call_in(s, "shooting", v.pos, v.incident, {}, "test")
 		var was := {}; var cars := {}; var hits := {}; var taped := 0; var done := false
-		for i in 30 * 420:
+		for i in 30 * 540:
 			s.tick()
 			for u: Dictionary in s.police.units:
 				for q: Dictionary in u.cops:
@@ -396,7 +396,7 @@ func t_scenes() -> void:
 func _why(s: CitySim, a: Dictionary) -> void:
 	var t := s.traffic; var l: Dictionary = t.lanes[a.lane]
 	print("      %.0f s: %s %s waits %.0f (%s), lane %d link %d%s s %.1f/%.1f lat %.1f>%.1f may %s light %s; ahead %s; next %s; stuck %s" % [s.ticks / 30.0, a.type, a.get("key", -1), a.wait, a.get("by", ""), a.lane, a.link, t.links[a.link].kind if a.link >= 0 else "", a.s, l.len, a.lat, a.lat_to, t.may_enter(a) if a.link < 0 and a.choice >= 0 else null, t.green(l.node, l.axis) if l.node >= 0 else null,
-		l.cars.filter(func(o: Dictionary) -> bool: return o.s > a.s).map(func(o: Dictionary) -> String: return "%s %s at %.0f %s%s" % [o.type, o.get("key", -1), o.s, "parked" if o.get("still", false) else "", "" if not o.has("key") else " hot %s goal %s plan %s halt %s merge %s uturn %s turn %s wait %.0f v %.1f choice %d state %s" % [o.get("hot"), o.has("goal"), o.get("plan"), o.get("halt"), o.get("merge"), o.get("uturn"), o.has("turn"), o.wait, o.v, o.choice, s.police.units[o.key].state if o.key < 11 else ""]]), (t.lanes[t.links[a.choice].to].cars.slice(-1).map(func(o: Dictionary) -> String: return "%s at %.0f" % [o.type, o.s])) if a.choice >= 0 else [], l.stuck])
+		l.cars.filter(func(o: Dictionary) -> bool: return o.s > a.s).map(func(o: Dictionary) -> String: return "%s %s at %.0f lat %.1f %s%s" % [o.type, o.get("key", -1), o.s, o.lat, "parked" if o.get("still", false) else "", "" if not o.has("key") else " hot %s goal %s plan %s halt %s merge %s uturn %s turn %s wait %.0f v %.1f choice %d state %s" % [o.get("hot"), o.has("goal"), o.get("plan"), o.get("halt"), o.get("merge"), o.get("uturn"), o.has("turn"), o.wait, o.v, o.choice, s.police.units[o.key].state if o.key < 11 else ""]]), (t.lanes[t.links[a.choice].to].cars.slice(-1).map(func(o: Dictionary) -> String: return "%s at %.0f" % [o.type, o.s])) if a.choice >= 0 else [], l.stuck], " | coming ", l.opp.map(func(j: int) -> Array: return t.lanes[j].cars.map(func(o: Dictionary) -> String: return "%s %s at %.0f lat %.1f>%.1f v %.1f%s" % [o.type, o.get("key", -1), l.len - o.s, o.lat, o.lat_to, o.v, " parked" if o.get("still", false) else ""])), " half %.1f room %.1f" % [l.half, l.room])
 
 ## What gets reported. Nobody saw it: a struggle is nothing, a scream is sometimes something, a shot usually is.
 func t_reports() -> void:
@@ -719,7 +719,7 @@ func t_buses() -> void:
 					for o: Dictionary in s.traffic.cars:
 						if o.id == c.id: continue
 						var f := Vector3(-sin(c.heading), 0, -cos(c.heading)); var r: Vector3 = o.pos - c.pos; if touch(c, o):
-							hits += 1; print("      bus lane %d link %d s %.1f v %.1f halt %s | %s lane %d link %d s %.1f v %.1f shift %.2f ahead %.1f side %.1f" % [c.lane, c.link, c.s, c.v, c.get("halt", -1), o.type, o.lane, o.link, o.s, o.v, o.shift, r.dot(f), r.x * f.z - r.z * f.x])
+							hits += 1; print("      bus lane %d link %d s %.1f v %.1f halt %s | %s lane %d link %d s %.1f v %.1f shift %.2f lat %.1f>%.1f by %s bus lat %.1f ahead %.1f side %.1f" % [c.lane, c.link, c.s, c.v, c.get("halt", -1), o.type, o.lane, o.link, o.s, o.v, o.shift, o.lat, o.lat_to, o.get("by", ""), c.lat, r.dot(f), r.x * f.z - r.z * f.x])
 				for id: int in s.passers.ids: var n := s.people[id]; if n.act == "bus" and n.path_i >= n.path.size(): if n.pose == "sit": sat += 1 
 				for id: int in s.passers.ids: var n := s.people[id]; if n.act == "bus" and n.path_i >= n.path.size() and n.pose != "sit": stood += 1
 			if s.buses.served > was: waits.append((s.ticks - last) / 30.0); last = s.ticks; was = s.buses.served

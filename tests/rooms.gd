@@ -29,7 +29,7 @@ func _init() -> void:
 					seen[e] = true; todo.append(e)
 			for q: Dictionary in p.spots:
 				if q.u < u.u0 or q.u > u.u1 or q.v < u.v0 or q.v > u.v1: continue
-				n += 1; var got := false; var sp := Vector2(q.u, q.v); var near := 9.0
+				n += 1; var got := false; var lie: bool = q.get("p", "") == "lie"; var sp := Vector2(q.u, q.v); var near := 9.0; if lie: var up: Vector2 = [Vector2(0, -1), Vector2(1, 0), Vector2(0, 1), Vector2(-1, 0)][int(q.f) % 4]; sp -= up * .33  # beds: from the side, by the chest
 				for e: Vector2i in seen: near = minf(near, (Vector2(e.x + .5, e.y + .5) * C).distance_to(sp))
-				if near > (1.8 if q.get("p", "") == "lie" else 1.2): bad += 1; by[b.style] = by.get(b.style, 0) + 1; if shown < 7: shown += 1; print(b.name, " ", b.style, " unit ", u.id, " ", q.t, " ", q.get("p", ""), " (", snappedf(q.u, .01), " ", snappedf(q.v, .01), ") nearest ", snappedf(near, .01), " cells ", seen.size())
+				if near > (1.45 if lie else 1.2): bad += 1; by[b.style] = by.get(b.style, 0) + 1; if shown < 7: shown += 1; print(b.name, " ", b.style, " unit ", u.id, " ", q.t, " ", q.get("p", ""), " (", snappedf(q.u, .01), " ", snappedf(q.v, .01), ") nearest ", snappedf(near, .01), " cells ", seen.size())
 	print("ok  " if bad == 0 else "FAIL", " ", n, " spots, ", bad, " out of reach ", by); quit(int(bad > 0))

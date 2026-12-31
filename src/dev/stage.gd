@@ -14,11 +14,13 @@ static func ready(g: Game, kind: String, r: RandomNumberGenerator, plain := fals
 			for k in b.plan.spots.size(): if b.plan.spots[k].t == "bed%d" % n.unit: i = k; break
 			if i < 0: continue
 			n.pos = sim.map.spot_pos(b, i); n.place = n.home; n.spot = i; n.act = "sleep"; n.pose = "lie"; n.heading = CityMap.heading(b, b.plan.spots[i].f)
-			var back := Vector3(sin(n.heading), 0, cos(n.heading)); var best := -9.0; var grid := sim.map._grid(b)
-			var free := func(c: Vector3) -> bool: var k := Vector2i((CityMap.to_local(b, c) / CityMap.CELL).floor()); return grid.is_in_boundsv(k) and not grid.is_point_solid(k)  # on the floor, not in the nightstand
-			for q in 16:
-				var c := n.pos + Vector3(cos(q * TAU / 16), 0, sin(q * TAU / 16)) * 1.05; var how := (c - n.pos).normalized().dot(back)
-				if how < .8 and how > best and sim.map.unit_at(b, c) == n.unit and sim.map.barrier(n.pos, c).walls == 0 and sim.map.roomy(c) and free.call(c): here = c; best = how
+			var back := Vector3(sin(n.heading), 0, cos(n.heading)); var best := -9.0
+			var free := func(c: Vector3) -> bool:  # on the floor, not in the nightstand
+				var k := CityMap.to_local(b, c); return not b.plan.items.any(func(o: Dictionary) -> bool: return o.k not in CityMap.FLAT and absf(k.x - o.u) < o.w * .5 + .26 and absf(k.y - o.v) < o.d * .5 + .26)
+			var chest := n.pos + back * .33
+			for q in 64:
+				var c: Vector3 = chest + Vector3(cos(q * TAU / 16), 0, sin(q * TAU / 16)) * [.85, 1.0, 1.2, 1.36][q / 16]; var how := -float(q / 16)
+				if how > best and sim.map.unit_at(b, c) == n.unit and sim.map.barrier(n.pos, c).walls == 0 and sim.map.roomy(c) and free.call(c): here = c; best = how
 			if here == Vector3.ZERO: continue
 			yaw = atan2(-(n.pos.x - here.x), -(n.pos.z - here.z))
 		elif pos == "sit":

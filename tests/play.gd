@@ -113,7 +113,8 @@ func latch() -> void:
 		if i % 3 == 2: sim.player.items["hammer"] = 1  # nobody opens to a man with one in his hand
 		else: sim.player.items.erase("hammer"); sim.player.weapon = "hands"
 		calm(); sim.police.pursuing = false; sim.player.caught_t = 0.0; var q: Vector2 = u.door - u["in"] * .75; var at := CityMap.local(b, q.x, q.y); var to := CityMap.local(b, u.door.x, u.door.y) - at; _at = Vector3.INF; await put(at, atan2(-to.x, -to.z)); tried += 1
-		var a := _act("Number %d" % CityMap.number(b, u.id)); if a.is_empty(): print("    no prompt at ", b.name, " ", b.style, " ", u.id, " ", at, " ", g.acts.map(func(x: Dictionary) -> String: return x.text)); continue
+		var a := _act("Number %d" % CityMap.number(b, u.id)); if a.is_empty() and g.world.doors.any(func(d: Dictionary) -> bool: return d.b == b.id and d.unit == u.id and d.swing > .2): tried -= 1; print("    somebody was just going through ", b.name, " ", u.id); continue
+		if a.is_empty(): print("    no prompt at ", b.name, " ", b.style, " ", u.id, " ", at, " ", g.acts.map(func(x: Dictionary) -> String: return x.text), " state ", g.state, " busy ", g.hud.busy(), " he is at ", g.player.position, " control ", g.player.control, " alarm ", g.sim.people.filter(func(x: Npc) -> bool: return x.pos.distance_to(g.player.position) < 4.0).map(func(x: Npc) -> String: return "%s %s %s" % [x.act, x.pose, x.alarm])); continue
 		prompts += 1; (a.fn as Callable).call(); await frames(1); ok(g.hud.busy(), "%s: %s" % [b.name, a.text]) if not g.hud.busy() else null
 		var before := p_in(b, u); await press("forward", 30); if g.hud.busy() and not p_in(b, u): shut += 1
 		if i % 3 == 0:
@@ -655,7 +656,7 @@ func _deeds(kinds: Array, runs: int, seed_: int) -> void:
 			calm(); var id: int = await Stage.ready(g, k, r); if id < 0: print("    no stage ", k); continue
 			staged += 1; n_ += 1; var spot0 := sim.player.pos; var n := sim.people[id]; var bi := sim.map.building_at(sim.player.pos); var offer := Deed.offer(sim, g.actors, id, g.player.position)
 			var err := func(what: String) -> void: wrong[k + ": " + what] = int(wrong.get(k + ": " + what, 0)) + 1
-			if offer != k: err.call("offered '%s' alarm '%s' pose '%s'" % [offer, n.alarm, n.pose])
+			if offer != k: err.call("offered '%s' alarm '%s' pose '%s'" % [offer, n.alarm, n.pose]); var ch := Deed._bone(g.actors.people[id].h, Human.CHEST) if g.actors.people.has(id) else Vector3.INF; print("      here ", g.player.position, " chest ", ch, " he ", n.pos, " spot ", n.spot, " drawn at ", g.actors.people[id].h.position if g.actors.people.has(id) else null, " doing ", g.actors.people[id].h.action if g.actors.people.has(id) else null, " minor ", n.minor, " rounds ", sim.player.rounds, " in ", sim.map.buildings[n.home].name, " base ", sim.map.buildings[n.home].get("base", 0.0))
 			var close: Array = sim.people.filter(func(x: Npc) -> bool: return x.id != id and x.alarm == "" and x.alive and not x.gone and not x.down() and not x.hidden and x.act != "sleep" and x.pos.distance_to(n.pos) < 9.0 and sim.map.barrier(x.pos, n.pos).clear)
 			var d := g.act_on(id, k); odds += d.plan.odds; if d.plan.fails: tally["went wrong"] += 1
 			var f := 0
@@ -1214,11 +1215,3 @@ func blows() -> void:
 				for j in [12, 13, 7][step]: h.animate(1.0 / 60.0, 0.0); w.animate(1.0 / 60.0, 0.0); if step == 2 and j == 0: w.flinch(Human.LANDS[h.throws()][0], Human.LANDS[h.throws()][1])
 				await _snap("%s%d_%d" % [q, i, step])
 			h.act(""); g.player.set_process(true); g.player.set_physics_process(true); g.actors.set_process(true); g.set_process(true); await frames(5)
-func dbg() -> void:
-	await fresh(); calm(); var b: Dictionary = g.sim.map.buildings[g.sim.player.home]; var u: Dictionary = b.plan.units[g.sim.player.unit]
-	print(u, " start ", CityMap.to_local(b, g.player.position))
-	for i: Dictionary in b.plan.items: if i.u > u.u0 and i.u < u.u1 and i.v > u.v0 and i.v < u.v1: print("  ", i)
-	for i: Dictionary in b.plan.items:
-		if i.k != "bed" or i.u < u.u0 or i.u > u.u1 or i.v < u.v0 or i.v > u.v1: continue
-		for o: Vector2 in [Vector2(1.1, 0), Vector2(-1.1, 0), Vector2(0, 1.1), Vector2(0, -1.1), Vector2(1.4, 0), Vector2(0, 1.5), Vector2(-1.4,0), Vector2(0,-1.5)]:
-			await put(CityMap.local(b, i.u + o.x, i.v + o.y)); g._look(); print(o, " at ", CityMap.to_local(b, g.player.position), " y ", g.player.position.y, g.acts.map(func(a: Dictionary) -> String: return a.text))

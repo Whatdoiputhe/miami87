@@ -460,7 +460,7 @@ static func _walls(q: Unit) -> void:
 			q.put.append([Rect2(), Rect2(), c]); _it(q, "poster", c.x, c.y, .7 if f % 2 == 0 else .05, .05 if f % 2 == 0 else .7, f, {"art": {"young": 1, "night": 1}.get(q.taste, [1, 2, 3, 4][q.r.randi() % 4]), "taste": q.taste})
 
 ## What gives way when a room is too full to walk through.
-const LOOSE := ["radio", "plant", "boxes", "papers", "fan", "toolbox", "cooler_box", "stereo", "surfboard", "crates", "bookcase", "ironing", "easel", "typewriter", "barcart", "china", "sewing", "floorlamp", "nightstand", "wardrobe", "lowtable"]
+const LOOSE := ["radio", "plant", "boxes", "papers", "fan", "toolbox", "cooler_box", "stereo", "surfboard", "crates", "bookcase", "ironing", "easel", "typewriter", "barcart", "china", "sewing", "floorlamp", "nightstand", "wardrobe", "lowtable", "clothes", "weights", "vanity", "dresser"]
 
 ## The same question asked with a body's real width, now that furniture is solid. Anything loose that is in the way goes.
 static func _roomy(q: Unit, from_items: int, from_spots: int, from_walls: int, box: Rect2, door: Vector2) -> bool:
@@ -491,9 +491,10 @@ static func _tight(q: Unit, from_items: int, from_spots: int, from_walls: int, b
 	var bad := 0
 	for s: Dictionary in q.p.spots.slice(from_spots):
 		var at := Vector2(s.u, s.v); var got := false
-		for d: float in [0.0, .35, .6, .85, 1.1] + ([1.4, 1.7] if s.p == "lie" else []):
-			for k in (1 if d == 0.0 else 8):
-				var c := Vector2i(((at + Vector2.from_angle(TAU * k / 8.0) * d - box.position) / C).floor())
+		var lie: bool = s.p == "lie"; if lie: at -= [Vector2(0, -1), Vector2(1, 0), Vector2(0, 1), Vector2(-1, 0)][int(s.f) % 4] * .33  # a bed is got into, and leaned over, from its side: up by the chest, not down at the foot
+		for d: float in ([.65, .8, .95, 1.1, 1.25, 1.38] if lie else [0.0, .35, .6, .85, 1.1]):
+			for k in (1 if d == 0.0 else 16 if lie else 8):
+				var c := Vector2i(((at + Vector2.from_angle(TAU * k / (16.0 if lie else 8.0)) * d - box.position) / C).floor())
 				if g.is_in_boundsv(c) and not g.is_point_solid(c) and not g.get_id_path(start, c).is_empty(): got = true; break
 			if got: break
 		if not got: bad += 1
