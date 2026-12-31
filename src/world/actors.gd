@@ -112,6 +112,7 @@ func update(dt: float, eye: Vector3) -> void:
 	if _scan <= 0.0:
 		_scan = .2; _pick(eye); _close.clear()
 		for id: int in people: if people[id].h.position.distance_to(eye) < 26.0: _close.append(id)
+	wet = sim.weather.rain > .2
 	for id: int in people: _person(id, people[id], dt, eye)
 	_curbs(eye)
 	_traffic(dt, eye)
@@ -215,6 +216,7 @@ func _fall(id: int, v: Dictionary, push: Vector3) -> void:
 	v.doll = d
 	if n.bleed_rate() > .0005: marks.add(1, n.pos, .7, .7, randf() * TAU, .9)
 
+var wet := false
 func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 	var n := sim.people[id]; var h: Human = v.h
 	var far := h.position.distance_to(eye)
@@ -259,6 +261,8 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 	else:
 		var gap := Vector2(want.x - before.x, want.z - before.z).length()
 		var sp: float = 0.0 if n.speed < .02 or n.has_meta("wait") else n.speed
+		if n.pose in ["sit", "eat"] and gap < .4: v.sat = .95
+		elif v.get("sat", 0.0) > 0.0 and n.alarm == "" and not gripped: v.sat -= dt; sp = 0.0; if v.sat > .12: gap = 0.0  # up first, then away
 		var go_ := clampf(sp + gap * 2.2 - (.25 if sp > 0.0 else 0.0), 0.0, 9.0) * dt
 		var flat := Vector3(before.x, 0, before.z).move_toward(Vector3(want.x, 0, want.z), go_)
 		h.position = Vector3(flat.x, lerpf(before.y, want.y, 1.0 - exp(-10.0 * dt)), flat.z)
@@ -300,6 +304,10 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 		v.candle = true; held = "candle"; var fw := -h.global_basis.z; var rt := h.global_basis.x; var up_ := h.global_position + Vector3(0, 1.16 * h.height, 0) + fw * .27
 		h.deed = {"w": 1.0, "hips": Vector3.ZERO, "lean": .03, "twist": 0.0, "roll": .02 * sin(id * 1.7), "nod": .22 + .10 * sin(id * 2.1), "r": up_ + rt * .05, "l": up_ - rt * .03 - Vector3(0, .05, 0), "lw": 1.0 if id % 3 else 0.0, "rp": Vector3(.6, -1, .2), "lp": Vector3(-.6, -1, .2)}
 	elif v.get("candle", false): v.candle = false; h.deed = {}
+	if wet and far < 60.0 and not inside and held == "" and h.deed.is_empty() != v.get("brolly", false) and a == "" and v.speed < 2.3 and n.alarm == "" and not gripped and (id * 7 + 3) % 10 in [0, 2, 4, 6, 8]:
+		v.brolly = true; held = "newspaper" if (id * 7 + 3) % 10 == 6 else "umbrella%d" % (id % 9 % 4 if id % 3 == 0 else 0); var fw := -h.global_basis.z; var rt := h.global_basis.x; var up_ := h.global_position + Vector3(0, (1.24 if held != "newspaper" else 1.80) * h.height, 0) + fw * (.17 if held != "newspaper" else .02)
+		h.deed = {"w": 1.0, "hips": Vector3.ZERO, "lean": .05, "twist": 0.0, "roll": 0.0, "nod": .12, "r": up_ + rt * (.09 if held != "newspaper" else .17), "l": up_ - rt * .17, "lw": 1.0 if held == "newspaper" else 0.0, "rp": Vector3(.7, -1, .1), "lp": Vector3(-.7, -1, .1)}
+	elif v.get("brolly", false): v.brolly = false; h.deed = {}
 	if held != v.held: v.held = held; v.prop.mesh = Player.prop_mesh(held); v.prop.transform = Transform3D(Basis(Quaternion(Vector3.BACK, PI * .25)), Vector3.ZERO)
 	v.prop.layers = layer
 	h.look_target = eye if id == talking or (far < 4.5 and n.alarm == "" and (id + int(_t * .3)) % 3 == 0) else Vector3.INF
@@ -315,6 +323,8 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 		var r_: Vector3 = h.hand_right.global_transform * Vector3(-.022, -.083, 0); var l_: Vector3 = h.hand_left.global_transform * Vector3(.022, -.083, 0); var hi: Vector3 = r_ if r_.y > l_.y else l_; var lo: Vector3 = l_ if r_.y > l_.y else r_
 		var dir: Vector3 = lo - hi; if dir.length() < .12 or dir.normalized().y > -.45: dir = h.global_basis.z * -.45 + Vector3.DOWN
 		dir = dir.normalized(); var tip: Vector3 = hi + dir * ((hi.y - h.position.y - .02) / -dir.y); var x_: Vector3 = dir.cross(h.global_basis.z).normalized(); v.prop.global_transform = Transform3D(Basis(x_, -dir, x_.cross(-dir)), tip)
+	if held == "newspaper": v.prop.global_transform = Transform3D(h.global_basis.orthonormalized() * Basis(Vector3.RIGHT, .12), h.global_position + Vector3(0, 1.80 * h.height, 0) - h.global_basis.z * .04)
+	elif v.get("brolly", false): v.prop.global_transform = Transform3D(Basis(h.global_basis.x.normalized(), .10 * h.height) * Basis(Vector3.UP, h.rotation.y), h.hand_right.global_transform * Vector3(-.022, -.075, 0))
 	if held == "candle": v.prop.global_transform = Transform3D(Basis.IDENTITY, h.hand_right.global_transform * Vector3(-.022, -.075, 0))
 	v.blob.visible = far < 26.0 and h.action != "lie"
 	v.blob.position = Vector3(h.position.x, StreetArt.ground(h.position) + (.03 if inside else .015), h.position.z)

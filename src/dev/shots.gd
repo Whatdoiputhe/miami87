@@ -131,6 +131,16 @@ func city() -> void:
 		await at(q[0], q[1], q[2], .02); g.player.first = true; await snap("city%d" % k, 20); k += 1
 func rain() -> void:
 	await at(21.5, Vector3(CityMap.AVENUES[1].x - 9.0, 0, 90), -.35, .0); g.sim.weather.rain = 1.0; g.sim.weather.wetness = 1.0; g.sim.weather.cloud = 1.0; g.player.first = true; await snap("rain", 6)
+func brolly() -> void:  # who has an umbrella at four in the afternoon
+	await at(16.5, Vector3(73.5, 0, 110), 0.0); g.sim.player_active = false; var w := g.sim.weather; w.state = Weather.RAIN; w.hour_mark = int(g.sim.clock.unix() / 3600); w.rain = .8; w.wetness = 1.0; w.cloud = 1.0; for i in 60: await get_tree().process_frame; w.rain = .8
+	var ids := g.actors.people.keys().filter(func(i: int) -> bool: return g.actors.people[i].get("brolly", false)); ids.sort_custom(func(x: int, y: int) -> bool: return int((x * 7 + 3) % 10 == 6) > int((y * 7 + 3) % 10 == 6)); print("umbrellas ", ids.size(), " of ", g.actors.people.size()); var strip := Image.create(3 * 640, 2 * 720, false, Image.FORMAT_RGB8); var k := 0
+	for i: int in ids:
+		if k >= 6 or not g.actors.people.has(i) or not g.actors.people[i].get("brolly", false): continue
+		var h: Human = g.actors.people[i].h; var a: float = h.rotation.y + [.5, -.7, 1.4, 2.6, .2, -1.6][k]; _eye(h.position + Vector3(-sin(a) * 2.4, 0, -cos(a) * 2.4), h.position + Vector3(0, 1.35, 0)); for f in 3: await get_tree().process_frame
+		_eye(h.position + Vector3(-sin(a) * 2.4, 0, -cos(a) * 2.4), h.position + Vector3(0, 1.35, 0)); g.hud.hush()
+		RenderingServer.render_loop_enabled = true; await get_tree().process_frame; await RenderingServer.frame_post_draw; var im := get_tree().root.get_texture().get_image(); RenderingServer.render_loop_enabled = false
+		im.convert(Image.FORMAT_RGB8); im.resize(1280, 720); strip.blit_rect(im, Rect2i(320, 0, 640, 720), Vector2i(k % 3 * 640, k / 3 * 720)); k += 1
+	strip.save_png("%s_brolly.png" % out)
 func rooms() -> void:
 	var seen := {}; var k := 0
 	for b: Dictionary in g.sim.map.buildings:

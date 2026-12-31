@@ -170,6 +170,12 @@ func dress(look: Dictionary) -> void:
 		if look.has(key):
 			var v: Variant = look[key]
 			material.set_shader_parameter(key, v if v is Color else Color(str(v)))
+	# A shirt the colour of its wearer looks like no shirt.
+	var skin := Color(str(look.get("skin", "c58c6a")))
+	for key: String in ["top", "top2", "bottom"]:
+		if not look.has(key): continue
+		var c := Color(str(look[key])) if not look[key] is Color else look[key] as Color; var hue := absf(c.h - skin.h); hue = minf(hue, 1.0 - hue)
+		if absf(c.v - skin.v) < .22 and absf(c.s - skin.s) < .28 and (hue < .07 or c.s < .12 and skin.s < .3): material.set_shader_parameter(key, Color.from_hsv(fposmod(skin.h + .52, 1.0), .35, .85 if skin.v < .7 else .42))
 	material.set_shader_parameter("seed", randf() * 50.0)
 	material.set_shader_parameter("pattern", int(look.get("pattern", 0)))
 	height = float(look.get("height", 1.75)) / 1.75

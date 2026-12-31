@@ -165,7 +165,7 @@ def body_parts(o):
             for k in "lr":
                 d = np.maximum(d, -ell(p, J["arm_" + k] + [0, -.02, 0], (.060, .085, .15)))
         return np.maximum(d, hem - p[..., 1])
-    parts.append((TOP, 1.0, garment, ((-.64, hem - .02, -.32), (.64, 1.54, .30)), .012, o.get("tris", 950)))
+    parts.append((TOP, 1.0, garment, ((-.64, hem - .02, -.32), (.64, 1.54, .30)), .010, o.get("tris", 1250)))
     if top in ("suit", "jacket"):  # shirt front, and lapels as a darker rim
         parts.append((RAW, (.86, .85, .80), lambda p: np.maximum(T(p) - .012, np.maximum(np.abs(p[..., 0]) - .085 * np.clip((p[..., 1] - 1.10) / .3, 0, 1), np.maximum(p[..., 2], 1.12 - p[..., 1]))) , ((-.11, 1.08, -.25), (.11, 1.52, .02)), .010, 110))
     if top == "suit" and o.get("tie"):
@@ -319,6 +319,12 @@ def mesh(sdf, box, step, target):
     if len(f) > target:
         p, f = fast_simplification.simplify(p.astype(np.float32), f.astype(np.int32), target_reduction=1 - target / len(f), agg=3)
     p = p.astype(float)
+    # Marching cubes chews the edge of a collar into teeth: put every corner back on the true surface, sharp edges included.
+    for _ in range(6):
+        h = step * .25
+        d = sdf(p)
+        g = np.stack([sdf(p + np.eye(3)[i] * h) - sdf(p - np.eye(3)[i] * h) for i in range(3)], -1) / (2 * h)
+        p -= np.clip(d, -step, step)[:, None] * g / np.maximum((g * g).sum(-1, keepdims=True), .25) * .8
     e = step * .8
     n = np.stack([sdf(p + np.eye(3)[i] * e) - sdf(p - np.eye(3)[i] * e) for i in range(3)], -1)
     n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-9)
@@ -401,9 +407,9 @@ def paint(region, tint, p, n, spec, is_head):
         if spec["sex"] == "m":
             st = np.clip((-.040 - q[:, 1]) / .03, 0, 1) * (q[:, 2] < .0) * (q[:, 1] > -.11)
             c *= 1 - st[:, None] * np.array([.20, .17, .13])
-        c *= (1 - .35 * np.clip((-.090 - q[:, 1]) / .05, 0, 1))[:, None]
+        c *= (1 - .13 * np.clip((-.090 - q[:, 1]) / .05, 0, 1))[:, None]
     if region == SKIN and not is_head:  # the neck darkens towards the jaw by as much as the head's own neck does
-        c *= (1 - .35 * np.clip((p[:, 1] - 1.44) / .07, 0, 1) * (np.abs(p[:, 0]) < .09))[:, None]
+        c *= (1 - .13 * np.clip((p[:, 1] - 1.44) / .07, 0, 1) * (np.abs(p[:, 0]) < .09))[:, None]
     if region in (TOP, BOTTOM):
         c *= (.90 + .10 * np.clip(n[:, 1] * 1.5 + .5, 0, 1))[:, None]
         under = np.exp(-((np.abs(p[:, 0]) - .19) / .035) ** 2 - ((p[:, 1] - 1.30) / .07) ** 2)

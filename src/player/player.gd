@@ -445,6 +445,14 @@ static func prop_mesh(w: String) -> Mesh:
 			s.rod("i.wood", Vector3(0, .22, 0), Vector3(0, 1.42, 0), .012, .012, 6, Shape.tint("b08a58")); s.box("fabric", Vector3(0, .02, 0), Vector3(.30, .20, .05), Shape.tint("c8a860")); s.box("trimmat", Vector3(0, .19, 0), Vector3(.22, .05, .055), Shape.tint("8a3a30"))
 		"mop":
 			s.rod("i.wood", Vector3(0, .16, 0), Vector3(0, 1.42, 0), .012, .012, 6, Shape.tint("a88a60")); for k in 9: var a := TAU * k / 9.0; s.rod("fabric", Vector3(0, .17, 0), Vector3(cos(a) * .12, .008, sin(a) * .12), .016, .020, 4, Shape.tint("c8c2b0"))
+		"umbrella0", "umbrella1", "umbrella2", "umbrella3", "newspaper":  # held upright at the origin
+			if w == "newspaper": s.box("label", Vector3(0, .012, 0), Vector3(.40, .012, .30), Shape.tint("cfc8b4")); s.box("label", Vector3(0, .002, 0), Vector3(.37, .008, .28), Shape.tint("a8a290")); return s.mesh()
+			var c: String = ["1e2024", "22304a", "7a2a2e", "c8b070"][int(w[-1])]; s.rod("trimmat", Vector3(0, -.06, 0), Vector3(0, .84, 0), .008, .006, 6, Shape.tint("8a8c90")); s.rod("i.wood", Vector3(0, -.12, 0), Vector3(0, .02, 0), .013, .013, 7, Shape.tint("3a2616"))
+			var ring := func(k: int, r: float, y: float) -> Vector3: var a := TAU * k / 8.0; return Vector3(cos(a) * r, y, sin(a) * r)
+			for k in 8:
+				var top := Vector3(0, .84, 0); var a: Vector3 = ring.call(k, .30, .775); var b: Vector3 = ring.call(k + 1, .30, .775); var d: Vector3 = ring.call(k, .53, .63); var e: Vector3 = ring.call(k + 1, .53, .63); var t := Shape.tint(c, 1.0 if k % 2 else .86); var under := Shape.tint(c, .5); var low := Vector3(0, -.006, 0)
+				s.quad("fabric", b, a, top, top, t); s.quad("fabric", e, d, a, b, t); s.quad("fabric", a + low, b + low, top + low, top + low, under); s.quad("fabric", d + low, e + low, b + low, a + low, under)
+				s.rod("trimmat", ring.call(k, .53, .625), ring.call(k, .30, .765), .003, .003, 3, Shape.tint("6a6c70")); s.rod("trimmat", ring.call(k, .28, .765), Vector3(0, .56, 0), .003, .003, 3, Shape.tint("6a6c70"))
 		"rag": s.box("fabric", Vector3(-.03, -.09, 0), Vector3(.03, .15, .13), Shape.tint("b8a890"))
 		_: return null
 	return s.mesh()
