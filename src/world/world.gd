@@ -36,29 +36,39 @@ var _jobs: Array = []    ## {task, room, kind, out}
 var _families := {}      ## Vector2i(building, unit) -> residents
 var _cloth: Array = []
 
+## The parts of the city that are the same in every life. Built once: a second "New life" does not pour the concrete again.
+static var _city := {}
+
 func build(sim_: CitySim) -> void:
 	sim = sim_; map = sim.map
 	_sky()
 	progress.emit(.05, "Pouring concrete")
 	await get_tree().process_frame
-	var marks := StreetArt.markings(); var flat := StreetArt.distance().node(); flat.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(flat)
-	var squares := StreetArt.squares(); var got := []; got.resize(squares.size())
-	_group = WorkerThreadPool.add_group_task(func(i: int) -> void: got[i] = StreetArt.ground_square(squares[i]).bake(), squares.size())
-	while not WorkerThreadPool.is_group_task_completed(_group): await get_tree().process_frame
-	WorkerThreadPool.wait_for_group_task_completion(_group); _group = -1
-	for i in squares.size():
-		var q := squares[i]; var key := Vector2i(roundi((q.position.x + 1112.0) / StreetArt.SQ), roundi((q.position.y + 178.0) / StreetArt.SQ))
-		if not got[i].parts.is_empty(): _put(got[i], q.get_center(), 340.0)
-		if marks.has(key): _put(marks[key], q.get_center(), 150.0).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for s in StreetArt.sand(): add_child(s.node())
-	for s: Shape in StreetArt.shores() + StreetArt.highway(): add_child(s.node()); if not s.solids.is_empty(): add_child(s.body())
+	if _city.is_empty():
+		var marks := StreetArt.markings(); var squares := StreetArt.squares(); var got := []; got.resize(squares.size()); _city.flat = StreetArt.distance().keep(); _city.put = []; _city.plain = []
+		_group = WorkerThreadPool.add_group_task(func(i: int) -> void: got[i] = StreetArt.ground_square(squares[i]).bake(), squares.size())
+		while not WorkerThreadPool.is_group_task_completed(_group): await get_tree().process_frame
+		WorkerThreadPool.wait_for_group_task_completion(_group); _group = -1
+		for i in squares.size():
+			var q := squares[i]; var key := Vector2i(roundi((q.position.x + 1112.0) / StreetArt.SQ), roundi((q.position.y + 178.0) / StreetArt.SQ))
+			if not got[i].parts.is_empty(): _city.put.append([got[i].keep(), q.get_center(), 340.0, true])
+			if marks.has(key): _city.put.append([marks[key].keep(), q.get_center(), 150.0, false])
+		for s: Shape in StreetArt.sand() + StreetArt.shores() + StreetArt.highway(): _city.plain.append(s.keep())
+	var flat: MeshInstance3D = _city.flat.node(); flat.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(flat)
+	for q: Array in _city.put: var n := _put(q[0], q[1], q[2]); if not q[3]: n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for s: Shape in _city.plain: add_child(s.node()); if not s.solids.is_empty(): add_child(s.body())
 	_ground_body()
 	progress.emit(.2, "Raising the city")
 	await get_tree().process_frame
-	var all := map.buildings; var fars := []; fars.resize(all.size())
-	_group = WorkerThreadPool.add_group_task(func(i: int) -> void: fars[i] = BuildingArt.far(all[i]).bake() if not all[i].has("tower") else null, fars.size())
-	while not WorkerThreadPool.is_group_task_completed(_group): await get_tree().process_frame
-	WorkerThreadPool.wait_for_group_task_completion(_group); _group = -1
+	var all := map.buildings
+	if not _city.has("fars"):
+		var made_ := []; made_.resize(all.size())
+		_group = WorkerThreadPool.add_group_task(func(i: int) -> void: made_[i] = BuildingArt.far(all[i]).bake() if not all[i].has("tower") else null, made_.size())
+		while not WorkerThreadPool.is_group_task_completed(_group): await get_tree().process_frame
+		WorkerThreadPool.wait_for_group_task_completion(_group); _group = -1
+		for s: Shape in made_: if s: s.keep()
+		_city.fars = made_
+	var fars: Array = _city.fars
 	for f in DirAccess.get_files_at("res://assets/people"): if f.ends_with(".mesh.bin"): Human.mesh_for(f.trim_suffix(".mesh.bin"))
 	var cars := CarArt.all(); var made := []; made.resize(cars.size())
 	if not cars.is_empty():
@@ -425,14 +435,20 @@ var distant: Array[Node3D] = []   ## what the street lamps past the edge look li
 
 ## The blocks past the edge. The first row gets real fronts when he is close; the rest is one shape a block.
 func _beyond() -> void:
-	var jobs := Beyond.jobs(); var got := []; got.resize(jobs.size()); var land := []; land.resize(Beyond.PATCHES.size()); var tall := []; tall.resize(1); var most := jobs.size() + land.size() + 1
-	_group = WorkerThreadPool.add_group_task(func(i: int) -> void:
-		if i < jobs.size(): got[i] = Beyond.raise(i, jobs[i])
-		elif i < jobs.size() + land.size(): land[i - jobs.size()] = Beyond.land(i - jobs.size()).bake()
-		else: tall[0] = Beyond.skyline(), most)
-	while not WorkerThreadPool.is_group_task_completed(_group): await get_tree().process_frame
-	WorkerThreadPool.wait_for_group_task_completion(_group); _group = -1
-	for s: Shape in land + (tall[0] as Array): var n := s.node(); n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(n)
+	if not _city.has("beyond"):
+		var jobs := Beyond.jobs(); var got_ := []; got_.resize(jobs.size()); var land := []; land.resize(Beyond.PATCHES.size()); var tall := []; tall.resize(1); var most := jobs.size() + land.size() + 1
+		_group = WorkerThreadPool.add_group_task(func(i: int) -> void:
+			if i < jobs.size(): got_[i] = Beyond.raise(i, jobs[i])
+			elif i < jobs.size() + land.size(): land[i - jobs.size()] = Beyond.land(i - jobs.size()).bake()
+			else: tall[0] = Beyond.skyline(), most)
+		while not WorkerThreadPool.is_group_task_completed(_group): await get_tree().process_frame
+		WorkerThreadPool.wait_for_group_task_completion(_group); _group = -1
+		for s: Shape in land + (tall[0] as Array): s.keep()
+		for o: Dictionary in got_: for q: Array in o.near: q[1].keep()
+		for o: Dictionary in got_: for q: Array in o.far: q[0].keep()
+		_city.beyond = got_; _city.land = land + (tall[0] as Array)
+	var got: Array = _city.beyond
+	for s: Shape in _city.land: var n := s.node(); n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(n)
 	for o: Dictionary in got:
 		for q: Array in o.near:
 			var n: MeshInstance3D = q[1].node(); n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(n); _occlude(q[0])

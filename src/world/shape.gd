@@ -132,8 +132,14 @@ func mesh(only := "") -> ArrayMesh:
 
 func node(layer := 1) -> MeshInstance3D:
 	var i := MeshInstance3D.new()
-	i.mesh = mesh(); i.layers = layer
+	i.mesh = kept if kept else mesh(); i.layers = layer
 	return i
+
+## For what is the same in every life: the card holds it from now on, and the working is thrown away.
+var kept: ArrayMesh
+func keep() -> Shape:
+	if kept == null: kept = mesh(); parts = {}; baked = {}
+	return self
 
 func body(layer := 1) -> StaticBody3D:
 	var b := StaticBody3D.new()
