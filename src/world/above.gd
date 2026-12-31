@@ -98,6 +98,7 @@ func step(dt: float, eye_: Vector3, inside: bool) -> void:
 	_helicopter(dt, night, inside); _fireworks(dt, inside)
 
 const COLOURS := ["ff5a48", "ffd070", "78d8ff", "a8ff90", "ff90e0", "fff4e0", "c8a0ff", "ffb040"]
+var last := Vector3.ZERO  ## where everybody is looking
 var show: MultiMeshInstance3D
 var shells: Array = []   ## {p, v, t, up, c, kind, i, n, seed, big, heard}
 var glow: OmniLight3D
@@ -111,7 +112,7 @@ static func _spot() -> GradientTexture2D:
 func _fireworks(dt: float, inside: bool) -> void:
 	var k := sim.clock.fireworks() if sim.weather.rain < .4 else 0.0
 	if k <= 0.0 and shells.is_empty():
-		if show != null: show.queue_free(); show = null; glow.queue_free(); glow = null
+		if show != null: show.queue_free(); show = null; glow.queue_free(); glow = null; last = Vector3.ZERO
 		return
 	if show == null:
 		show = MultiMeshInstance3D.new(); var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; var q := QuadMesh.new(); q.size = Vector2(1, 1); var s := StandardMaterial3D.new(); s.albedo_texture = _spot()
@@ -143,6 +144,7 @@ func _fireworks(dt: float, inside: bool) -> void:
 			if s.heard == 2 or a > life + 3.0: shells.erase(s)
 			continue
 		var rr := RandomNumberGenerator.new(); rr.seed = s.seed; var size := maxf(top.distance_to(eye) * .0098, .5); var speed: float = (rr.randf_range(66, 92) if s.big else 24.0)
+		if s.big and a > -.6: last = top
 		if a >= 0.0: lit = maxf(lit, maxf(0.0, 1.0 - a * 1.6) * (1.0 if s.big else .3)); if a < .4: glow.position = top; glow.light_color = s.c
 		for j in SPARKS:
 			var d := Vector3(rr.randfn(), rr.randfn(), rr.randfn()).normalized(); var w := rr.randf(); var at := Vector3(0, -40, 0); var c: Color = s.c; var z := size

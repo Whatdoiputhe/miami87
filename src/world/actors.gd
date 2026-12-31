@@ -5,6 +5,7 @@ extends Node3D
 const RANGE := 105.0
 const MAX_PEOPLE := 64
 var sim: CitySim
+var above: Above
 var map: CityMap
 var marks: Marks
 var people := {}      ## id -> {h, pos, yaw, speed, doll, blob, talk}
@@ -300,6 +301,7 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 	if held != v.held: v.held = held; v.prop.mesh = Player.prop_mesh(held); v.prop.transform = Transform3D(Basis(Quaternion(Vector3.BACK, PI * .25)), Vector3.ZERO)
 	v.prop.layers = layer
 	h.look_target = eye if id == talking or (far < 4.5 and n.alarm == "" and (id + int(_t * .3)) % 3 == 0) else Vector3.INF
+	if n.act == "watch" and v.speed == 0.0 and above != null and above.last != Vector3.ZERO: h.look_target = above.last; n.heading = lerp_angle(n.heading, atan2(-(above.last.x - n.pos.x), -(above.last.z - n.pos.z)), minf(1.0, dt * 1.5))
 	if n.glance > 0.0: n.glance -= dt; h.look_target = sim.player.pos + Vector3(0, 1.6, 0) if n.glance_at == Vector3.INF else n.glance_at + Vector3(0, 1.5, 0)
 	elif n.glance_at != Vector3.INF: n.glance_at = Vector3.INF
 	if n.has_meta("chat"): var o := sim.people[n.get_meta("chat")]; h.look_target = Vector3(o.pos.x, h.position.y + 1.58, o.pos.z)

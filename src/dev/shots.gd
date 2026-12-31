@@ -289,9 +289,10 @@ func clothes() -> void:  # what people wear to work, and to the sand
 	strip.save_png("%s_clothes.png" % out)
 func rockets() -> void:  # the Fourth, and midnight on the last day of the year
 	var c := g.sim.clock
-	for q: Array in [["bay", 7, 4, 21.3, Vector3(-128, 0, 150), Vector3(-330, 80, 160)], ["ocean", 7, 4, 21.4, Vector3(112, 0, 118), Vector3(330, 80, 130)], ["street", 12, 31, 23.98, Vector3(70, 0, 170), Vector3(200, 60, 140)]]:
+	for q: Array in [["bay", 7, 4, 21.3, Vector3(-128, 0, 150), Vector3(-330, 80, 160)], ["ocean", 7, 4, 21.4, Vector3(108, 0, 118), Vector3(330, 40, 130)], ["street", 12, 31, 23.98, Vector3(70, 0, 170), Vector3(200, 60, 140)]]:
 		await at(20.0, q[4], 0.0); c.seconds = 86400.0 * 5; while c.date().month != q[1] or c.date().day != q[2]: c.seconds += 86400.0
 		c.seconds += (q[3] - c.hour()) * 3600.0; g.sim.weather.rain = 0.0; g.sim.last_media_day = c.day_index(); _eye(q[4], q[5]); g.world.settle(q[4])
+		if q[0] == "ocean": c.seconds -= 4500.0; g.sim.skip(74.0); print("watching ", g.sim.people.filter(func(n: Npc) -> bool: return n.act == "watch").size(), " on the sand ", g.sim.people.filter(func(n: Npc) -> bool: return n.act == "watch" and n.pos.x > 100.0).size())
 		for i in 150: await get_tree().process_frame
 		_eye(q[4], q[5]); g.hud.close(); g.hud.hush(); g.visit = {}; await snap(q[0], 4); print(q[0], " ", c.fireworks(), " shells ", g.above.shells.size())
 func fear() -> void:  # what a frightened town looks like

@@ -273,6 +273,8 @@ func _choose(n: Npc) -> Dictionary:
 		return {"act": unease.gathering.kind, "place": unease.gathering.b, "types": ["pew", "seat"] if unease.gathering.b >= 0 else [], "hours": maxf(.2, (unease.gathering.to - clock.seconds) / 3600.0 + .1 * Unease.mark(n.id, 2))}
 	var p := Population.plan(n, clock.hour(), clock.is_weekend() or clock.holiday() != "", rng.people, weather.rain < .15, n.fear, clock.weekday())
 	var act: String = p[0]
+	var show := clock.fireworks() if clock.date().month != 12 or clock.hour() > 22.5 else 0.0
+	if show >= .30 and weather.rain < .15 and (act != "work") and (act != "sleep" or n.age < 60 and Unease.mark(n.id, 71) < .5) and Unease.mark(n.id, 70) < .55 - n.fear * .5: return {"act": "watch", "place": -1, "types": [], "hours": .8}  # the whole city stands about looking up
 	# Free time bends toward whatever is most lacking.
 	if act in ["home", "stroll", "shop"] and n.needs.hunger > .8: act = "eat"
 	var b := -1; var types := []
@@ -360,6 +362,10 @@ func _target(n: Npc, c: Dictionary) -> Vector3:
 		"beach" when CityMap.mainland(n.pos) and rng.people.randf() < .8: return Vector3(-661.0 + r.randf_range(-9, 9), 0, r.randf_range(-120, 220))
 		"domino" when n.pos.x < -800.0 and n.pos.z > 100.0: var d: Dictionary = map.domino[n.id % map.domino.size()]; var q := (n.id / 5) % 4; n.set_meta("seat", [d.pos, q]); return d.pos + Vector3(0, 0, .95).rotated(Vector3.UP, q * PI * .5)
 		"beach": return map.beach_spots[r.randi() % map.beach_spots.size()] + Vector3(r.randf_range(-2, 2), 0, r.randf_range(-2, 2))
+		"watch":  # wherever there is open sky over water, or their own street
+			if CityMap.mainland(n.pos) and r.randf() < .8: return Vector3(-661.0 + r.randf_range(-9, 9), 0, r.randf_range(-120, 220))
+			if n.pos.distance_to(Vector3(110, 0, n.pos.z)) < 260.0: return map.beach_spots[r.randi() % map.beach_spots.size()] + Vector3(r.randf_range(-3, 3), 0, r.randf_range(-3, 3))
+			return _on_walk(r, n.pos)
 		"bench":
 			for go in 5: var q := _sit_on(_bench(n, r).pos, n); if q != Vector3.INF: return q
 			n.act = "stroll"; return _on_walk(r, n.pos)

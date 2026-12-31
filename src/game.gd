@@ -58,7 +58,7 @@ func load_city(from := {}) -> void:
 	player = Player.new(); world.add_child(player); player.setup(sim, world, actors)
 	fx = Fx.new(); world.add_child(fx); fx.setup(sim); player.fx = fx; actors.fx = fx
 	dread = Dread.new(); world.add_child(dread); dread.setup(sim)
-	above = Above.new(); world.add_child(above); above.setup(sim); scape = Scape.new(); scape.g = self
+	above = Above.new(); world.add_child(above); above.setup(sim); actors.above = above; scape = Scape.new(); scape.g = self
 	player.struck.connect(_struck); player.fired.connect(_bang); player.crashed.connect(func(_v: float) -> void: pass)
 	sim.event.connect(_event); story.g = self; street.g = self; opened = {}
 	world.warden = _may_open
