@@ -33,6 +33,7 @@ func odds(sim: CitySim, n: Npc, k: String) -> float:
 func may(sim: CitySim, n: Npc, k: String) -> bool:
 	if not idle() or n.minor or n.down() or n.alarm != "" or n.act in ["sleep", "door"] or n.hidden or n.in_custody: return false
 	var p := sim.player; var car := p.pos.distance_to(p.car_pos); if k == "ride" and n.home >= 0 and CityMap.ground(n.pos).distance_to(CityMap.ground(sim.home_pos(n.id))) < 130.0: return false
+	if p.seat >= 0 and k in ["ride", "carry"]: return false  # not with who is in it now
 	match k:
 		"ride": return car < 60.0 and p.gas > .02 and not CityMap.aloft(n.pos) and sim.map.building_at(n.pos) != n.home
 		"carry": return car < 90.0 and car > 4.0 and not CityMap.aloft(n.pos)
@@ -57,7 +58,7 @@ func _far(sim: CitySim) -> float: return CityMap.ground(sim.player.pos).distance
 func chat(sim: CitySim) -> void: ease = minf(1.0, ease + .10 * (1.0 - float(warned) * .4)); sim.people[who].trust = minf(1.0, sim.people[who].trust + .02)
 
 func get_in(sim: CitySim) -> bool:
-	if idle() or in_car or kind != "ride" or sim.people[who].pos.distance_to(sim.player.pos) > 7.0: return false
+	if idle() or in_car or kind != "ride" or sim.player.seat >= 0 or sim.people[who].pos.distance_to(sim.player.pos) > 7.0: return false
 	var n := sim.people[who]; in_car = true; n.hidden = true; n.path.clear(); n.speed = 0.0; n.place = -2; n.pos = sim.player.pos; return true
 
 func get_out(sim: CitySim) -> void:
