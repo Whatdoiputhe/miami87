@@ -516,9 +516,26 @@ static func _dress(s: Shape, b: Dictionary, w: float, r: RandomNumberGenerator) 
 			for k in 3: board.call(w * .5 + (k - 1) * 1.75, 2.66, 1.62, .62, [["EGGS 1.25", "PANCAKES 1.75", "GRITS .60"], ["TODAY", "MEAT LOAF 3.95", "PIE .95"], ["COFFEE .50", "SHAKE 1.40", "COLA .65"]][k], "26201c", "f0dca8")
 		"cafe":
 			for k in 2: board.call(w * .5 + (k - .5) * 1.9, 2.66, 1.76, .62, [["CAFECITO .35", "COLADA .75", "CORTADITO .60"], ["PASTELITOS .50", "MEDIANOCHE 2.75", "BATIDOS 1.50"]][k], "5a2418", "f4e0b0")
-		"thrift", "hardware", "pharmacy":
+		"hardware":  # pegboard: one of everything, with its outline painted behind it so it goes back
+			var x0 := c - wide * .5 + .5; var span := wide - 1.0; s.box("i.wood", Vector3(c, 1.9, .012), Vector3(span, 1.35, .024), Shape.tint("b08a58"), "xXyYZ"); var iron := Shape.tint("7c8084"); var grip := ["8a2a22", "c09a5a", "24406a", "c8a030"]
+			for y in 7: for x in int(span / .16): s.quad("i.label", Vector3(x0 + .08 + x * .16 - .006, 1.32 + y * .19, .026), Vector3(x0 + .08 + x * .16 + .006, 1.32 + y * .19, .026), Vector3(x0 + .08 + x * .16 + .006, 1.332 + y * .19, .026), Vector3(x0 + .08 + x * .16 - .006, 1.332 + y * .19, .026), Shape.tint("5a4428"))
+			for k in int(span / .30):
+				var x := x0 + .18 + k * .30; var g := Shape.tint(grip[(k * 3 + b.id) % 4])
+				match k % 6:
+					0: s.box("i.wood", Vector3(x, 2.1, .05), Vector3(.032, .34, .028), g); s.box("i.metal", Vector3(x, 2.29, .05), Vector3(.15, .045, .04), iron)
+					1: s.quad("i.metal", Vector3(x - .07, 1.75, .045), Vector3(x + .05, 1.75, .045), Vector3(x + .11, 2.3, .045), Vector3(x - .07, 2.3, .045), iron); s.box("i.wood", Vector3(x + .02, 2.36, .05), Vector3(.17, .13, .03), g)
+					2: for q in 5: s.box("i.metal", Vector3(x - .08 + q * .042, 2.25 - q * .02, .04), Vector3(.018, .26 - q * .035, .012), iron); s.rod("i.metal", Vector3(x - .08 + q * .042, 2.38 - q * .002, .034), Vector3(x - .08 + q * .042, 2.38 - q * .002, .046), .018, .018, 7, iron)
+					3: s.rod("i.fabric", Vector3(x, 2.2, .03), Vector3(x, 2.2, .10), .13, .13, 14, Shape.tint(["d8c89a", "c86a28"][k / 6 % 2])); s.rod("i.fabric", Vector3(x, 2.2, .101), Vector3(x, 2.2, .103), .06, .06, 12, Shape.tint("6a5a40"))
+					4: for q in 3: s.rod("i.metal", Vector3(x - .08 + q * .08, 2.12, .05), Vector3(x - .08 + q * .08, 2.28, .05), .006, .006, 5, iron); s.rod("i.label", Vector3(x - .08 + q * .08, 2.28, .05), Vector3(x - .08 + q * .08, 2.38, .05), .016, .013, 7, g)
+					5: s.box("i.metal", Vector3(x, 2.24, .045), Vector3(.05, .24, .03), iron); s.box("i.metal", Vector3(x + .02, 2.37, .045), Vector3(.12, .05, .03), g)
+				var low := k % 3  # below: locks, chain, tape
+				if low == 0: s.box("i.label", Vector3(x, 1.5, .03), Vector3(.13, .19, .012), Shape.tint("e8e0c8"), "xXyYZ"); s.box("i.metal", Vector3(x, 1.47, .05), Vector3(.06, .055, .03), Shape.tint("b89a48")); for e: float in [-.02, .02]: s.rod("i.metal", Vector3(x + e, 1.49, .05), Vector3(x + e, 1.54, .05), .006, .006, 5, iron)
+				elif low == 1: for q in 3: s.rod("i.metal", Vector3(x - .07 + q * .07, 1.36, .035), Vector3(x - .07 + q * .07, 1.64, .035), .013, .013, 5, Shape.tint("8c8e90"))
+				else: for q in 2: s.rod("i.label", Vector3(x - .06 + q * .12, 1.5, .03), Vector3(x - .06 + q * .12, 1.5, .075), .055, .055, 12, Shape.tint(["8a8c8e", "26282a"][q])); s.rod("i.label", Vector3(x - .06 + q * .12, 1.5, .076), Vector3(x - .06 + q * .12, 1.5, .078), .032, .032, 10, Shape.tint("d8c8a0"))
+			board.call(c, 2.78, 2.6, .24, ["KEYS CUT"], "8a3a28", "f0e6cc")
+		"thrift", "pharmacy":
 			for y: float in [1.35, 1.82, 2.29]: shelf.call(c - wide * .5 + .6, c + wide * .5 - .6, y, .26)
-			board.call(c, 2.78, 2.6, .24, [{"thrift": "ALL SALES FINAL", "hardware": "KEYS CUT", "pharmacy": "PRESCRIPTIONS"}[b.kind]], "2f5a52" if b.kind == "pharmacy" else "8a3a28", "f0e6cc")
+			board.call(c, 2.78, 2.6, .24, [{"thrift": "ALL SALES FINAL", "pharmacy": "PRESCRIPTIONS"}[b.kind]], "2f5a52" if b.kind == "pharmacy" else "8a3a28", "f0e6cc")
 		"pawn":
 			for k in 5:  # guitars somebody meant to come back for
 				var x := c - 2.6 + k * .62; var g := Shape.tint(["8a3a1c", "c08a40", "2a2624", "a8482a", "d8c8a0"][k]); s.rod("i.wood", Vector3(x, 1.62, .03), Vector3(x, 1.62, .09), .17, .17, 12, g); s.rod("i.wood", Vector3(x, 1.86, .03), Vector3(x, 1.86, .09), .125, .125, 12, g); s.box("i.wood", Vector3(x, 2.2, .07), Vector3(.045, .6, .03), Shape.tint("3a281a")); s.rod("i.label", Vector3(x, 1.75, .09), Vector3(x, 1.75, .093), .045, .045, 8, Shape.tint("14100c")); s.box("i.wood", Vector3(x, 2.54, .07), Vector3(.075, .13, .03), Shape.tint("3a281a"))

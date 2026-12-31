@@ -47,7 +47,11 @@ static func put(s: Shape, b: Dictionary, i: Dictionary, r: RandomNumberGenerator
 				s.box("i.metal", Vector3(x, 1.32, -.06), Vector3(.36, .16, .2), T.call("85806f"), "xXyYzZ")
 				s.box("i.label", Vector3(x, 1.45, .0), Vector3(.24, .1, .04), T.call("6affb0", .6, .8), "Zz")
 				if b.kind in ["mart", "pharmacy", "hardware"]:
-					for k in 5: s.box("i.label", Vector3(x - .8 - k * .22, 1.12, .12), Vector3(.17, .13, .24), T.call(["d84a3a", "e8c040", "4a8ac0", "d878a0", "60a060"][k]), "xXYzZ")
+					for k in 5:  # open boxes of a thing for a quarter, tipped at the customer
+						var c := Vector3(x - .8 - k * .22, 1.06, .10); var card: Color = T.call(["a83a2e", "c8a040", "3a6a98", "b86888", "4a8450"][k], .85); var bar_: Color = T.call(["e8d8b0", "8a3a24", "e8e0d0", "6a3a24", "d8b860"][k], .9)
+						s.box("i.label", c + Vector3(0, .02, 0), Vector3(.18, .04, .25), card, "xXZz"); s.box("i.label", c + Vector3(0, .10, -.12), Vector3(.18, .20, .008), card, "xXYzZ")
+						for e: float in [-1.0, 1.0]: s.quad("i.label", c + Vector3(e * .09, 0, .125), c + Vector3(e * .09, 0, -.125), c + Vector3(e * .09, .20, -.125), c + Vector3(e * .09, .05, .125), card); s.quad("i.label", c + Vector3(e * .088, 0, -.125), c + Vector3(e * .088, 0, .125), c + Vector3(e * .088, .05, .125), c + Vector3(e * .088, .20, -.125), card)
+						for q in 5: s.box("i.label", c + Vector3(0, .045 + q * .018, .09 - q * .045), Vector3(.15, .028, .04), bar_, "xXYZ"); s.box("i.label", c + Vector3(0, .0455 + q * .018, .1105 - q * .045), Vector3(.10, .012, .002), card, "Z")
 			if b.kind in ["diner", "cafe", "bar"]:
 				for k in int(w / 1.3):
 					var x := -w * .5 + .5 + k * 1.3
