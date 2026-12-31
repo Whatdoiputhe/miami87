@@ -170,23 +170,68 @@ class Face extends Control:
 	var face: Array = [.5, .5, .5, .5]
 	var beliefs := {}
 	func _top(a: String) -> int: return beliefs[a].find(beliefs[a].max()) if beliefs.has(a) else 0
-	func _draw() -> void:
-		var c := Color("2a2520"); var s := size; var m := Vector2(s.x * .5, s.y * .5); var w := s.x * (.27 + .08 * float(face[0])); var h := s.y * .33
-		draw_rect(Rect2(Vector2.ZERO, s), Color("c6bd9f")); draw_rect(Rect2(Vector2.ZERO, s), c, false, 2)
-		var o := PackedVector2Array()
-		for i in 33: var a := TAU * i / 32.0; o.append(m + Vector2(cos(a) * w * (1.0 - .22 * maxf(0.0, sin(a)) * (1.2 - float(face[1]))), sin(a) * h))
-		draw_polyline(o, c, 2.5)
-		var r := RandomNumberGenerator.new(); r.seed = int(float(face[2]) * 999)
+	var _r := RandomNumberGenerator.new(); var _u := 1.0; var _o := Vector2.ZERO
+	func _pt(x: float, y: float) -> Vector2: return _o + Vector2(x, y) * _u
+	## A pencil line is several lines that nearly agree.
+	func _line(pts: Array, w: float, a := .8, passes := 2) -> void:
+		for k in passes:
+			var o := PackedVector2Array()
+			for q: Vector2 in pts: o.append(_pt(q.x + _r.randf_range(-.9, .9), q.y + _r.randf_range(-.9, .9)))
+			if o.size() > 1: draw_polyline(o, Color("2a2520", a * (1.0 if k == 0 else .55)), maxf(1.0, w * _u), true)
+	func _curve(a: Vector2, b: Vector2, bow: Vector2, n := 9) -> Array:
+		var o := []; for i in n + 1: var t := float(i) / n; o.append(a.lerp(b, t) + bow * 4.0 * t * (1.0 - t))
+		return o
+	func _hatch(at: Vector2, r: Vector2, n: int, dir: Vector2, a := .3) -> void:
+		for i in n: var q := at + Vector2(_r.randf_range(-1, 1) * r.x, _r.randf_range(-1, 1) * r.y); var d := dir * _r.randf_range(.6, 1.2); draw_line(_pt(q.x - d.x, q.y - d.y), _pt(q.x + d.x, q.y + d.y), Color("2a2520", a * _r.randf_range(.6, 1.1)), maxf(1.0, 1.1 * _u), true)
+	func _draw() -> void:  # drawn in a space 300 by 370 with the middle of the face at 0, 0
+		var ink := Color("2a2520"); _u = minf(size.x / 300.0, size.y / 370.0); _o = Vector2(size.x * .5, size.y * .47); _r.seed = int(float(face[2]) * 9999) + 7
+		draw_rect(Rect2(Vector2.ZERO, size), Color("cdc4a8")); draw_rect(Rect2(Vector2.ZERO, size), ink, false, 2)
+		var f0 := float(face[0]); var f1 := float(face[1]); var f2 := float(face[2]); var f3 := float(face[3])
+		var w := 66.0 + 14.0 * f0; var jaw := .86 + .30 * f1; var h := 104.0; var dark := _top("hair") < 2; var beard := _top("beard") == 1; var specs := _top("glasses") == 1
+		# Neck, collar, shoulders: he has never been seen in a tie.
 		for e: float in [-1.0, 1.0]:
-			var x := m + Vector2(e * w * (.40 + .12 * float(face[2])), -h * .10)
-			draw_arc(x, 9, PI, TAU, 10, c, 2); draw_circle(x + Vector2(0, -1), 3.4, c); draw_line(x + Vector2(-14, -15 - 4 * e * float(face[3])), x + Vector2(14, -15 + 4 * e * float(face[3])), c, 4)
-			if _top("glasses") == 1: draw_rect(Rect2(x - Vector2(18, 12), Vector2(36, 24)), c, false, 2)
-		draw_polyline([m + Vector2(-2, -h * .05), m + Vector2(-9 - 6 * float(face[3]), h * .28), m + Vector2(8, h * .30)], c, 2)
-		draw_line(m + Vector2(-w * .4, h * .52), m + Vector2(w * .4, h * .50), c, 3)
-		var dark := _top("hair") < 2
-		for i in 90 if dark else 46: var a := r.randf_range(PI * 1.05, PI * 1.95); var q := m + Vector2(cos(a) * w * 1.03, sin(a) * h * 1.02); draw_line(q, q + Vector2(r.randf_range(-12, 12), r.randf_range(-16, 14)), c, 1.6)
-		if _top("beard") == 1: for i in 120: var a := r.randf_range(.18, PI - .18); var q := m + Vector2(cos(a) * w * r.randf_range(.55, .95), sin(a) * h * r.randf_range(.62, .98)); draw_line(q, q + Vector2(r.randf_range(-3, 3), r.randf_range(4, 9)), c, 1.2)
-		for i in 26: var y := s.y * .80 + i * 2.0; draw_line(Vector2(s.x * .12 + i * .6, y), Vector2(s.x * .88 - i * .3, y + 2), Color(c, .10), 1)
+			_line(_curve(Vector2(e * w * .58, 78), Vector2(e * w * .66, 132), Vector2(-e * 4, 0)), 1.6); _line(_curve(Vector2(e * w * .66, 128), Vector2(e * 142, 168), Vector2(e * 6, -7)), 1.8); _line([Vector2(e * w * .62, 124), Vector2(e * 14, 168)], 1.5); _line([Vector2(e * w * .62, 124), Vector2(e * w * .95, 150), Vector2(e * 30, 176)], 1.2, .6)
+			_hatch(Vector2(e * w * .42, 108), Vector2(14, 16), 26, Vector2(5, -7), .34)
+			# Ears.
+			_line(_curve(Vector2(e * w * 1.0, -18), Vector2(e * w * .95, 26), Vector2(e * 15, -2)), 1.6); _line(_curve(Vector2(e * (w * 1.0 + 6), -8), Vector2(e * (w + 2), 14), Vector2(e * 3, 0)), 1.0, .5, 1)
+		# The outline, wider at the cheek than the chin.
+		var ring := []
+		for i in 41:
+			var a := TAU * i / 40.0 - PI * .5; var y := sin(a) * h; var x := cos(a) * w; if y > 0.0: x *= lerpf(1.0, jaw, smoothstep(0.0, .9, y / h)); x = clampf(x, -w, w); y *= 1.0 - .06 * f1 * smoothstep(.5, 1.0, sin(a))
+			ring.append(Vector2(x, y))
+		var skin := PackedVector2Array(); for q: Vector2 in ring: skin.append(_pt(q.x, q.y))
+		draw_colored_polygon(skin.slice(0, 40), Color("d6ceb4")); _line(ring, 2.0, .85, 3)
+		for e: float in [-1.0, 1.0]:  # shade: under the cheekbone, the temple, the jaw
+			_hatch(Vector2(e * w * .72, 34), Vector2(11, 20), 26, Vector2(4, -8), .22); _hatch(Vector2(e * w * .84, -30), Vector2(7, 18), 16, Vector2(3, -7), .2); if e > 0.0: _hatch(Vector2(w * .60, 62), Vector2(18, 16), 30, Vector2(5, -7), .24)
+			# Eyes.
+			var x := e * (w * .44 + 3.0 * f2); var y := -10.0; var tired := 2.0 + 3.0 * f3; var ew := 14.0
+			_line(_curve(Vector2(x - ew, y + 1), Vector2(x + ew, y + 1), Vector2(0, -7.5)), 2.4, .95, 2); _line(_curve(Vector2(x - ew + 2, y + 2), Vector2(x + ew - 1, y + 2), Vector2(0, 5.5)), 1.1, .6, 1); _line(_curve(Vector2(x - ew + 1, y - 6), Vector2(x + ew - 1, y - 6), Vector2(0, -5.5)), 1.0, .5, 1)
+			draw_circle(_pt(x + 1, y - .5), 6.0 * _u, Color(ink, .62)); draw_circle(_pt(x + 1, y - .5), 3.0 * _u, ink); draw_circle(_pt(x + 3, y - 2.6), 1.3 * _u, Color("e4dec8")); _line(_curve(Vector2(x - 11, y + 10), Vector2(x + 11, y + 10), Vector2(0, tired)), 1.0, .45, 1)
+			for i in 22: var t := i / 21.0; var bx := x - e * 17.0 + e * 36.0 * t; var by := y - 19.0 - 5.0 * sin(t * PI) + (1.0 - t) * 4.0 * f3; _line([Vector2(bx, by + 2.5), Vector2(bx + e * 5.0, by - 2.5 + 3.0 * t)], 1.5, .75, 1)
+			if specs: _line(_curve(Vector2(x - 21, y - 4), Vector2(x + 21, y - 4), Vector2(0, -8)) + _curve(Vector2(x + 21, y - 4), Vector2(x + 17, y + 13), Vector2(1, 1), 4) + _curve(Vector2(x + 17, y + 13), Vector2(x - 17, y + 13), Vector2(0, 4)) + _curve(Vector2(x - 17, y + 13), Vector2(x - 21, y - 4), Vector2(-1, 1), 4), 2.4, .95, 2); _line([Vector2(x + e * 21, y - 5), Vector2(e * w * .98, y - 9)], 2.2, .9, 1)
+		if specs: _line(_curve(Vector2(-w * .44 + 18, -14), Vector2(w * .44 - 18, -14), Vector2(0, -4)), 2.2, .95, 1)
+		# Nose: one side of it, as everybody draws them.
+		var nw := 9.0 + 5.0 * f3; _line(_curve(Vector2(-5, -8), Vector2(-7, 24), Vector2(-1.5, 0)), 1.1, .5, 1); _line([Vector2(-7, 22), Vector2(-nw - 2, 29), Vector2(-nw + 1, 34), Vector2(-4, 33), Vector2(0, 36), Vector2(5, 33), Vector2(nw, 34), Vector2(nw + 2, 28)], 1.6, .85, 2); _hatch(Vector2(7, 14), Vector2(4, 16), 14, Vector2(2, -6), .25)
+		for e: float in [-1.0, 1.0]: _line(_curve(Vector2(e * (nw + 5), 30), Vector2(e * 27, 56), Vector2(e * 3, -2)), 1.0, .45, 1)
+		# Mouth, shut.
+		var mw := 21.0 + 7.0 * f0; _line(_curve(Vector2(-mw, 56), Vector2(mw, 55), Vector2(0, 2)), 2.2, .95, 2); _line([Vector2(-mw * .8, 53), Vector2(-5, 49), Vector2(0, 51), Vector2(5, 49), Vector2(mw * .8, 53)], 1.1, .55, 1); _line(_curve(Vector2(-mw * .6, 62), Vector2(mw * .6, 62), Vector2(0, 3.5)), 1.1, .5, 1); _hatch(Vector2(0, 69), Vector2(11, 2.5), 10, Vector2(4, 0), .28); _line(_curve(Vector2(-12, 84), Vector2(12, 84), Vector2(0, -3)), 1.0, .4, 1)
+		# Hair: a cap of it, then the comb, from a parting on one side.
+		var part_ := (-.38 if f2 < .5 else .38) * w; var low := -h * (.62 - .10 * f1); var tall := h * (1.14 + .07 * f3); var cap := PackedVector2Array(); var rim := []
+		for i in 25: var a := PI + PI * i / 24.0; cap.append(_pt(cos(a) * w * 1.07, sin(a) * tall)); rim.append(Vector2(cos(a) * w * 1.07 + _r.randf_range(-2, 2), sin(a) * tall + _r.randf_range(-2, 2)))
+		for q: Array in [[w * 1.0, 2.0], [w * .93, -26.0], [w * .80, -48.0], [w * .45, low - 2.0], [0.0, low - 6.0], [-w * .45, low - 2.0], [-w * .80, -48.0], [-w * .93, -26.0], [-w * 1.0, 2.0]]: cap.append(_pt(q[0], q[1]))
+		draw_colored_polygon(cap, Color("d6ceb4")); draw_colored_polygon(cap, Color(ink, .50 if dark else .10)); _line(rim, 1.8, .7, 2)
+		for i in 420 if dark else 210:
+			var a := _r.randf_range(PI * 1.01, PI * 1.99); var x := cos(a) * w * 1.04; var top_ := sin(a) * tall; var y := lerpf(top_, maxf(top_, low - 4.0 if absf(x) < w * .5 else lerpf(low, 0.0, (absf(x) / w - .5) * 2.0)), _r.randf()); var away := signf(x - part_)
+			_line([Vector2(x, y), Vector2(x + away * 7.0, y + 1.0 + absf(x - part_) * .07), Vector2(x + away * 12.0 * (1.0 - .6 * absf(x) / w), y + 5.0 + absf(x - part_) * .16)], 1.4, .75 if dark else .42, 1)
+		_line([Vector2(part_, -tall * .93), Vector2(part_ * .9, low - 4.0)], 1.6, .5, 1)
+		for e: float in [-1.0, 1.0]: for i in 26: var y := _r.randf_range(-42, 4); _line([Vector2(e * (w * 1.0 - _r.randf_range(0, 7)), y), Vector2(e * (w * .99 - _r.randf_range(0, 5)), y + 8)], 1.3, .7 if dark else .36, 1)
+		if beard:
+			for i in 420:
+				var a := _r.randf_range(.02, PI - .02); var k := _r.randf_range(.56, 1.03); var q := Vector2(cos(a) * w * lerpf(1.0, jaw, smoothstep(0.0, .9, sin(a))) * k, sin(a) * h * k); if q.y < 38.0 and absf(q.x) < w * .72 or absf(q.y - 57.0) < 8.0 and absf(q.x) < mw: continue
+				_line([q, q + Vector2(q.x * .05, _r.randf_range(5, 11))], 1.2, .62 if dark else .4, 1)
+			for i in 60: var x := _r.randf_range(-1, 1) * mw; _line([Vector2(x, 42), Vector2(x * 1.12, 49 + absf(x) * .10)], 1.3, .65 if dark else .4, 1)
+		# The artist's number, and where the eraser went.
+		draw_rect(Rect2(_pt(-128, 120), Vector2(60, 5) * _u), Color("d6ceb4", .5)); draw_rect(Rect2(_pt(82, -148), Vector2(5, 60) * _u), Color("d6ceb4", .4))
 
 ## The wall calendar, days going by on it, and what he wrote on them.
 var cal: Almanac
