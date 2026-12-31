@@ -957,6 +957,7 @@ func _seated() -> void:
 	if player.inside_car and player.speed > 4.0: return
 	var bloody: bool = not v.wounds.is_empty(); var lum := light(v.pos); if lum < .06: return
 	for u: Dictionary in police.units:
+		if u.state == "scene" and u.foot.distance_to(v.pos) < 14.0 and rng.police.randf() < .25 and not police.pursuing: police.begin_pursuit(self, "blood"); return  # they have come to look, so they look
 		if u.pos.distance_to(v.pos) < 9.0 and rng.police.randf() < (.10 if bloody else .02) * (.4 + .6 * lum) and not police.pursuing: police.begin_pursuit(self, "blood"); return
 	for m in people:
 		if m.far or m.hidden or m.down() or m.alarm != "" or m.act == "sleep" or m.pos.distance_squared_to(v.pos) > 20.0 or not sees(m, v.pos) or rng.witness.randf() > (.05 if bloody else .010) * (.3 + .7 * lum): continue
@@ -1011,7 +1012,7 @@ var held := -1           ## someone the player is talking to stands still
 var marks: Array = []   ## blood on the ground; see Marks
 
 func _died(n: Npc) -> void:
-	n.pose = "dead"; n.alarm = ""; n.path.clear(); n.speed = 0.0; n.hidden = false
+	n.pose = "dead"; n.alarm = ""; n.path.clear(); n.speed = 0.0; n.hidden = n.stash != ""
 	_bodies.append(n.id)
 	if n.incident >= 0: var c: Dictionary = cases.incidents[n.incident]; c.kind = "homicide"; c.name = n.name; c.age = n.age; c.job = n.job; c.found = false
 	years.after(self, n); player.after_killing(); player.last_kill = clock.seconds

@@ -7,7 +7,7 @@ var failed := 0
 
 func _initialize() -> void:
 	var want := OS.get_cmdline_user_args()
-	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "brass", "towers", "fear", "manners", "shadow", "leavings", "lure", "ways", "proof", "buses", "campaign", "traffic", "life", "soak"]:
+	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "brass", "towers", "fear", "manners", "shadow", "leavings", "lure", "seat", "ways", "proof", "buses", "campaign", "traffic", "life", "soak"]:
 		if want.is_empty() and s != "campaign" or s in want:
 			var t := Time.get_ticks_msec()
 			call("t_" + s)
@@ -633,7 +633,10 @@ func t_lure() -> void:
 					if s.lure.recalled(s, v.id, v.incident) > 0: named += 1
 	print("    led %d asks %s yes %s ends %s seen %d remembered %d" % [led, asks, yes, ends, seen, named])
 	ok("nobody is lost on the way", bad.is_empty(), bad); ok("they come, some of them", led > runs / 3, led)
-	for k: String in ["ride", "carry", "walk"]: if asks.get(k + " calm", 0) > 9: ok("fear stops people: %s" % k, yes.get(k + " calm", 0) / float(maxi(1, asks.get(k + " calm", 0))) > 2.0 * yes.get(k + " gripped", 0) / float(maxi(1, asks.get(k + " gripped", 0))), [yes, asks])
+	var rate := func(how: String) -> float:
+		var y := 0; var a := 0; for k: String in ["ride", "carry", "walk"]: y += yes.get(k + how, 0); a += asks.get(k + how, 0)
+		return y / float(maxi(1, a))
+	ok("fear stops people", rate.call(" calm") > 2.0 * rate.call(" gripped"), [yes, asks])  # all three together: one kind alone is too few to tell
 	ok("people remember who they were with", named > 0 and seen > 0, [seen, named]); ok("it ends more ways than one", ends.size() > 2 or runs < 8, ends)
 	# raps on doors
 	var how := {}; for i in runs * 2:
@@ -705,3 +708,36 @@ func t_proof() -> void:
 			for t in 240: z.weather.temp_c = 30.0; z.player.pos = n.pos + Vector3(-sin(n.heading), 0, -cos(n.heading)) * 3.0; z.tick()
 			hot += int(z.stats.gloves > 0)
 	ok("people notice leather gloves in the heat", hot > 4, hot)
+
+## Hundreds of times in the front seat: it ends, nobody is lost, and a body in plain view is seen sooner than one in the trunk.
+func t_seat() -> void:
+	var runs := int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 200; var seed_ := int(OS.get_environment("SEED")); var bad := {}; var out := {}; var seen := {"seat street": 0, "seat dark": 0}; var of := {"seat street": 0, "seat dark": 0}
+	var s := CitySim.new(700 + seed_); s.player_active = true; s.skip(300); var noticed := [0]; s.event.connect(func(k: String, _p: Vector3, d: Dictionary) -> void: if k == "NOTICED" and d.get("seat", false): noticed[0] += 1)
+	var pool := s.people.filter(func(n: Npc) -> bool: return n.alive and not n.minor and not n.hidden and not n.gone and n.home >= 0)
+	for i in mini(runs, pool.size() / 2):
+		var n: Npc = pool[i * 2]; if not n.alive or n.gone or n.down(): continue
+		var w: String = ["knife", "hammer", "hands", "pistol"][i % 4]; var k := "car_" + w; var where: String = ["street", "dark"][i / 4 % 2]
+		s.clock.seconds = 86400.0 * 2 + (13.0 if where == "street" else 27.0) * 3600.0; s.police.pursuing = false; s.player.wanted = false; s.player.stamina = 1.0; s.player.stress = .2; s.player.blood = 0.0; s.player.wounds.clear(); s.player.rounds = 6
+		s.player.inside_car = true; s.player.car_pos = Vector3(-15.6, 0, 60) if where == "street" else Vector3(-1080, 0, -120); s.player.pos = s.player.car_pos; s.player.speed = 0.0; s._reach()
+		s._release(n); n.act = "led"; n.alarm = ""; n.hidden = true; n.place = -2; n.pos = s.player.pos; s.lure.who = n.id; s.lure.kind = "ride"; s.lure.in_car = true; s.lure.ease = 1.0; s.lure.since = s.clock.seconds; s.lure.goal = Vector3(-300, 0, 300)
+		var plan := s.deed_plan(n.id, k); s.gripped = n.id
+		if plan.fails: s.gripped = -1; s.deed_failed(n.id, k)
+		elif w == "hands": var guard := 0; while n.alive and guard < 900: guard += 1; s.deed_press(n.id, k, 1.0 / 30.0)
+		else: for q in 3: s.deed_strike(n.id, k, q + 1, 3)
+		s.gripped = -1; var key := w + (" away" if plan.fails else " down" if n.down() else " awake"); out[key] = out.get(key, 0) + 1
+		if plan.fails:
+			if n.hidden or s.lure.who >= 0 or s.lure.in_car: bad["still in the seat after %s" % k] = true
+		elif not n.down(): bad["finished and awake after %s" % k] = true
+		else:
+			s.seat(n.id); var was: int = noticed[0]; of["seat " + where] += 1
+			for t in 30 * 20: s.tick(); if s.player.seat < 0 or s.police.pursuing: break
+			if noticed[0] > was or s.police.pursuing: seen["seat " + where] += 1
+			if s.player.seat == n.id:
+				if n.stash != "seat" or not n.hidden: bad["not where it was put"] = true
+				if i % 9 == 0: var d := s.save(); if d.player.seat != n.id: bad["the save forgets the seat"] = true
+				s.unseat()
+			if n.stash != "" or n.hidden and not n.gone or CityMap.ground(n.pos).distance_to(CityMap.ground(s.player.car_pos)) > 6.0 and n.down() and not n.gone: bad["not beside the car: %s %s %.0f" % [n.stash, n.hidden, n.pos.distance_to(s.player.car_pos)]] = true
+		n.gone = true; n.hidden = true; n.alarm = ""; n.path.clear()
+	ok("in the front seat it always ends", bad.is_empty(), "%s %s" % [out, bad]); ok("noon on Collins is not three in the morning", float(seen["seat street"]) / maxi(1, of["seat street"]) > float(seen["seat dark"]) / maxi(1, of["seat dark"]), "%s of %s" % [seen, of])
+	var night := CitySim.new(801); var v: Npc = night.people[40]; night.player.car_pos = Vector3(-15.6, 0, 60); night.player.pos = night.home_pos(-1); night.player.inside_car = false; v.alive = false; v.died = night.clock.seconds; night.cases.open_incident("assault", night.clock.seconds, v.pos, -1, v.id, "knife"); v.incident = night.cases.incidents.size() - 1; night._bodies.append(v.id); night.seat(v.id); night.skip(60 * 40)
+	ok("nobody leaves one parked for two days", v.found and night.player.seat < 0, "found %s seat %d" % [v.found, night.player.seat])

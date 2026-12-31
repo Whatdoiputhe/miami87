@@ -596,6 +596,7 @@ func ride() -> void:
 		for i in n:
 			var t0 := Time.get_ticks_usec(); p.car.position += way * (20.0 / 30.0); p.car_v = 0.0; await get_tree().process_frame; ms.append((Time.get_ticks_usec() - t0) / 1000.0); OS.delay_usec(maxi(0, 33333 - (Time.get_ticks_usec() - t0)))
 			for room: Dictionary in g.world.rooms:
+				if room.id >= g.sim.map.buildings.size(): continue  # a tower floor, not on any street
 				var d := g.world._gap(g.sim.map.buildings[room.id], p.car.position); if room.front == null and d < 70.0: late += 1
 				if room.front == null and d < 25.0: bare += 1
 		ms.sort(); worst.append(ms[int(ms.size() * .99)]); print("    %-14s %d frames, middle %.1f ms, worst hundredth %.1f, longest %.1f; plain fronts within 70 m: %.2f a frame, within 25 m: %d" % [q[0], n, ms[n / 2], ms[int(n * .99)], ms[-1], float(late) / n, bare]); ok(bare == 0, "%s is ready when he gets there" % q[0])
@@ -676,10 +677,10 @@ func _deeds(kinds: Array, runs: int, seed_: int) -> void:
 
 ## Everything the people near him ever say, both answers, and then two and a half years to see which of it comes up by itself.
 func letters() -> void:
-	var sim := g.sim; await _until(12.0); calm(); var room := sim.home_pos(-1); await put(room); var bad_ := 0; var n := 0
+	var sim := g.sim; await _until(12.0); calm(); var room := sim.home_pos(-1); await put(room); var bad_ := 0; var n := 0; var first_nb := Story.neighbor(sim)
 	for l: Array in Life.ALL:
 		for pick in 2:
-			var nb := Story.neighbor(sim); calm(); sim.player.stability = .8; g.visit = {}; g.story.call_on(["", l[1], l[2], l[3], g.story._say(l[4], nb)], nb); await frames(3)
+			var nb := Story.neighbor(sim); nb = nb if nb else first_nb; calm(); sim.player.stability = .8; g.visit = {}; g.story.call_on(["", l[1], l[2], l[3], g.story._say(l[4], nb)], nb); await frames(3)
 			if l[1] != "slot": g.hud._take(0); await frames(3)
 			if not g.hud.busy(): print("    nothing asked: ", l[0]); bad_ += 1
 			g.hud._take(pick)
