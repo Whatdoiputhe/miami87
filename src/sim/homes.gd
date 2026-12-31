@@ -235,7 +235,8 @@ static func unit(p: Dictionary, u0: float, v0: float, u1: float, v1: float, side
 		if v0 > .01 and side % 2 == 1: Plans._wall(p, u0, v0, u1, v0)
 		if u0 > .01 and side % 2 == 0: Plans._wall(p, u0, v0, u0, v1)  # the front of a unit on a gallery is the building's own face
 		var at := q.at(e, 0.0)
-		if _reach(q, items, spots, walls, Rect2(u0, v0, u1 - u0, v1 - v0), at) or go == 23:
+		var box := Rect2(u0, v0, u1 - u0, v1 - v0)
+		if _reach(q, items, spots, walls, box, at) and (_roomy(q, items, spots, walls, box, at) or go > 18) or go == 23:
 			var into := q.y
 			for a: Array in q.rooms: var c := q.at(a[1].position.x, a[1].position.y); p.rooms.append({"k": a[0], "r": Rect2(c, Vector2.ZERO).expand(q.at(a[1].end.x, a[1].end.y)), "unit": n})
 			if go == 23: push_warning("a unit stayed cramped: %s %s %.1f x %.1f" % [taste, shape, q.w, q.d])
@@ -457,6 +458,46 @@ static func _walls(q: Unit) -> void:
 			for o: Array in q.put: if o.size() > 2 and (o[2] as Vector2).distance_to(c) < .95: clash = true
 			if clash: continue
 			q.put.append([Rect2(), Rect2(), c]); _it(q, "poster", c.x, c.y, .7 if f % 2 == 0 else .05, .05 if f % 2 == 0 else .7, f, {"art": {"young": 1, "night": 1}.get(q.taste, [1, 2, 3, 4][q.r.randi() % 4]), "taste": q.taste})
+
+## What gives way when a room is too full to walk through.
+const LOOSE := ["radio", "plant", "boxes", "papers", "fan", "toolbox", "cooler_box", "stereo", "surfboard", "crates", "bookcase", "ironing", "easel", "typewriter", "barcart", "china", "sewing", "floorlamp", "nightstand", "wardrobe", "lowtable"]
+
+## The same question asked with a body's real width, now that furniture is solid. Anything loose that is in the way goes.
+static func _roomy(q: Unit, from_items: int, from_spots: int, from_walls: int, box: Rect2, door: Vector2) -> bool:
+	var stuck := _tight(q, from_items, from_spots, from_walls, box, door)
+	var i: int = q.p.items.size() - 1
+	while stuck > 0 and i >= from_items:
+		var it: Dictionary = q.p.items[i]
+		if it.k in LOOSE:
+			q.p.items.remove_at(i); var now := _tight(q, from_items, from_spots, from_walls, box, door)
+			if now < stuck: stuck = now
+			else: q.p.items.insert(i, it)
+		i -= 1
+	return stuck == 0
+
+## How many places in here nobody .54 m wide can get to.
+static func _tight(q: Unit, from_items: int, from_spots: int, from_walls: int, box: Rect2, door: Vector2) -> int:
+	const C := .15; const R := .27; var g := AStarGrid2D.new(); g.region = Rect2i(0, 0, int(box.size.x / C), int(box.size.y / C)); g.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER; g.update()
+	var fill := func(a: Vector2, b: Vector2) -> void:
+		var lo := Vector2i(((a - box.position) / C - Vector2(.5, .5)).ceil()); var hi := Vector2i(((b - box.position) / C - Vector2(.5, .5)).floor()) + Vector2i.ONE; var r := g.region.intersection(Rect2i(lo, (hi - lo).max(Vector2i.ZERO)))
+		if r.has_area(): g.fill_solid_region(r)
+	var m := Vector2(R, R)
+	for i: Dictionary in q.p.items.slice(from_items): if i.k not in CityMap.FLAT: var h := Vector2(i.w, i.d) * .5; fill.call(Vector2(i.u, i.v) - h - m, Vector2(i.u, i.v) + h + m)
+	for l: Dictionary in q.p.walls.slice(from_walls):
+		if l.gap < 0.0: fill.call(l.a - m, l.b + m); continue
+		var up: bool = l.a.x == l.b.x; var c := Vector2(l.a.x, l.gap) if up else Vector2(l.gap, l.a.y); var half := Vector2(0, .5) if up else Vector2(.5, 0)
+		fill.call(l.a - m, c - half + m); fill.call(c + half - m, l.b + m)
+	var start := Vector2i(((door + q.y * .5 - box.position) / C).floor()); if not g.is_in_boundsv(start) or g.is_point_solid(start): return 99
+	var bad := 0
+	for s: Dictionary in q.p.spots.slice(from_spots):
+		var at := Vector2(s.u, s.v); var got := false
+		for d: float in [0.0, .35, .6, .85, 1.1] + ([1.4, 1.7] if s.p == "lie" else []):
+			for k in (1 if d == 0.0 else 8):
+				var c := Vector2i(((at + Vector2.from_angle(TAU * k / 8.0) * d - box.position) / C).floor())
+				if g.is_in_boundsv(c) and not g.is_point_solid(c) and not g.get_id_path(start, c).is_empty(): got = true; break
+			if got: break
+		if not got: bad += 1
+	return bad
 
 ## Can somebody walk from the door to every spot? Judged on the same grid people will use.
 static func _reach(q: Unit, from_items: int, from_spots: int, from_walls: int, box: Rect2, door: Vector2) -> bool:

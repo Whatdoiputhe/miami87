@@ -411,7 +411,7 @@ func _node(p: Vector2) -> int:
 	return _node_ids[key]
 
 func _join(a: Vector2, b: Vector2) -> void:
-	if a.distance_to(b) > .1: graph.connect_points(_node(a), _node(b))
+	var i := _node(a); var j := _node(b); if i != j: graph.connect_points(i, j)  # however close: two nodes a hand apart and not joined cost somebody two hundred metres
 
 func _chain(pts: Array) -> void:
 	for i in pts.size() - 1: _join(pts[i], pts[i + 1])
@@ -561,6 +561,9 @@ func _grid(b: Dictionary) -> AStarGrid2D:
 				if over and not b.plan.decks.any(func(o: Rect2) -> bool: return o.has_point(q) and q.y > .3): g.set_point_solid(Vector2i(x, y))
 	for i: Dictionary in b.plan.items:
 		if i.k in FLAT: continue
+		for y in range(maxi(0, int((i.v - i.d * .5 - .27) / CELL) - 1), mini(h, int((i.v + i.d * .5 + .27) / CELL) + 2)):  # brushing past the furniture only where there is no better way
+			for x in range(maxi(0, int((i.u - i.w * .5 - .27) / CELL) - 1), mini(w, int((i.u + i.w * .5 + .27) / CELL) + 2)):
+				if absf((x + .5) * CELL - i.u) < i.w * .5 + .27 and absf((y + .5) * CELL - i.v) < i.d * .5 + .27: g.set_point_weight_scale(Vector2i(x, y), 6.0)
 		var hu: float = i.w * .5 + .17; var hv: float = i.d * .5 + .17
 		for y in range(maxi(0, int((i.v - hv) / CELL) - 1), mini(h, int((i.v + hv) / CELL) + 2)):
 			for x in range(maxi(0, int((i.u - hu) / CELL) - 1), mini(w, int((i.u + hu) / CELL) + 2)):
@@ -721,7 +724,7 @@ func bedside(b: Dictionary, spot: int, toward: Vector3) -> Dictionary:
 		var side := r * e; var to := to_local(b, c + side) - q; var edge := .5
 		for i: Dictionary in b.plan.items:
 			if i.k not in ["bed", "mattress"]: continue
-			var w: float = i.w; var d: float = i.d; if int(i.get("r", 0)) % 2 == 1: w = i.d; d = i.w
+			var w: float = i.w; var d: float = i.d;
 			if absf(q.x - i.u) > w * .5 or absf(q.y - i.v) > d * .5: continue
 			edge = (w * .5 - (q.x - i.u) * signf(to.x)) / absf(to.x) if absf(to.x) > absf(to.y) else (d * .5 - (q.y - i.v) * signf(to.y)) / absf(to.y); break
 		if edge > 1.3: continue

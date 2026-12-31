@@ -71,7 +71,7 @@ func _edge(c: Vector3, s: Vector3) -> float:
 	var b := sim.map.buildings[bi]; var q := CityMap.to_local(b, c); var to := CityMap.to_local(b, c + s) - q
 	for i: Dictionary in b.plan.items:
 		if i.k not in ["bed", "mattress"]: continue
-		var w: float = i.w; var d: float = i.d; if int(i.get("r", 0)) % 2 == 1: w = i.d; d = i.w
+		var w: float = i.w; var d: float = i.d;
 		if absf(q.x - i.u) > w * .5 or absf(q.y - i.v) > d * .5: continue
 		var e: float = (w * .5 - (q.x - i.u) * signf(to.x)) / absf(to.x) if absf(to.x) > absf(to.y) else (d * .5 - (q.y - i.v) * signf(to.y)) / absf(to.y)
 		return clampf(e + .15, .62, .86)

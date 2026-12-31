@@ -376,11 +376,13 @@ static func _yard(s: Shape, b: Dictionary, r: RandomNumberGenerator, trim: Color
 		return
 	# Front edge: chain link, a low wall, a hedge or nothing.
 	var kind: String = ["chain", "none", "hedge", "wall", "chain"][r.randi() % 5] if st != "spanish" else ["wall", "hedge"][r.randi() % 2]; var gates := []; for dd: Dictionary in b.doors: gates.append(Vector2(dd.u - .75, dd.u + .75))
+	if b.has("uppers") and b.plan.stair.out:  # and one for the stair, with a path to it
+		var su := CityMap.to_local(b, b.uppers[0].foot).x; gates.append(Vector2(su - .7, su + .7)); gates.sort(); s.box("concrete", P(su, .0125, -set * .5 - 1.0), Vector3(1.1, .012, set - 2.0), Shape.tint("b0a696"), "Y")
 	if drive: gates.append(Vector2(w + .1, u1))
 	var at := u0 + .1
 	for g: Vector2 in gates + [Vector2(u1 - .1, u1)]:
 		if g.x - at > .5: _fence(s, kind, P(at, 0, -set + .25), P(g.x, 0, -set + .25), r, trim)
-		at = g.y
+		at = maxf(at, g.y)
 	if back > d + 4.0:
 		var side: String = ["chain", "board", "hedge"][r.randi() % 3]
 		_fence(s, side, P(u0 + .12, 0, d * .6), P(u0 + .12, 0, back - .3), r, trim); if b.id % 2 == 0 and not b.lane: _fence(s, side, P(u0 + .12, 0, back - .3), P(w * .5, 0, back - .3), r, trim)

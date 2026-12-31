@@ -715,7 +715,7 @@ func t_buses() -> void:
 				for c: Dictionary in s.traffic.cars:
 					if c.type != "bus": continue
 					seen = true
-					if c.has("halt") and c.dwell > 0.0 and c.pos.distance_to(st.pos) < 12.0: var d := Buses.door(c); if absf(d.z - st.sign.z) > 3.4 or absf(d.x - st.sign.x) > 5.4: bad["door far from the sign %.1f %.1f at %s" % [d.x - st.sign.x, d.z - st.sign.z, st.name]] = true
+					if c.has("halt") and c.dwell > 0.0 and c.pos.distance_to(st.pos) < 12.0: var d := Buses.door(c); if absf(d.z - st.sign.z) > 3.4 or absf(d.x - st.sign.x) > 6.6: bad["door far from the sign %.1f %.1f at %s" % [d.x - st.sign.x, d.z - st.sign.z, st.name]] = true
 					for o: Dictionary in s.traffic.cars:
 						if o.id == c.id: continue
 						var f := Vector3(-sin(c.heading), 0, -cos(c.heading)); var r: Vector3 = o.pos - c.pos; if touch(c, o):

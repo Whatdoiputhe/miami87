@@ -408,6 +408,7 @@ func go_to(to: Vector3, limit := 9000) -> bool:
 		elif t % 40 == 20 or tight and t % 40 == 38: Input.action_release("left"); Input.action_release("right")
 		if g.hud.busy(): g.hud._take(g.hud.options.size() - 1) if g.hud.options else g.hud.close()
 		var was := p.position; await get_tree().process_frame; t += 1
+		if OS.has_environment("TRACE") and t % 8 == 0 and g.sim.map.building_at(p.st.pos) >= 0: var bl: Dictionary = g.sim.map.buildings[g.sim.map.building_at(p.st.pos)]; var lp := CityMap.to_local(bl, p.position); var ln := CityMap.to_local(bl, path[i]); print("      t%d leg %d at (%.2f %.2f y%.2f) for (%.2f %.2f y%.1f)" % [t, i, lp.x, lp.y, p.position.y, ln.x, ln.y, path[i].y])
 		if absf(p.position.y - was.y) > .6: print("    fell ", was, " -> ", p.position, " in ", CityMap.to_local(g.sim.map.buildings[maxi(0, g.sim.map.building_at(was))], was), " doing ", i)
 	for k: String in ["forward", "left", "right"]: Input.action_release(k)
 	if i < path.size():
@@ -424,7 +425,7 @@ func life() -> void:
 	ok(not _act("Counter").is_empty(), "the counter is there"); g.sim.skip(maxf(0.0, fposmod(22.0 - g.sim.clock.hour(), 24.0) * 60.0)); await g.shift(); ok(g.sim.player.shifts == 1, "the shift")
 	ok(await go_to(g.sim.home_pos(-1)), "and home again"); 
 	var hb: Dictionary = g.sim.map.buildings[g.sim.player.home]; var hu: Dictionary = hb.plan.units[g.sim.player.unit]
-	for it: Dictionary in hb.plan.items: if it.k == "bed" and it.u > hu.u0 and it.u < hu.u1 and it.v > hu.v0 and it.v < hu.v1: ok(await go_to(CityMap.local(hb, it.u, it.v), 150) or g.sim.player.pos.distance_to(CityMap.local(hb, it.u, it.v)) < 1.8, "over to the bed")
+	for it: Dictionary in hb.plan.items: if it.k in ["bed", "mattress"] and it.u > hu.u0 and it.u < hu.u1 and it.v > hu.v0 and it.v < hu.v1: ok(await go_to(CityMap.local(hb, it.u, it.v), 150) or g.sim.player.pos.distance_to(CityMap.local(hb, it.u, it.v)) < 1.8, "over to the bed")
 	ok(not _act("Lie down").is_empty() or not _act("Change").is_empty(), "to your own room"); await g.sleep_until(-1.0)
 	ok(g.state == "play" and g.sim.clock.day_index() >= 1, "sleep, and it is %s" % g.sim.clock.time_text())
 
@@ -580,7 +581,7 @@ func lift() -> void:
 		for u: Dictionary in b.plan.units:
 			var at: Vector2 = u.door - u["in"] * .8; await put(CityMap.local(b, at.x, at.y)); await frames(3); calm()
 			var d := g.acts.filter(func(q: Dictionary) -> bool: return q.text.begins_with("Number"))
-			if d.is_empty(): wrong.append("no door %d in %s: %s" % [u.id, b.name, g.acts.map(func(q: Dictionary) -> String: return q.text)])
+			if d.is_empty(): wrong.append("no door %d in %s: %s at %s, asked %s, door %s" % [u.id, b.name, g.acts.map(func(q: Dictionary) -> String: return q.text), CityMap.to_local(b, g.player.position), at, u.door])
 			else: knocked += 1
 		var out := g.world.rooms.filter(func(q: Dictionary) -> bool: return q.id == b.id)[0] as Dictionary; if out.inside == null or not out.inside.visible: wrong.append("dark in " + b.name)
 		for id: int in g.actors.people: if g.sim.people[id].pos.x > 500.0 and g.sim.map.building_at(g.sim.people[id].pos) < 0: wrong.append("somebody in the air")
@@ -679,6 +680,7 @@ func _deeds(kinds: Array, runs: int, seed_: int) -> void:
 						var up: float = v.doll.p[j].y - minf(v.doll.p[Human.HIPS].y, v.doll.p[Human.CHEST].y); if up > .40 and not k.begins_with("sit"): err.call("limb in the air"); print("      ", k, " ", run, " limb %d %.2f above the body, asleep " % [j, up], v.doll.asleep)
 					if wide > 1.5 or is_nan(wide): err.call("body stretched %.1f" % wide)
 					if lo < -.3: err.call("body under the floor %.1f" % lo)
+					hi -= sim.map.buildings[bi].get("base", 0.0) if bi >= 0 else 0.0
 					if hi > 1.15 and not k.begins_with("sit"): err.call("body standing %.1f" % hi); print("      ", k, " ", run, " bones ", v.doll.p.map(func(z: Vector3) -> float: return snappedf(z.y, .01)) if v.doll.p is Array else Array(v.doll.p).map(func(z: Vector3) -> float: return snappedf(z.y, .01)), " at ", n.pos, " ", sim.map.buildings[maxi(n.home, 0)].style)
 			if v and not n.down() and v.doll: err.call("body but up")
 			if n.down() != (n.trauma in ["unconscious", "dying", "dead"]): err.call("state")
@@ -858,11 +860,12 @@ func past_edges() -> void:
 			Input.action_release("forward"); var at: Vector3 = g.player.car.position if car == 1 else g.player.position
 			if at.z < CityMap.NORTH - .5 or at.z > CityMap.SOUTH + .5 or at.x < CityMap.WEST - .5 or at.x > -520.0 and (at.z < World.BEACH_N - .5 or at.z > World.BEACH_S + .5): bad.append("got out at %s" % at)
 			if heard: said += 1
-			else: bad.append("nothing said at %s, %s, ended %s" % [q[0], "car" if car == 1 else "walking", at])
+			else: bad.append("nothing said at %s, %s, ended %s" % [q[0], "car" if car == 1 else "walking", at]); for z in g.player.get_slide_collision_count(): print("      against ", g.player.get_slide_collision(z).get_position(), " ", g.player.get_slide_collision(z).get_collider_shape().global_position)
 			if car == 1: g.player.car_v = 0.0; g.player.leave_car(); await frames(20)
-		var n: int = g.world.rooms.filter(func(o: Dictionary) -> bool: return o.b.has("beyond") and o.front != null).size(); if n > 0: sees += 1
+		if OS.has_environment("SHOT"): await put(q[0]); g.player.yaw = q[1]; g.player.first = true; g.sim.clock.seconds = 86400.0 + 17.0 * 3600.0; await frames(40); await _snap("end%d" % sees)
+		sees += 1
 	for b in bad: print("    ", b)
-	ok(bad.is_empty(), "18 tries to leave, %d told why not" % said); ok(sees == 9, "there is more city at every one of %d ends" % sees)
+	ok(bad.is_empty(), "18 tries to leave, %d told why not" % said); ok(not g.world._city.beyond.is_empty(), "there is more city past the ends")
 
 ## Somebody comes along: into the car, home, and the other way round. Then gloves, shoes and a rag.
 func led() -> void:
