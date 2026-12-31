@@ -548,6 +548,9 @@ func deeds0() -> void: await _deeds(["behind_knife", "behind_hammer", "behind_ha
 func deeds1() -> void: await _deeds(["asleep_knife", "asleep_hammer", "asleep_hands", "asleep_pistol", "sit_pistol"], int(OS.get_environment("RUNS")), 21)
 func deeds2() -> void: await _deeds(["front_knife", "front_hammer", "front_hands", "front_pistol", "sit_knife"], int(OS.get_environment("RUNS")), 22)
 func deeds3() -> void: await _deeds(["down_knife", "down_hammer", "down_hands", "down_pistol", "sit_hammer"], int(OS.get_environment("RUNS")), 23)
+func _topsy(id: int) -> float:  # both feet higher than the hips: nobody falls like that
+	var v: Dictionary = g.actors.people.get(id, {}); if v.is_empty() or v.doll == null: return -9.0
+	return minf(v.doll.p[Human.FOOT_L].y, v.doll.p[Human.FOOT_R].y) - v.doll.p[Human.HIPS].y
 func _deeds(kinds: Array, runs: int, seed_: int) -> void:
 	await fresh(); calm(); g.auto_hold = true; var sim := g.sim; var r := RandomNumberGenerator.new(); r.seed = seed_ + int(OS.get_environment("SEED")) * 100; var wrong := {}; var staged := 0; var near := 0; var alarmed := 0
 	for k: String in kinds:
@@ -561,13 +564,15 @@ func _deeds(kinds: Array, runs: int, seed_: int) -> void:
 			var close: Array = sim.people.filter(func(x: Npc) -> bool: return x.id != id and x.alarm == "" and x.alive and not x.gone and not x.down() and not x.hidden and x.act != "sleep" and x.pos.distance_to(n.pos) < 9.0 and sim.map.barrier(x.pos, n.pos).clear)
 			var d := g.act_on(id, k); odds += d.plan.odds; if d.plan.fails: tally["went wrong"] += 1
 			var f := 0
-			while is_instance_valid(d) and f < 900: await frames(1); f += 1
+			var topsy := -9.0;
+			while is_instance_valid(d) and f < 900: await frames(1); f += 1; topsy = maxf(topsy, _topsy(id))
 			secs += f / 30.0; if f >= 900: err.call("never ended")
 			near += close.size(); alarmed += close.filter(func(x: Npc) -> bool: return x.alarm != "").size()
 			if g.state == "play" and not g.hud.busy() and not g.player.control: err.call("no control afterwards")
 			if sim.gripped != -1 or g.player.deed != null: err.call("still gripped")
 			if sim.map.building_at(sim.player.pos) != bi: err.call("left the building"); print("      ", k, " ", run, " b ", bi, "->", sim.map.building_at(sim.player.pos), " started ", spot0, " now ", sim.player.pos, " victim ", n.pos, " ", sim.map.buildings[maxi(n.home, 0)].style, " fails ", d if false else "")
-			await frames(40)
+			for q in 40: await frames(1); topsy = maxf(topsy, _topsy(id))
+			if topsy > .45: err.call("feet over head"); print("      ", k, " ", run, " feet %.2f m above hips" % topsy, " in ", sim.map.building_at(n.pos))
 			if not n.alive: tally.dead += 1
 			elif n.down(): tally.down += 1
 			else: tally["got away"] += 1
@@ -578,6 +583,8 @@ func _deeds(kinds: Array, runs: int, seed_: int) -> void:
 					var lo := 9.0; var hi := -9.0; var wide := 0.0
 					hi = minf(v.doll.p[Human.HIPS].y, v.doll.p[Human.CHEST].y)
 					for q: Vector3 in v.doll.p: lo = minf(lo, q.y); wide = maxf(wide, q.distance_to(v.doll.p[0]))
+					for j: int in [Human.FOOT_L, Human.FOOT_R, Human.HAND_L, Human.HAND_R]:
+						var up: float = v.doll.p[j].y - minf(v.doll.p[Human.HIPS].y, v.doll.p[Human.CHEST].y); if up > .40 and not k.begins_with("sit"): err.call("limb in the air"); print("      ", k, " ", run, " limb %d %.2f above the body, asleep " % [j, up], v.doll.asleep)
 					if wide > 1.5 or is_nan(wide): err.call("body stretched %.1f" % wide)
 					if lo < -.3: err.call("body under the floor %.1f" % lo)
 					if hi > 1.15 and not k.begins_with("sit"): err.call("body standing %.1f" % hi); print("      ", k, " ", run, " bones ", v.doll.p.map(func(z: Vector3) -> float: return snappedf(z.y, .01)) if v.doll.p is Array else Array(v.doll.p).map(func(z: Vector3) -> float: return snappedf(z.y, .01)), " at ", n.pos, " ", sim.map.buildings[maxi(n.home, 0)].style)

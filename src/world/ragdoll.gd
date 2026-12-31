@@ -12,6 +12,7 @@ var still := 0.0
 var asleep := false
 var space: PhysicsDirectSpaceState3D
 var _carry := 0.0
+var _go := INF             ## how much go is left in it: height and speed together
 var age := 0.0
 var _hold: Array = []      ## legs and back that still have some strength for a moment
 
@@ -79,7 +80,11 @@ func step() -> void:
 		o[i] = p[i]; p[i] += v + Vector3(0, -9.8 / 3600.0, 0)
 	if age < .8 and pins.is_empty():  # going down: the legs give way, they do not vanish
 		for s: Array in _hold:
-			var d := p[s[1]] - p[s[0]]; var l := maxf(d.length(), .01); var c: Vector3 = d * ((l - s[2]) / l * s[3] * (1.0 - age / .8)); p[s[0]] += c; if s[1] not in [Human.FOOT_L, Human.FOOT_R]: p[s[1]] -= c
+			var foot: bool = s[1] in [Human.FOOT_L, Human.FOOT_R]
+			if foot and p[s[1]].y > StreetArt.ground(p[s[1]]) + .12: continue  # a leg holds nothing up unless it is standing on something
+			var d := p[s[1]] - p[s[0]]; var l := maxf(d.length(), .01); var c: Vector3 = d * ((l - s[2]) / l * s[3] * (1.0 - age / .8))
+			c = c.limit_length(maxf(0.0, o[s[0]].y - p[s[0]].y) * .7); p[s[0]] += c  # it slows a fall. It does not lift
+			if not foot: p[s[1]] -= c
 	for it in 8:
 		if it % 2 == 0 and not rigid: _limits()
 		for s: Array in sticks:
@@ -109,6 +114,13 @@ func step() -> void:
 			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(p[q], p[i], 1))
 			if hit: p[i] = hit.position + hit.normal * .02 if hit.normal != Vector3.ZERO else p[q]
 			p[i] = p[q] + (p[i] - p[q]).limit_length(sticks[i - 1][2]); o[i] = p[i]
+	# Nothing dropped ever has more go in it than it was dropped with.
+	if pins.is_empty():
+		var high := 0.0; var fast := 0.0
+		for i in p.size(): high += p[i].y * 9.8; fast += p[i].distance_squared_to(o[i]) * 1800.0
+		if high + fast > _go: var k := sqrt(clampf((_go - high) / maxf(fast, 1e-6), 0.0, 1.0)); for i in p.size(): o[i] = p[i].lerp(o[i], k)
+		_go = minf(_go, high + fast)
+	else: _go = INF
 	for i in p.size(): moved = maxf(moved, p[i].distance_to(o[i]))
 	still = still + 1.0 / 60.0 if moved < .0020 else 0.0
 	if (still > .4 or age > 9.0) and pins.is_empty(): asleep = true
@@ -122,7 +134,7 @@ func stiffen(on: bool) -> void:
 	for q: Array in [[Human.HEAD, Human.HIPS], [Human.HEAD, Human.LEG_L], [Human.HAND_L, Human.HIPS], [Human.HAND_L, Human.CHEST], [Human.HAND_R, Human.HIPS], [Human.HAND_R, Human.CHEST], [Human.HAND_L, Human.NECK], [Human.HAND_R, Human.NECK], [Human.FOOT_L, Human.HIPS], [Human.FOOT_R, Human.HIPS], [Human.FOOT_L, Human.CHEST], [Human.FOOT_R, Human.CHEST], [Human.SHIN_L, Human.CHEST], [Human.SHIN_R, Human.CHEST], [Human.SHIN_L, Human.SHIN_R], [Human.FOOT_L, Human.FOOT_R], [Human.FOOT_L, Human.LEG_R], [Human.FOOT_R, Human.LEG_L], [Human.HAND_L, Human.FOOT_L], [Human.HAND_L, Human.FOOT_R], [Human.HAND_R, Human.FOOT_L], [Human.HAND_R, Human.FOOT_R], [Human.HEAD, Human.FOOT_L], [Human.HEAD, Human.FOOT_R], [Human.HAND_L, Human.HEAD], [Human.HAND_R, Human.HEAD]]: sticks.append([q[0], q[1], p[q[0]].distance_to(p[q[1]]), .9, false, 1])
 
 func wake() -> void:
-	asleep = false; still = 0.0; age = 0.0
+	asleep = false; still = 0.0; age = 0.0; _go = INF
 
 func pose() -> void:
 	var sk := human.skeleton

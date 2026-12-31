@@ -95,6 +95,7 @@ static func layout(map: CityMap, r: RandomNumberGenerator) -> Dictionary:
 	for k in 700:  # the edges of things, and lots waiting for somebody to build
 		var p := Vector3(r.randf_range(CityMap.WEST + 3.0, -650.0), 0, r.randf_range(CityMap.NORTH + 4.0, CityMap.SOUTH - 4.0)) if k % 5 < 4 else Vector3(r.randf_range(-390.0, 100.0), 0, r.randf_range(-22.0, 352.0)); var kind := CityMap.kind_at(p.x, p.z)
 		if kind not in ["lot", "grass", "dirt"] or not free_.call(p, 1.2): continue
+		if CityMap.kind_at(p.x + 2.6, p.z) in ["walk", "road"] or CityMap.kind_at(p.x - 2.6, p.z) in ["walk", "road"] or CityMap.kind_at(p.x, p.z + 2.6) in ["walk", "road"] or CityMap.kind_at(p.x, p.z - 2.6) in ["walk", "road"]: continue
 		var poor := kind != "grass" and CityMap.area_at(p) in ["Overtown", "Little Havana", "the River", "Downtown"]; if not poor and k % 3: continue
 		out.append([["weeds", "weeds", "weeds", "rubble", "weeds", "tires"][r.randi() % 6] if poor else "weeds", p, r.randf() * TAU])
 	return {"items": out, "lights": lights}

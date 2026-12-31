@@ -204,7 +204,7 @@ func _show() -> void:
 				V.lean = -.20 - .06 * weak; V.nod = -.18; V.hips = Vector3(0, -.03 - .30 * weak, .02); V.roll = .05 * s * (1.0 - weak); V.twist = .12 * sin(_sway * 9.0) * (1.0 - weak)
 				var grab := smoothstep(.42, .7, t) * (1.0 - smoothstep(.55, .95, weak)); V.l = _bone(a, Human.HAND_L) + f * .03 - up * .05 - r * .05; V.r = _bone(a, Human.HAND_L) + f * .04 - up * .06 + r * .10; V.lw = grab; V.rw = grab
 			elif w == "hammer":
-				A.lean = -.16 * lift + .38 * hit; A.twist = -.25 * lift + .30 * hit; A.hips = Vector3(0, -.05 * hit, .05 * lift - .10 * hit); A.r = (a.global_position + up * 1.98 * a.height + r * .20 - f * .02).lerp(head + up * .13 + r * .03 - f * .16, hit).lerp(low, spent); A.rw = smoothstep(.05, .3, t) * (1.0 - smoothstep(1.05, 1.4, t)); A.rp = Vector3(1, .1, .4); A.l = a.global_position + up * 1.18 - r * .24 + f * .24; A.lw = .7
+				A.lean = -.16 * lift + .38 * hit; A.twist = -.25 * lift + .30 * hit; A.hips = Vector3(0, -.05 * hit, .05 * lift - .10 * hit); A.r = (a.global_position + up * 1.70 * a.height + r * .30 - f * .13).lerp(head + up * .13 + r * .03 - f * .16, hit).lerp(low, spent); A.rw = smoothstep(.05, .3, t) * (1.0 - smoothstep(1.05, 1.4, t)); A.rp = Vector3(1, .1, .4); A.l = a.global_position + up * 1.18 - r * .24 + f * .24; A.lw = .7
 			else: _aim(A, head - f * .02, f, r)
 		"front":
 			if w == "hands":
@@ -223,7 +223,7 @@ func _show() -> void:
 				A.lean = .42 + .16 * hit; A.hips = Vector3(0, -.10, .08); A.l = head - f * .13 - up * .04; A.lw = smoothstep(.15, .45, t); A.lp = Vector3(-1, -.2, .1); A.twist = -.30 * lift + .25 * hit; A.r = (chest - f * .42 + r * .30 + up * .20).lerp(neck - f * .10 + r * .10 - up * .03, hit).lerp(low, spent); A.rw = smoothstep(.1, .4, t); A.rp = Vector3(1, .1, .5)
 				V.lean = -.18 + .30 * weak; V.nod = -.2 + .5 * weak; var grab := smoothstep(.42, .7, t) * (1.0 - smoothstep(.5, .9, weak)); V.l = _bone(a, Human.HAND_L) - f * .08; V.r = _bone(a, Human.FORE_L); V.lw = grab; V.rw = grab; V.roll = .06 * s * (1.0 - weak)
 			elif w == "hammer":
-				A.lean = .10 - .16 * lift + .42 * hit; A.hips = Vector3(0, -.06, .06); A.twist = -.3 * lift + .3 * hit; A.r = (a.global_position + up * 1.95 * a.height + r * .22 - f * .05).lerp(head - f * .16 + up * .13 + r * .03, hit).lerp(low, spent); A.rw = smoothstep(.05, .3, t) * (1.0 - smoothstep(2.0, 2.4, t)); A.rp = Vector3(1, .1, .4); A.l = a.global_position + up * 1.15 - r * .22 + f * .28; A.lw = .7; V.lean = .10 * hit + .35 * weak; V.nod = .2 * hit + .5 * weak; V.roll = .25 * weak; V.w = 1.0
+				A.lean = .10 - .16 * lift + .42 * hit; A.hips = Vector3(0, -.06, .06); A.twist = -.3 * lift + .3 * hit; A.r = (a.global_position + up * 1.70 * a.height + r * .32 - f * .13).lerp(head - f * .16 + up * .13 + r * .03, hit).lerp(low, spent); A.rw = smoothstep(.05, .3, t) * (1.0 - smoothstep(2.0, 2.4, t)); A.rp = Vector3(1, .1, .4); A.l = a.global_position + up * 1.15 - r * .22 + f * .28; A.lw = .7; V.lean = .10 * hit + .35 * weak; V.nod = .2 * hit + .5 * weak; V.roll = .25 * weak; V.w = 1.0
 			else: _aim(A, head, f, r)
 		"asleep":
 			var reach_ := clampf((Vector2(head.x - a.global_position.x, head.z - a.global_position.z).length() - .62) / .3, 0.0, 1.0)  # a wide bed is a longer lean
