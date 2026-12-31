@@ -153,5 +153,5 @@ could be better, `[ ]` is not done, `[you]` needs a person with ears or a real P
 
 ## 11. Under the floor
 - [x] Saves, determinism, tests.
-- [ ] Hundreds of simulated lives over years: careless, careful, patient, and harmless.
-- [ ] Loading time and memory with a whole city.
+- [x] Hundreds of simulated lives over years. In the last 85, on nearly final code: careless caught 21 of 21 (within about a month), careful 22 of 22 (most after a year or two), patient 6 of 20 in three years, harmless 0 of 22.
+- [~] Loading time and memory with a whole city: about 330 MB, up to 30 seconds the first time on a slow test machine, then 9 for each new life. Not timed on a real PC.

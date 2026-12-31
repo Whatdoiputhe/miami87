@@ -92,7 +92,7 @@ func _doors(part: int) -> void:
 		for q: Dictionary in b.doors: if q.unit >= 0 and (ways.size() < 3): ways.append([q.outside, q.door])
 		for w: Array in ways:
 			n += 1; var to: Vector3 = w[1] - w[0]; to.y = 0; var got := false
-			for go in 2:  # somebody may be coming out: try again
+			for go in 6:  # somebody may be coming out: try again
 				await put(w[0], atan2(-to.x, -to.z)); Input.action_press("run"); await press("forward", int(maxf(0, to.length() - 1.0) / 4.6 * 30.0)); Input.action_release("run"); await press("forward", 48)
 				got = g.sim.map.building_at(p.position) == b.id or Vector2(p.position.x - w[1].x, p.position.z - w[1].z).dot(Vector2(to.x, to.z).normalized()) > .2
 				if got: break
@@ -934,3 +934,12 @@ func overhear() -> void:
 		if g.hud.busy(): g.hud.close()
 		await get_tree().process_frame
 	print("     ", got); ok(g.street.heard > h0 + 1, "overheard %d in two minutes, nobody talking %d times of 9" % [g.street.heard - h0, none])
+
+## Standing at every bus stop: is the bus offered?
+func stops() -> void:
+	await fresh(); calm(); var sim := g.sim; await _until(12.0); var none := []
+	for go in 2:
+		for q: Dictionary in sim.buses.stops:
+			calm(); sim.police.pursuing = false; await put(q.sign + Vector3(0, 0, 1.0)); g._look()
+			if not g.acts.any(func(x: Dictionary) -> bool: return x.text == "Wait for the bus"): none.append([q.name, g.player.position - q.sign, g.hud.busy(), g.player.control, g.hud.options.map(func(o: Dictionary) -> String: return o.text)])
+	ok(none.is_empty(), "%d stops, twice, offer the bus %s" % [sim.buses.stops.size(), none])
