@@ -123,6 +123,7 @@ func _named(sim: CitySim) -> Dictionary:
 func _left(sim: CitySim, n: Npc, d: int) -> void:
 	if n.work >= 0: vacancies.append({"b": n.work, "job": n.job, "week": n.week, "day": d})
 	if n.unit >= 0 and sim.locks.household(sim, n.home, n.unit).is_empty(): empty["%d/%d" % [n.home, n.unit]] = d
+	elif n.unit < 0 and n.home >= 0 and sim.map.buildings[n.home].kind == "apts" and not sim.people.any(func(o: Npc) -> bool: return o.home == n.home and o.household == n.household and o.alive and not o.gone): empty["%d/up%d" % [n.home, n.household]] = d  # somewhere over your head
 	n.work = -1
 
 ## A murder does this too, once the family has been told.
@@ -162,14 +163,14 @@ func _let_rooms(sim: CitySim, d: int, r: RandomNumberGenerator) -> void:
 	var free := []; var named := {}
 	for k: String in empty.keys():
 		if d - empty[k] < 9 or r.randf() > .045 * (1.0 - .8 * sim.media.fear): continue
-		var b := int(k.get_slice("/", 0)); var u := int(k.get_slice("/", 1)); empty.erase(k); var bd := sim.map.buildings[b]
+		var b := int(k.get_slice("/", 0)); var over := "up" in k; var u := -1 if over else int(k.get_slice("/", 1)); empty.erase(k); var bd := sim.map.buildings[b]
 		if free.is_empty(): named = _named(sim); for n in sim.people: if n.has_meta("moved") and not named.has(n.id): free.append(n.id)
-		var new: Array[Npc] = []; Population.household(sim.map, r, b, bd.plan.units[u], new); var to := {}
+		var new: Array[Npc] = []; Population.household(sim.map, r, b, {"id": -1, "taste": "rich" if bd.style == "tower" else ["old", "worker", "young"][r.randi() % 3], "beds": 2} if over else bd.plan.units[u], new); var to := {}
 		for n in new: var was := n.id; Population.occupy(n, r); to[was] = _swap(sim, free.pop_back() if free else -1, n, {})
 		for n in new: n.friends = n.friends.map(func(f: int) -> int: return to[f]); n.household = to[n.household]
 		for n in sim.people.duplicate():  # they get to know whoever is on the landing
 			if n.home == b and n.alive and not n.gone and not n in new and r.randf() < .3: n.friends.append(new[0].id); new[0].friends.append(n.id)
-		if b == sim.player.home: write(sim, "New people in number %d. %s nodded at me on the stairs." % [u + 1, new[0].first_name()])
+		if b == sim.player.home: write(sim, "New people upstairs. They walk heavy, or the floor is thin." if over else "New people in number %d. %s nodded at me on the stairs." % [u + 1, new[0].first_name()])
 
 func _fill_posts(sim: CitySim, d: int, r: RandomNumberGenerator) -> void:
 	for i in range(vacancies.size() - 1, -1, -1):
