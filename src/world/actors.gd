@@ -52,6 +52,12 @@ func _park() -> void:
 				for s in CityMap.STREETS: if absf(z - s.z) < 14.0 and av.x > s.x0 - 1.0 and av.x < s.x1 + 1.0: bad = true
 				if bad: continue
 				parked.append([Vector3(av.x + e * (av.w * .5 - 1.1), 0, z), PI if e < 0 else 0.0, types[r.randi() % 7], r.randi() % 8])
+	for p in 4:  # and on past the edge, as far as anybody can make one out
+		for a: int in Beyond.PATCHES[p].aves:
+			var av: Dictionary = CityMap.AVENUES[a]; if av.lanes > 1: continue
+			for row in 2: for k in 13:
+				var z: float = Beyond.PATCHES[p].rows[row][0] + 5.0 + k * 6.6
+				for e: float in [-1.0, 1.0]: if z < Beyond.PATCHES[p].rows[row][1] - 3.0 and absf(z - av.z0) > 6.0 and r.randf() < .36: parked.append([Vector3(av.x + e * (av.w * .5 - 1.1), 0, z), PI if e < 0 else 0.0, types[r.randi() % 7], r.randi() % 8])
 	for l: Dictionary in CityData.ALLEYS:
 		var z: float = l.z0 + 20.0
 		while z < l.z1 - 8.0:

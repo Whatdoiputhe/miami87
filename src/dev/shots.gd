@@ -150,7 +150,7 @@ func lifts() -> void:  # the floors above the lobbies
 func far() -> void:  # the same view with the near fronts and with the cheap ones
 	for q: Array in [["a", Vector3(-28.5, 0, 340), 0.0, 13.0], ["b", Vector3(-720, 0, 2), PI * .5, 13.0], ["c", Vector3(-28.5, 0, 340), 0.0, 22.0]]:
 		await at(q[3], q[1], q[2]); g.sim.player_active = false; g.player.first = true; await snap("near_" + q[0], 8)
-		for room: Dictionary in g.world.rooms: if room.front and g.world._gap(g.sim.map.buildings[room.id], q[1]) > 120.0: g.world._drop(room, "front")
+		for room: Dictionary in g.world.rooms: if room.front and g.world._gap(room.b, q[1]) > 120.0: g.world._drop(room, "front")
 		g.world.set_process(false); RenderingServer.render_loop_enabled = true; for i in 3: await get_tree().process_frame
 		await RenderingServer.frame_post_draw; get_tree().root.get_texture().get_image().save_png("%s_far_%s.png" % [out, q[0]]); RenderingServer.render_loop_enabled = false
 func later() -> void:  # what the years bring in

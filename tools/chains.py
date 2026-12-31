@@ -23,4 +23,9 @@ for f in glob.glob('src/**/*.gd',recursive=True)+glob.glob('tests/*.gd'):
         parts.append(cur)
         body=[p.strip() for p in parts]
         if any(re.match(r'if\b',p) for p in body): print(f'{f}:{i+1}: {a.strip()[:150]}'); bad+=1
+# while x: if y: a; step  -- the step only happens when y does
+for f in glob.glob('src/**/*.gd',recursive=True)+glob.glob('tests/*.gd'):
+    for i,a in enumerate(open(f).read().split('\n')):
+        s=re.sub(r'"(\\.|[^"\\])*"','""',a)
+        if re.search(r'\bwhile [^:;]*: if [^;]*;',s): print(f'{f}:{i+1}: {a.strip()[:150]}'); bad+=1
 print('tangled chains:', bad); sys.exit(bad > 0)

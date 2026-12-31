@@ -9,9 +9,9 @@ static func ground(p: Vector3) -> float:
 	var road := 0.0; var ramp := false
 	for a in CityMap.AVENUES:
 		var d: float = absf(p.x - a.x) - a.w * .5
-		if d < .16 and p.z > a.z0 - 40.0 and p.z < a.z1 + 40.0: road = maxf(road, 1.0 - smoothstep(0.0, .16, d))
+		if d < .16 and p.z > a.z0 - 320.0 and p.z < a.z1 + 320.0: road = maxf(road, 1.0 - smoothstep(0.0, .16, d))
 	for s in CityMap.STREETS:
-		if p.x > s.x1 or p.x < s.x0 - 30.0: continue
+		if p.x > s.x1 or p.x < s.x0 - (320.0 if s.x0 < -1080.0 else 30.0): continue
 		var d := absf(p.z - s.z)
 		if d < CityMap.STREET_W * .5 + .16: road = maxf(road, 1.0 - smoothstep(0.0, .16, d - CityMap.STREET_W * .5))
 		if absf(d - CityMap.STREET_W * .5 - CityMap.WALK * .5) < 1.3: ramp = true  # curb cuts at crossings

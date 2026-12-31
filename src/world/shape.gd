@@ -41,6 +41,17 @@ func spray(at: Vector3, size: float, out: Vector3, r: RandomNumberGenerator, col
 		p.v.append(xf * (at + q.x * k.x + q.y * k.y)); p.n.append(n); p.uv.append(cell + (k * .49 + Vector2(.5, .5)) * .5); p.uv2.append(Vector2.ZERO); p.c.append(c)
 	p.i.append_array([o, o + 2, o + 1, o, o + 3, o + 2])
 
+## Everything another shape has, where it has it.
+func absorb(o: Shape) -> void:
+	for key: String in o.parts:
+		var a := part(key); var b: Part = o.parts[key]; var k := a.v.size()
+		a.v.append_array(b.v); a.n.append_array(b.n); a.uv.append_array(b.uv); a.uv2.append_array(b.uv2); a.c.append_array(b.c); for i in b.i: a.i.append(i + k)
+	solids.append_array(o.solids)
+
+func middle() -> Vector3:
+	var n := 0; var c := Vector3.ZERO; for p: Part in parts.values(): n += p.v.size(); for v in p.v: c += v
+	return c / maxi(1, n)
+
 ## Box from its centre. faces: any of "xXyYzZ" (lower case is the negative side).
 func box(mat: String, at: Vector3, size: Vector3, col: Color, faces := "xXyYzZ", solid := false, ao := 1.0) -> void:
 	var h := size * .5

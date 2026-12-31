@@ -247,9 +247,21 @@ func _air(dt: float) -> void:
 	fx.flies(at, _rot)
 	if who >= 0 and _rot > .15 and _rot_at < 5.0 and not _smelt.has(who): _smelt[who] = true; hud.note(SMELL[who % 4 if sim.map.building_at(me) >= 0 else 1 + who % 3]); sim.player.stability = maxf(0.0, sim.player.stability - .02)
 
+## The city goes on; he does not. Said when he walks or drives at the edge of what he knows.
+const EDGE := {"up": ["Past here it's hotels, for people with luggage.", "Nobody up there works nights. Not with me."], "down": ["It's only the point down there. And the dogs.", "The street lights stop working after this. I like to know which ones work."],
+	"west": ["That's just more houses. It goes on like that to the swamp.", "I don't know anybody's hours out there."], "uptown": ["I don't know those streets. I'd have to learn them.", "Everything past here has a fence."], "bay": ["It's banks and boat people the rest of the way."]}
+var _edge_t := 0.0
+func _edges(dt: float) -> void:
+	_edge_t -= dt
+	if _edge_t > 0.0 or not player.control or hud.busy() or sim.police.pursuing or CityMap.aloft(player.position): return
+	var at := player.car.position if player.driving else player.position; var f := -(player.car.global_basis.z if player.driving else player.global_basis.z); var near := 4.5 if player.driving else 1.6; var beach := at.x > -520.0
+	if not player.driving and sim.player.speed < .2 and not Input.is_action_pressed("forward"): return
+	var side := "up" if beach and at.z < World.BEACH_N + near and f.z < -.5 else "down" if beach and at.z > World.BEACH_S - near and f.z > .5 else "west" if at.x < CityMap.WEST + near + 1.0 and f.x < -.5 else "uptown" if not beach and at.z < CityMap.NORTH + near and f.z < -.5 else "bay" if not beach and at.z > CityMap.SOUTH - near and f.z > .5 else ""
+	if side != "": _edge_t = 40.0; hud.say("", EDGE[side][randi() % EDGE[side].size()])
+
 ## The body speaks through picture and sound.
 func _feel(dt: float) -> void:
-	var p := sim.player
+	var p := sim.player; _edges(dt)
 	var strain := clampf(maxf(maxf(p.stress - .55, 0.0) * 1.3, maxf(.40 - p.stability, 0.0) * 2.0) + maxf(0.0, p.fatigue - .8) * 2.0, 0.0, 1.0)
 	hud.film.set_shader_parameter("strain", strain); hud.film.set_shader_parameter("pain", clampf(p.pain() * .7 + maxf(0.0, .8 - p.blood_level) * 2.0, 0.0, 1.0)); hud.film.set_shader_parameter("black", smoothstep(.60, .42, p.blood_level))
 	_heart -= dt

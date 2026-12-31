@@ -12,6 +12,7 @@ const WEST := -1092.0
 const EAST := 164.0
 const BEACH_X := 106.0
 const WATER_X := 158.0
+const RUN := 280.0        ## how far cars go on past the last corner before they are somebody else's
 const DOOR := 1.0        ## width of an inner door
 
 var buildings: Array[Dictionary] = []
@@ -33,7 +34,11 @@ var _lamp_cells := {}
 var _grids := {}
 var _node_ids := {}
 
-func _init() -> void:
+## first: 0 builds the city; anything else is an empty map to put lots on, numbered from there.
+var first := 0
+var sketch := false        ## only the outsides matter: no floor plans
+func _init(first_ := 0) -> void:
+	first = first_; if first > 0: return
 	_make_buildings()
 	_make_landings()
 	_make_graph()
@@ -66,14 +71,14 @@ static func roads() -> Dictionary:
 		on.sort_custom(func(x: int, y: int) -> bool: return nodes[x].z < nodes[y].z)
 		for i in range(-1, on.size()):
 			var from: int = on[i] if i >= 0 else -1; var to: int = on[i + 1] if i + 1 < on.size() else -1
-			spans.append({"axis": 0, "line": AVENUES[a].x, "from": from, "to": to, "p": nodes[from].z if from >= 0 else AVENUES[a].z0 - 24.0, "q": nodes[to].z if to >= 0 else AVENUES[a].z1 + 24.0, "lanes": AVENUES[a].lanes, "speed": AVENUES[a].speed, "name": AVENUES[a].name})
+			spans.append({"axis": 0, "line": AVENUES[a].x, "from": from, "to": to, "p": nodes[from].z if from >= 0 else AVENUES[a].z0 - RUN, "q": nodes[to].z if to >= 0 else AVENUES[a].z1 + RUN, "lanes": AVENUES[a].lanes, "speed": AVENUES[a].speed, "name": AVENUES[a].name})
 			if from >= 0 and to >= 0: star.connect_points(from, to)
 	for s in STREETS:
 		var on := crossed(s)
 		for i in range(-1, on.size() - 1):
 			if i < 0 and s.x0 > -1080.0: continue
 			var from: int = node.call(on[i], s.z) if i >= 0 else -1; var to: int = node.call(on[i + 1], s.z)
-			spans.append({"axis": 1, "line": s.z, "from": from, "to": to, "p": nodes[from].x if from >= 0 else s.x0 - 20.0, "q": nodes[to].x, "lanes": 1, "speed": 15.0 if s.has("bridge") else 9.0, "name": s.name})
+			spans.append({"axis": 1, "line": s.z, "from": from, "to": to, "p": nodes[from].x if from >= 0 else s.x0 - RUN, "q": nodes[to].x, "lanes": 1, "speed": 15.0 if s.has("bridge") else 9.0, "name": s.name})
 			if from >= 0: star.connect_points(from, to)
 	_roads = {"nodes": nodes, "spans": spans, "star": star}
 	return _roads
@@ -229,7 +234,7 @@ func lift(b: Dictionary) -> Vector3: return local(b, b.plan.door, .9)
 func lobby_lift(b: Dictionary) -> Vector3: var t := buildings[b.tower]; return local(t, t.plan.door + (1.1 if b.id % 2 == 0 else -1.1), 10.7)
 
 func _lot(road: Dictionary, along: bool, side: float, a: float, z: float, lot: Array, deep: float, ocean: bool) -> void:
-	var id := buildings.size(); var style: String = lot[5] if lot.size() > 5 else ""; var home: Dictionary = Homes.STYLE.get(style, {})
+	var id := buildings.size() + first; var style: String = lot[5] if lot.size() > 5 else ""; var home: Dictionary = Homes.STYLE.get(style, {})
 	var mid := (a + z) * .5; var line: float = (road.x + side * (road.w * .5 + WALK)) if along else (road.z + side * (STREET_W * .5 + WALK))
 	var width: float = minf(z - a, home.w) if home else z - a
 	var setback: float = home.set if home else 2.6 if ocean else 5.0 if lot[1] in ["church"] else 13.0 if lot[1] == "gas" else 6.0 if lot[1] in ["garage", "bank"] and lot[2] < 12 else 0.0
@@ -249,7 +254,7 @@ func _lot(road: Dictionary, along: bool, side: float, a: float, z: float, lot: A
 	b.room = width if home else minf(width, Plans.ROOM.get(lot[1], 99.0))
 	b.off = (width - b.room) * [.12, .5, .88][id % 3]
 	b.origin = corner + u * b.off
-	b.plan = Plans.make(lot[1], b.room, style, depth, id)
+	b.plan = Plans.make(lot[1], b.room, style, depth, id) if not sketch or style == "court" else {"glass": style == "" and lot[1] not in ["warehouse", "garage", "church"], "door": b.room * .5, "open": []}
 	b.door = local(b, b.plan.door, 0.0); b.outside = local(b, b.plan.door, -setback - WALK * .5)
 	b.doors = []
 	for d: Dictionary in b.plan.get("doors", [{"u": b.plan.door, "unit": -1}]): b.doors.append({"u": d.u, "unit": d.unit, "door": local(b, d.u, 0.0), "outside": local(b, d.u, -setback - WALK * .5)})

@@ -13,7 +13,7 @@ var sun := DirectionalLight3D.new()
 var rooms: Array[Dictionary] = []    ## per building: {id, far, front, inside, doors, lights...}; most of it only exists near the player
 var doors: Array[Dictionary] = []    ## every door leaf standing right now
 var lamps: Array[OmniLight3D] = []
-var posts: Array[MeshInstance3D] = []
+var posts: Array[GeometryInstance3D] = []
 var _posts_on := true
 var halos: Array[MeshInstance3D] = []
 var signals: Array = []
@@ -68,8 +68,9 @@ func build(sim_: CitySim) -> void:
 		for i in cars.size(): CarArt._raw["%s%d" % cars[i]] = made[i]
 	for b in map.buildings:
 		var n: MeshInstance3D = fars[b.id].node() if fars[b.id] else MeshInstance3D.new(); n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(n)
-		rooms.append({"id": b.id, "far": n, "front": null, "inside": null, "busy": "", "near": false, "lights": [], "parts": [], "doors": [], "fresh": true}); if not b.has("tower"): _occlude(b)
+		rooms.append({"id": b.id, "b": b, "far": n, "front": null, "inside": null, "busy": "", "near": false, "lights": [], "parts": [], "doors": [], "fresh": true}); if not b.has("tower"): _occlude(b)
 	for c: String in ["b8a88c", "a87860", "7a8a80", "c8c0a8", "8a6a78"]: var m := StandardMaterial3D.new(); m.albedo_texture = preload("res://assets/textures/fabric.png"); m.albedo_color = Color(c); m.uv1_scale = Vector3(1.5, 1.5, 1); m.roughness = 1.0; m.cull_mode = BaseMaterial3D.CULL_DISABLED; _cloth.append(m)
+	await _beyond()
 	tenants()
 	progress.emit(.35, "Planting palms")
 	await get_tree().process_frame
@@ -116,12 +117,13 @@ func _gap(b: Dictionary, at: Vector3) -> float:
 	var r: Rect2 = b.rect; return Vector2(maxf(0.0, maxf(r.position.x - at.x, at.x - r.end.x)), maxf(0.0, maxf(r.position.y - at.z, at.z - r.end.y))).length()
 
 func _want(room: Dictionary, at: Vector3) -> void:
-	var b := map.buildings[room.id]; var d := _gap(b, at); room.d = d
+	var b: Dictionary = room.b; var d := _gap(b, at); room.d = d
 	if room.busy != "": return
 	if room.front == null:
-		if d < FRONT_IN: _job(room, "front")
+		if d < (90.0 if b.has("beyond") else FRONT_IN): _job(room, "front")
 	elif d > FRONT_OUT: _drop(room, "front")
 	if room.front == null: return
+	if b.has("beyond"): return
 	if room.inside == null:
 		if d < ROOM_IN: _job(room, "inside")
 	elif d > ROOM_OUT: _drop(room, "inside")
@@ -132,10 +134,11 @@ func _queue(eye: Vector3) -> void:
 	var go := Vector3.ZERO if _was == Vector3.INF or _was.distance_to(eye) > 20.0 else (eye - _was) * 12.0; _was = eye  # two seconds on
 	var ahead := eye + go.limit_length(45.0); var free := maxi(2, OS.get_processor_count() - 2) - _jobs.size(); var wait_ := []
 	for room in rooms:
-		var b := map.buildings[room.id]; var d := _gap(b, eye); room.d = d; if room.busy != "": continue
+		var b: Dictionary = room.b; var d := _gap(b, eye); room.d = d; if room.busy != "": continue
 		if room.front == null:
-			if d < FRONT_IN: wait_.append([minf(d, _gap(b, ahead)) - 40.0, room, "front"])
+			if d < (90.0 if b.has("beyond") else FRONT_IN): wait_.append([minf(d, _gap(b, ahead)) - 40.0, room, "front"])
 		elif d > FRONT_OUT: _drop(room, "front")
+		elif b.has("beyond"): pass
 		elif room.inside == null:
 			if d < ROOM_IN: wait_.append([minf(d, _gap(b, ahead)), room, "inside"])
 		elif d > ROOM_OUT: _drop(room, "inside")
@@ -145,7 +148,7 @@ func _queue(eye: Vector3) -> void:
 
 func _job(room: Dictionary, kind: String) -> void:
 	if not eager and _jobs.size() >= maxi(2, OS.get_processor_count() - 2): return
-	var b := map.buildings[room.id]; var j := {"room": room, "kind": kind, "out": null}; room.busy = kind
+	var b: Dictionary = room.b; var j := {"room": room, "kind": kind, "out": null}; room.busy = kind
 	j.task = WorkerThreadPool.add_task(func() -> void:
 		if kind == "front":
 			if b.has("tower"): var box := Shape.new(); box.xf = BuildingArt.frame(b); HomeArt.landing(b, box); j.out = {"front": box}; return
@@ -163,8 +166,8 @@ func _collect(most: int) -> void:
 		if done >= most: return
 		if not WorkerThreadPool.is_task_completed(j.task): continue
 		WorkerThreadPool.wait_for_task_completion(j.task); _jobs.erase(j); j.room.busy = ""; done += 1
-		if j.kind == "front": _front(map.buildings[j.room.id], j.room, j.out)
-		else: _inside(map.buildings[j.room.id], j.room, j.out)
+		if j.kind == "front": _front(j.room.b, j.room, j.out)
+		else: _inside(j.room.b, j.room, j.out)
 		j.room.fresh = true
 
 var _group := -1
@@ -240,7 +243,7 @@ func _door(b: Dictionary, part: String, into: Node3D, xf: Transform3D, w: float,
 		if unit >= 0 and b.plan.units.size() > 1: for e: float in [-1.0, 1.0]: var old := d.xf; d.xf = Transform3D(Basis(Vector3.UP, 0.0 if e > 0 else PI), Vector3(w * .5, 1.66, 0)); StrokeFont.draw(d, "i.label", "%d" % (unit + 1 + b.get("level", 0) * 100), Vector3(0, 0, .034), .1 if not b.has("level") else .085, .009 if not b.has("level") else .0065, Shape.tint("d8c078")); d.xf = old
 	pivot.add_child(d.node(3))
 	var col := StaticBody3D.new(); col.collision_layer = 1; var cs := CollisionShape3D.new(); var bx := BoxShape3D.new(); bx.size = Vector3(w, h, .08); cs.shape = bx; cs.position = Vector3(w * .5, h * .5, 0); col.add_child(cs); pivot.add_child(col)
-	doors.append({"b": b.id, "unit": unit, "part": part, "kind": kind, "node": pivot, "block": cs, "pos": xf * Vector3(w * .5, 0, 0), "yaw": pivot.rotation.y, "way": inward, "swing": 0.0, "want": 0.0, "street": part == "front" and kind != "flat"})
+	if not b.has("beyond"): doors.append({"b": b.id, "unit": unit, "part": part, "kind": kind, "node": pivot, "block": cs, "pos": xf * Vector3(w * .5, 0, 0), "yaw": pivot.rotation.y, "way": inward, "swing": 0.0, "want": 0.0, "street": part == "front" and kind != "flat"})
 
 func _inside(b: Dictionary, room: Dictionary, parts: Array) -> void:
 	var h := Node3D.new(); add_child(h); room.inside = h; h.visible = false; room.near = false; room.fan = null
@@ -397,19 +400,44 @@ func _outdoors() -> void:
 		var dock := Shape.new(); var at := 122.0 + k * 25.2; dock.box("wood", Vector3(-409, -.12, at), Vector3(26, .14, 1.8), Shape.tint("8a7860")); for e in 6: dock.rod("bark", Vector3(-398.5 - e * 4.6, -2.4, at + .95), Vector3(-398.5 - e * 4.6, .6, at + .95), .13, .12, 7, Shape.tint("5a4a3c"))
 		add_child(dock.node())
 	add_child(solids.body())
-	for w: Array in [[Vector2(420, 900), Vector3(366, -1.12, 165), 90, 60], [Vector2(244, 2200), Vector3(-518, -1.12, 200), 8, 60], [Vector2(1260, 40), Vector3(-1270, -1.12, 261), 40, 2]]:
+	for w: Array in [[Vector2(420, 2000), Vector3(366, -1.12, 165), 90, 130], [Vector2(244, 2200), Vector3(-518, -1.12, 200), 8, 60], [Vector2(1260, 40), Vector3(-1270, -1.12, 261), 40, 2]]:
 		var sea := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = w[0]; pm.subdivide_width = w[2]; pm.subdivide_depth = w[3]
 		var wm := ShaderMaterial.new(); wm.shader = preload("res://shaders/water.gdshader"); wm.set_shader_parameter("noise_tex", preload("res://assets/textures/noise.png")); pm.material = wm
 		sea.mesh = pm; sea.position = w[1]; sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(sea)
-	for side: Array in [[BEACH_N - 13.0, -384.0, 78.0, "Z"], [BEACH_S + 13.0, -384.0, 78.0, "z"], [CityMap.NORTH - 12.0, -1084.0, -650.0, "Z"], [CityMap.SOUTH + 12.0, -1084.0, -650.0, "z"]]:
-		var x: float = side[1]
-		while x < side[2]:
-			var back := Shape.new(); var w := r.randf_range(10, 16)
-			if not CityMap.AVENUES.any(func(a: Dictionary) -> bool: return absf(a.x - x) < a.w * .5 + CityMap.WALK + w * .5) and absf(x - CityData.RAIL_X) > 16.0: _block(back, Vector3(x, 0, side[0]), Vector3(w, r.randf_range(6, 15) + (18.0 if x > -780.0 and x < -650.0 else 0.0), 14), r, side[3]); add_child(back.node())
-			x += w + 1.0
-	for i in 44:
-		var back := Shape.new(); var at := CityMap.NORTH + 6.0 + i * 14.0; if at > CityMap.SOUTH or CityMap.in_water(-1105.0, at, 6.0) or CityMap.STREETS.any(func(s: Dictionary) -> bool: return s.x0 < -1080.0 and absf(s.z - at) < 14.0): continue
-		_block(back, Vector3(CityMap.WEST - 10.0, 0, at), Vector3(11, r.randf_range(4, 9), 12.5), r, "X"); add_child(back.node())
+	for p in Beyond.PATCHES.size():  # trees and lamps down every road that leaves
+		var got := Beyond.planted(p); var palm_: Array = [[], [], [], [], []]; var shade_: Array = [[], [], [], [], []]
+		for at: Vector3 in got.palms: palm_[r.randi() % 5].append(Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3.ONE * r.randf_range(.85, 1.2)), at))
+		for at: Vector3 in got.shade: shade_[r.randi() % 5].append(Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3.ONE * r.randf_range(1.1, 1.6)), at))
+		for k in 5:
+			var a: Array[Transform3D] = []; a.assign(palm_[k]); if not a.is_empty(): add_child(Beyond.many(kinds[k].trunk.mesh(), a, 700.0)); add_child(Beyond.many(kinds[k].leaves.mesh(), a, 700.0))
+			var b: Array[Transform3D] = []; b.assign(shade_[k]); if not b.is_empty(): add_child(Beyond.many(trees[k].mesh(), b, 700.0))
+		var stand: Array[Transform3D] = []; var glow: Array[Transform3D] = []; var pool: Array[Transform3D] = []
+		for l: Array in got.lamps:
+			var t: Vector3 = l[1]; var head: Vector3 = l[0] + t * 1.75; stand.append(Transform3D(Basis(Vector3.UP, atan2(-t.z, t.x)), l[0])); glow.append(Transform3D(Basis.IDENTITY, head + Vector3(0, 7.3, 0))); pool.append(Transform3D(Basis(Vector3.RIGHT, -PI * .5), Vector3(head.x, .03, head.z)))
+		if _pool == null:
+			_pool = QuadMesh.new(); _pool.size = Vector2(19, 19); var pm := StandardMaterial3D.new(); pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; pm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD; pm.disable_fog = true
+			var tex := GradientTexture2D.new(); tex.fill = GradientTexture2D.FILL_RADIAL; tex.fill_from = Vector2(.5, .5); tex.fill_to = Vector2(1, .5); tex.width = 64; tex.height = 64; var g := Gradient.new(); g.set_color(0, Color(.30, .15, .05)); g.set_color(1, Color(0, 0, 0)); g.add_point(.45, Color(.12, .06, .02)); tex.gradient = g; pm.albedo_texture = tex; _pool.material = pm
+		var poles := Beyond.many(lamp_mesh, stand, 420.0); add_child(poles); posts.append(poles)
+		for q_: Array in [[quad, glow], [_pool, pool]]: var a: Array[Transform3D] = []; a.assign(q_[1]); var n := Beyond.many(q_[0], a, 700.0); add_child(n); distant.append(n)
+
+var _pool: QuadMesh
+var distant: Array[Node3D] = []   ## what the street lamps past the edge look like when they are on
+
+## The blocks past the edge. The first row gets real fronts when he is close; the rest is one shape a block.
+func _beyond() -> void:
+	var jobs := Beyond.jobs(); var got := []; got.resize(jobs.size()); var land := []; land.resize(Beyond.PATCHES.size()); var tall := []; tall.resize(1); var most := jobs.size() + land.size() + 1
+	_group = WorkerThreadPool.add_group_task(func(i: int) -> void:
+		if i < jobs.size(): got[i] = Beyond.raise(i, jobs[i])
+		elif i < jobs.size() + land.size(): land[i - jobs.size()] = Beyond.land(i - jobs.size()).bake()
+		else: tall[0] = Beyond.skyline(), most)
+	while not WorkerThreadPool.is_group_task_completed(_group): await get_tree().process_frame
+	WorkerThreadPool.wait_for_group_task_completion(_group); _group = -1
+	for s: Shape in land + (tall[0] as Array): var n := s.node(); n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(n)
+	for o: Dictionary in got:
+		for q: Array in o.near:
+			var n: MeshInstance3D = q[1].node(); n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(n); _occlude(q[0])
+			rooms.append({"id": q[0].id, "b": q[0], "far": n, "front": null, "inside": null, "busy": "", "near": false, "lights": [], "parts": [], "doors": [], "fresh": true})
+		for q: Array in o.far: var n: MeshInstance3D = q[0].node(); n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(n)
 
 func _float(s: Shape, at: Vector3, yaw: float) -> void:
 	var n := MeshInstance3D.new(); n.mesh = s.get_meta("mesh") if s.has_meta("mesh") else s.mesh(); s.set_meta("mesh", n.mesh); n.position = at; n.rotation.y = yaw; n.visibility_range_end = 260.0; add_child(n); boats.append(n)
@@ -462,7 +490,7 @@ func update(dt: float, eye: Vector3, walkers: Array) -> void:
 	if eager and _jobs.is_empty(): eager = false
 	for room in rooms:
 		if room.front == null or not room.fresh and (_n + room.id) % 4 != 0 and room.get("d", 99.0) > 1.0: continue
-		var b := map.buildings[room.id]; var d := _gap(b, eye); room.d = d; var open := sim.is_open(b)
+		var b: Dictionary = room.b; var d := _gap(b, eye); room.d = d; var open := sim.is_open(b)
 		if room.inside:
 			var near: bool = d < SEEN
 			if near != room.near or room.fresh: room.near = near; room.inside.visible = near; if room.has("card"): room.card.visible = not near
@@ -576,6 +604,7 @@ func _light(dt: float) -> void:
 	if on != _posts_on:
 		_posts_on = on
 		for q in posts: q.set_instance_shader_parameter("power", 1.0 if on else .04)
+		for q in distant: q.visible = on
 	for i in range(_n % 4, lamps.size(), 4) if _n > 8 else range(lamps.size()):
 		var near := lamps[i].position.distance_squared_to(_eye) < 10000.0
 		lamps[i].visible = on and near; lamps[i].light_energy = (3.4 if lamps[i].has_meta("bulb") else 8.0) * (1.0 if i % 17 != 5 else (.2 if fmod(_t * .9 + i, 4.0) < .5 else 1.0)); halos[i].visible = on

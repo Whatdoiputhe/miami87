@@ -836,3 +836,21 @@ func bus() -> void:
 	mins.sort(); print("    minutes ", mins[0], " ", mins[mins.size() / 2], " ", mins[-1])
 	ok(bad.is_empty() and rides > 40, "%d bus rides %s" % [rides, bad]); calm(); var p0: Vector3 = sim.buses.stops[0].sign; await put(p0); sim.player.blood = .6; var calls := sim.police.calls.size(); await g._ride_bus(0, 5); await frames(3)
 	ok(g.player.position.distance_to(p0) < 3.0 and sim.police.calls.size() > calls, "the driver does not take a man with blood on him, and says so to somebody")
+
+## The end of what he knows: he cannot walk or drive past it, he is told so, and there is something there to look at.
+func edges() -> void:
+	await fresh(); calm(); g.all_open = false; var bad := []; var said := 0; var sees := 0
+	for q: Array in [[Vector3(-20, 0, -40), 0.0], [Vector3(72.9, 0, -40), 0.0], [Vector3(-130, 0, 370), PI], [Vector3(-236, 0, 370), PI], [Vector3(-1086, 0, 0), PI * .5], [Vector3(-1086, 0, 330), PI * .5], [Vector3(-800, 0, -136), 0.0], [Vector3(-690, 0, 456), PI], [Vector3(-935, 0, 456), PI]]:
+		for car in 2:
+			calm(); g._edge_t = 0.0; g.hud.hush(); await put(q[0]); g.player.rotation.y = q[1]
+			if car == 1: g.player.car.position = q[0]; g.player.car.rotation.y = q[1]; g.player.enter_car(); await frames(20)
+			Input.action_press("forward"); var heard := false
+			for t in 150: await frames(1); heard = heard or g._edge_t > 0.0
+			Input.action_release("forward"); var at: Vector3 = g.player.car.position if car == 1 else g.player.position
+			if at.z < -145.0 or at.z > 465.0 or at.x < -1094.0 or at.x > -520.0 and (at.z < World.BEACH_N - .5 or at.z > World.BEACH_S + .5): bad.append("got out at %s" % at)
+			if heard: said += 1
+			else: bad.append("nothing said at %s, %s, ended %s" % [q[0], "car" if car == 1 else "walking", at])
+			if car == 1: g.player.car_v = 0.0; g.player.leave_car(); await frames(20)
+		var n: int = g.world.rooms.filter(func(o: Dictionary) -> bool: return o.b.has("beyond") and o.front != null).size(); if n > 0: sees += 1
+	for b in bad: print("    ", b)
+	ok(bad.is_empty(), "18 tries to leave, %d told why not" % said); ok(sees == 9, "there is more city at every one of %d ends" % sees)
