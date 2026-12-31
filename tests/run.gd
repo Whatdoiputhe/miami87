@@ -146,7 +146,9 @@ func t_day() -> void:
 	var lost := 0; var stuck := 0
 	for n in s.people:
 		if n.act == "away" and n.hidden: continue  # out of town
-		if not is_finite(n.pos.x) or n.pos.x < -1115 or n.pos.x > 175 or n.pos.z < -170 or n.pos.z > 490 or n.place < 0 and not n.hidden and n.ride.is_empty() and CityMap.kind_at(n.pos.x, n.pos.z) == "water": lost += 1
+		var at := CityMap.ground(n.pos)  # a floor of a tower counts as the sidewalk under it
+		if CityMap.aloft(n.pos) and s.map.building_at(n.pos) < 0: lost += 1
+		if not is_finite(at.x) or at.x < -1115 or at.x > 175 or at.z < -170 or at.z > 490 or n.place < 0 and not n.hidden and n.ride.is_empty() and CityMap.kind_at(n.pos.x, n.pos.z) == "water": lost += 1
 		if n.alarm != "" and n.alarm_t > 200: stuck += 1
 	ok("nobody left the map", lost == 0, lost); ok("nobody is stuck in alarm", stuck == 0, stuck)
 	ok("nobody phoned the police on a quiet day", s.stats.calls == 0, s.stats.calls)
@@ -238,7 +240,8 @@ func t_police() -> void:
 	for i in 40 * 30: s.tick(); if s.player.caught_t > 1.5: break
 	ok("police catch someone who stands still", s.player.caught_t > 1.5, "%.1f" % s.player.caught_t)
 	s = CitySim.new(7); s.player.pos = Vector3(-14, 0, 60); s.police.begin_pursuit(s, "test")
-	s.player.pos = s.home_pos(-1)
+	var alley: Dictionary = s.map.buildings.filter(func(b: Dictionary) -> bool: return not b.has("tower") and b.outside.distance_to(s.player.pos) > 120.0 and b.outside.distance_to(s.player.pos) < 180.0)[0]
+	s.player.pos = CityMap.local(alley, alley.width * .5, alley.depth + 1.5)  # over a street and round the back, before anybody has turned the corner
 	for i in 90 * 30: s.tick(); if not s.police.pursuing: break
 	ok("a pursuit can end without a catch", not s.police.pursuing)
 

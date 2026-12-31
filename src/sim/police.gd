@@ -166,23 +166,44 @@ func _pursue(sim: CitySim, u: Dictionary, dt: float) -> void:
 	u.sees = d < Senses.figure_range(sim.light(p.pos), sim.weather.rain) + 6.0 and sim.map.barrier(eye, p.pos).clear
 	var goal: Vector3 = p.pos if u.sees else last_known
 	if u.get("on_foot", false):
+		# He has a belt, a radio and forty pounds of breakfast: one good sprint, then he is a man walking fast.
+		var wind: float = u.get("wind", 1.0)
 		u.repath = u.get("repath", 0.0) - dt
+		if u.sees: u.hunt = 0.0
+		elif u.foot.distance_to(goal) < 2.0 or u.get("hunt", 0.0) > 0.0: u.hunt = u.get("hunt", 0.0) + dt
 		if u.repath <= 0.0:
 			u.repath = .7
-			u.trail = Array(sim.map.route(u.foot, goal)) if not u.sees or sim.map.building_at(p.pos) >= 0 else [goal]
+			if u.sees: u.trail = Array(sim.map.route(u.foot, goal)) if sim.map.building_at(p.pos) >= 0 or sim.map.building_at(u.foot) >= 0 else [goal]
+			elif u.get("hunt", 0.0) <= 0.0: u.trail = Array(sim.map.route(u.foot, goal))
+			elif u.trail.is_empty() or u.trail.size() == 1 and u.foot.distance_to(u.trail[0]) < .5: u.trail = Array(sim.map.route(u.foot, _look(sim, u)))
 		if not u.trail.is_empty():
 			var to: Vector3 = u.trail[0] - u.foot; to.y = 0
 			if to.length() > .1: u.heading = lerp_angle(u.heading, atan2(-to.x, -to.z), 1.0 - exp(-8.0 * dt))
-			u.speed = 5.1
-			u.foot = u.foot.move_toward(u.trail[0], 5.1 * dt) if CityMap.aloft(u.foot) == CityMap.aloft(u.trail[0]) else u.trail[0]
+			var v := 1.9 if u.get("hunt", 0.0) > 0.0 else lerpf(3.3, 5.5, smoothstep(0.0, .5, wind))
+			if u.get("hunt", 0.0) > 0.0 and int(u.hunt * .6 + u.id) % 4 == 3: v = 0.0  # he stops, and listens
+			u.speed = v; u.wind = clampf(wind + (-dt / 24.0 if v > 3.0 else dt / 40.0), 0.0, 1.0)
+			u.foot = u.foot.move_toward(u.trail[0], v * dt) if CityMap.aloft(u.foot) == CityMap.aloft(u.trail[0]) else u.trail[0]
 			if u.foot.distance_to(u.trail[0]) < .3 and u.trail.size() > 1: u.trail.remove_at(0)
+		else: u.speed = 0.0
 		if d < 1.7 and not p.inside_car: p.caught_t += dt
 		if p.inside_car and u.foot.distance_to(p.pos) > 30.0: u.on_foot = false
 	else:
 		if u.route.is_empty() or u.t <= 0.0: u.route = road_route(u.pos, goal); u.t = 2.0
 		_drive(u, dt, 19.0 if p.inside_car else 15.0)
-		if snap_road(goal).distance_to(u.pos) < 16.0 and not p.inside_car: u.on_foot = true; u.foot = u.pos; u.trail = []; u.repath = 0.0
+		if snap_road(goal).distance_to(u.pos) < 16.0 and not p.inside_car: u.on_foot = true; u.foot = u.pos; u.trail = []; u.repath = 0.0; u.hunt = 0.0; u.wind = 1.0
 		if p.inside_car and u.pos.distance_to(p.pos) < 6.0 and p.speed < 1.5: p.caught_t += dt
+
+## He has lost sight of somebody. Where would he look next? The room he saw them go into, the hall, behind, across the street.
+## Not through a stranger's locked door: he did not see which one.
+func _look(sim: CitySim, u: Dictionary) -> Vector3:
+	var rng: RandomNumberGenerator = sim.rng.police; var i := sim.map.building_at(last_known); var a := rng.randf_range(0.0, TAU); var out := last_known + Vector3(cos(a), 0, sin(a)) * rng.randf_range(5.0, 22.0)
+	if i < 0: return out if sim.map.building_at(out) < 0 else last_known
+	var b: Dictionary = sim.map.buildings[i]; var unit := sim.map.unit_at(b, last_known); var room := []
+	for k in b.plan.spots.size():
+		var at := sim.map.spot_pos(b, k)
+		if sim.map.unit_at(b, at) == unit: room.append(at)
+	if rng.randf() < .3 or room.is_empty(): return CityMap.local(b, b.width * rng.randf_range(.2, .8), b.depth + 1.5) if not b.has("tower") and rng.randf() < .5 else b.outside
+	return room[rng.randi() % room.size()]
 
 func _ambulance(sim: CitySim, dt: float) -> void:
 	var a := ambulance
