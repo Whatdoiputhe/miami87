@@ -143,9 +143,20 @@ static func markings() -> Dictionary:
 			x += 3.2
 	# Oil stains where cars stop, patches where the road was dug up.
 	var r := RandomNumberGenerator.new(); r.seed = 41
+	var blot := func(x: float, z: float, rad: float, c: Color, lift: float) -> void:  # nothing that leaks is square
+		var n := 9; var turn := r.randf() * TAU; var ring := []; var long := r.randf_range(.6, 1.7)
+		for k in n: var a := turn + TAU * k / n; var q := rad * r.randf_range(.72, 1.15); ring.append(Vector3(x + cos(a) * q, y + lift, z + sin(a) * q * long))
+		var key := Vector2i(floori((x + 1112.0) / SQ), floori((z + 178.0) / SQ)); if not out.has(key): out[key] = Shape.new()
+		for k in range(1, n - 1, 2): var p0: Vector3 = ring[0]; var p1: Vector3 = ring[k]; var p2: Vector3 = ring[k + 1]; var p3: Vector3 = ring[mini(k + 2, n - 1)]; out[key].quad("asphalt", p0, p3, p2, p1, c)
 	for k in 420:
-		var a: Dictionary = CityMap.AVENUES[r.randi() % CityMap.AVENUES.size()]; strip.call(a.x + r.randf_range(-.4, .4) * a.w, r.randf_range(a.z0, a.z1), r.randf_range(.6, 2.6), r.randf_range(.8, 4.0), Shape.tint("3a393c", r.randf_range(.7, 1.2)))
-		var t: Dictionary = CityMap.STREETS[r.randi() % CityMap.STREETS.size()]; strip.call(r.randf_range(t.x0, t.x1 - 4.0), t.z + r.randf_range(-3.6, 3.6), r.randf_range(.8, 4.0), r.randf_range(.6, 1.8), Shape.tint("3a393c", r.randf_range(.7, 1.2)))
+		var a: Dictionary = CityMap.AVENUES[r.randi() % CityMap.AVENUES.size()]; var t: Dictionary = CityMap.STREETS[r.randi() % CityMap.STREETS.size()]
+		var x: float = a.x + r.randf_range(-.4, .4) * a.w if k % 2 else r.randf_range(t.x0, t.x1 - 4.0); var z: float = r.randf_range(a.z0, a.z1) if k % 2 else t.z + r.randf_range(-3.2, 3.2); var tone := r.randf_range(.9, 1.1)
+		if k % 5 < 3: var rad := r.randf_range(.18, .75); blot.call(x, z, rad, Shape.tint("747270", tone), 0.0); blot.call(x, z, rad * .55, Shape.tint("565456", tone), .002)
+		elif k % 10 < 9:
+			var w := r.randf_range(.7, 2.4); var l := r.randf_range(.8, 3.6); if k % 2 == 0: var o := w; w = l; l = o
+			strip.call(x, z, w, l, Shape.tint("6f6d6b", tone))
+			for e: Array in [[-.5, 0.0, .07, l], [.5, 0.0, .07, l], [0.0, -.5, w, .07], [0.0, .5, w, .07]]: strip.call(x + e[0] * w, z + e[1] * l, e[2], e[3], Shape.tint("48474a"))
+		else: for m in 7: strip.call(x + sin(m * 1.7 + k) * .16 * float(k % 2) + (0.0 if k % 2 else m * .9), z + (m * .9 if k % 2 else sin(m * 1.7 + k) * .16), .06 if k % 2 else .95, .95 if k % 2 else .06, Shape.tint("4a494c"))  # tar along a crack
 	return out
 
 ## Sea walls, bridge rails, pilings, the quay. Solids keep people and cars out of the water.

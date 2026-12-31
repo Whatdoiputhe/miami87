@@ -33,7 +33,7 @@ static func facade(b: Dictionary) -> Shape:
 	if modern: m = "concrete"
 	elif b.kind in ["warehouse", "depot", "gym"] or b.floors >= 4 and not deco: m = "brick" if b.id % 3 else "concrete"
 	elif b.kind in ["garage", "gas"]: m = "block"
-	if m == "brick": wall = Shape.tint(["a8684e", "96584a", "b4866a", "a87858"][b.id % 4], .95)
+	if m == "brick": wall = Shape.tint(["a8684e", "96584a", "b4866a", "a87858"][b.id % 4], 1.10)
 	var door: float = b.plan.door + b.off
 	var r0: float = b.off; var r1: float = b.off + b.room
 	var glass: bool = b.plan.glass
@@ -461,6 +461,22 @@ static func _sides(s: Shape, b: Dictionary, w: float, d: float, top: float, m: S
 				s.box("concrete", Vector3(x, y - .05, .05), Vector3(ww + .2, .09, .13), trim, "xXyYZ")
 				if f == 0: for k in 6: s.rod("metal", Vector3(x - .4 + k * .16, y, .06), Vector3(x - .4 + k * .16, y + hh, .06), .009, .009, 4, dark, false)
 				elif r.randf() < .3: s.box("metal", Vector3(x, y + .22, .2), Vector3(.62, .42, .42), Shape.tint("a8a69a"), "xXyYZ")
+		if face < 2 and not b.has("beyond"):  # the blind part of a wall is where a street keeps its mind
+			for i in int(len / 3.0):
+				var x := 1.6 + 3.0 * i; if absf(x - ad) < 5.4 or x > len - 1.2: continue
+				var k := r.randi() % 9; var y := 1.0
+				if k == 0:  # a window somebody bricked up
+					s.quad("block", Vector3(x - .55, y, .006), Vector3(x + .55, y, .006), Vector3(x + .55, y + 1.35, .006), Vector3(x - .55, y + 1.35, .006), Shape.tint("a89a88", r.randf_range(.7, .95))); s.box("concrete", Vector3(x, y - .05, .04), Vector3(1.3, .1, .1), trim, "xXyYZ"); s.box("concrete", Vector3(x, y + 1.42, .03), Vector3(1.3, .15, .06), trim, "xXyYZ")
+				elif k < 3:  # paper, paste, more paper
+					for q in r.randi_range(2, 5):
+						var pw := r.randf_range(.38, .55); var u := x - .9 + q * .47; var v := 1.25 + r.randf_range(-.12, .18); var lean := r.randf_range(-.02, .02); var ink := Shape.tint(["26201c", "7a2430", "24406a", "3a3a3a"][r.randi() % 4], .9); var paper := Shape.tint(["e0d4b4", "d8b860", "c8d0c4", "d89a8a"][r.randi() % 4], r.randf_range(.65, .95)); var z := .007 + q * .0015
+						s.quad("label", Vector3(u, v + lean, z), Vector3(u + pw, v - lean, z), Vector3(u + pw - lean, v + .72, z), Vector3(u + lean, v + .72 + lean, z), paper)
+						var words: Array = [["VOTE", "SUAREZ", "NOV 3"], ["LUCHA", "SABADO", "8 PM"], ["LIVE", "LOS TRES", "$5"], ["BOXING", "FRIDAY", "AUDITORIUM"], ["LOST", "DOG", "REWARD"], ["ROOM", "FOR RENT", "NO PETS"]][r.randi() % 6]
+						for e in 3: StrokeFont.draw(s, "label", words[e], Vector3(u + pw * .5, v + .50 - e * .20, z + .002), minf([.16, .13, .08][e], pw * .86 / StrokeFont.width(words[e], 1.0)), .012 if e < 2 else .008, ink)
+				elif k == 3:  # paint over paint, a shade off
+					var a := r.randf_range(.8, 1.3); var h := r.randf_range(.7, 1.3); s.quad(m, Vector3(x - a, .5, .004), Vector3(x + a, .55, .004), Vector3(x + a * .94, .5 + h, .004), Vector3(x - a * .97, .56 + h, .004), Shape.tint(["8c8478", "9a8a72", "7a8a84"][r.randi() % 3], .85))
+				elif k == 4: s.box("metal", Vector3(x, 2.5, .05), Vector3(.5, .4, .1), Shape.tint("77746a"), "xXyYZ"); for q in 4: s.box("metal", Vector3(x, 2.36 + q * .09, .105), Vector3(.44, .03, .02), dark, "yYZ")
+				elif k == 5: s.quad(m, Vector3(x - .12, .05, .004), Vector3(x + .3, .05, .004), Vector3(x + .12, minf(top - .3, 3.4), .004), Vector3(x, minf(top - .3, 3.4), .004), Shape.tint("4a4238", .8))  # where the gutter gives up
 		# Downpipes, conduit, gas meters, vents.
 		for k in 1 + int(len > 12.0):
 			var x := .7 if k == 0 else len - .9

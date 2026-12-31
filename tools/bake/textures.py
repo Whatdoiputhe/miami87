@@ -79,12 +79,18 @@ def grass():
 def sand():
     n = noise(23, .3, 30, 128)
     dune = noise(24, 1.6, 3, 18)
-    return .80 + .04 * n + .04 * dune, dune * 1.8 + n * .3, .95 + 0 * n
+    r = np.random.default_rng(241); feet = np.zeros((N, N))  # everybody who came through since the tractor
+    for _ in range(150):
+        x, y, a = r.random() * N, r.random() * N, r.random() * np.pi; dx, dy = (X * N - x + N / 2) % N - N / 2, (Y * N - y + N / 2) % N - N / 2
+        u, v = dx * np.cos(a) + dy * np.sin(a), -dx * np.sin(a) + dy * np.cos(a); q = np.sqrt((u / 7.5) ** 2 + (v / 3.6) ** 2); feet += -1.0 * np.clip(1.2 - q, 0, 1) + .55 * np.exp(-((q - 1.45) / .28) ** 2)
+    shell = (noise(242, .05, 60, 128) > 3.1) * 1.0
+    return .80 + .04 * n + .018 * dune + .035 * feet + .14 * shell, dune * 1.2 + n * .3 + feet * 2.4, .95 + 0 * n
 
 def brick():
-    g, cell = grid(4, 12, 1.7, True)
-    n = noise(25, .8, 10)
-    return (.62 + per_cell(cell, 26, .07) + .03 * n) * (1 - g) + .66 * g, -g * 3 + n * .3, .9 + 0 * n
+    g, cell = grid(6, 16, 1.5, True)
+    n = noise(25, .8, 10); soot = noise(251, 1.8, 1, 8); bloom = np.clip(noise(252, 1.6, 2, 14) - 1.2, 0, 1)
+    face = .60 + per_cell(cell, 26, .045) + .025 * n
+    return face * (1 - g) + .74 * g * (1 - .12 * np.clip(soot, 0, 1)) + .02 * soot + .10 * bloom, -g * 3 + n * .3 + per_cell(cell, 253, .5), .9 + 0 * n
 
 def metal():
     n = gaussian_filter(np.random.default_rng(27).normal(size=(N, N)), (18, .5), mode="wrap") * 7
