@@ -89,13 +89,17 @@ func _doors(part: int) -> void:
 	var p := g.player; var shut := []; var fell := 0; var n := 0
 	for b in g.sim.map.buildings:
 		if b.id % 8 != part: continue
+		if OS.has_environment("ONLY") and b.name != OS.get_environment("ONLY"): continue
 		var ways := [[b.outside, b.door]]
 		for q: Dictionary in b.doors: if q.unit >= 0 and (ways.size() < 3): ways.append([q.outside, q.door])
 		for w: Array in ways:
 			n += 1; var to: Vector3 = w[1] - w[0]; to.y = 0; var got := false
 			for go in 6:  # somebody may be coming out: try again
 				if g.hud.busy(): g.hud._take(0); await frames(60); g.hud.close()  # an officer wants a word
-				await put(w[0], atan2(-to.x, -to.z)); Input.action_press("run"); await press("forward", int(maxf(0, to.length() - 1.0) / 4.6 * 30.0)); Input.action_release("run"); await press("forward", 48)
+				await put(w[0], atan2(-to.x, -to.z)); Input.action_press("run"); await press("forward", int(maxf(0, to.length() - 1.0) / 4.6 * 30.0)); Input.action_release("run")
+				var d := (w[1] as Vector3) - p.position  # anybody he had to step round has put him off the line: look at the door again
+				if Vector2(d.x, d.z).length() > .4 and d.x * to.x + d.z * to.z > 0.0: p.yaw = atan2(-d.x, -d.z)
+				await press("forward", 48)
 				got = g.sim.map.building_at(p.position) == b.id or Vector2(p.position.x - w[1].x, p.position.z - w[1].z).dot(Vector2(to.x, to.z).normalized()) > .2
 				if got: break
 			if not got: 
