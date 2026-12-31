@@ -61,8 +61,6 @@ static func generate(map: CityMap, rng: RandomNumberGenerator, _count: int, rese
 			if reserved.get("home") == b.id and reserved.get("unit") == u.id: continue
 			if rng.randf() < .07: continue  # for rent
 			household(map, rng, b.id, u, out)
-		if b.floors > 1 and b.kind == "apts" and b.style in ["walkup", "gallery", "court", "rooming"]:
-			for i in 2: household(map, rng, b.id, {"id": -1, "taste": ["old", "worker", "young"][rng.randi() % 3], "beds": 2}, out)
 		if b.kind == "hotel":
 			for i in (5 if b.area == "South Beach" else 4):
 				var n := person(rng, out.size(), rng.randi_range(22, 66), rng.randi() % 2, pick(rng, {"en": .7, "es": .3})); n.home = b.id; n.job = "tourist"; n.taste = "guest"

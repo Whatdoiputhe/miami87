@@ -49,11 +49,11 @@ func begin(game: Game, who: int, k: String) -> void:
 			var fits := func(p: Vector3) -> bool: var bi := sim.map.building_at(c); return sim.map.building_at(p) == bi and sim.map.barrier(c, p).walls == 0 and sim.map.roomy(p) and (bi < 0 or sim.map.unit_at(sim.map.buildings[bi], p + s * .15) == sim.map.unit_at(sim.map.buildings[bi], c))
 			_spot = _from
 			for q: Array in [[1.0, -.12], [1.0, -.35], [-1.0, -.12], [-1.0, -.35], [.75, 0.0], [-.75, 0.0]]:
-				var p: Vector3 = c + s * _edge(c, s * signf(q[0])) * q[0] + axis * q[1]; p.y = 0.0
+				var p: Vector3 = c + s * _edge(c, s * signf(q[0])) * q[0] + axis * q[1]; p = CityMap.flat(p)
 				if fits.call(p): _spot = p; break
 			s = _spot - c; s.y = 0.0; s -= axis * s.dot(axis); s = s.normalized(); _yaw = atan2(s.x, s.z)
 		"down":
-			var doll: Ragdoll = g.actors.people[id].doll; var c := doll.p[Human.CHEST]; var s := _from - c; s.y = 0; s = s.normalized() if s.length() > .05 else f; _spot = _stand(Vector3(c.x, 0, c.z), s, .52 if weapon() != "pistol" else .85); s = (_spot - Vector3(c.x, 0, c.z)).normalized(); _yaw = atan2(s.x, s.z)
+			var doll: Ragdoll = g.actors.people[id].doll; var c := doll.p[Human.CHEST]; var s := _from - c; s.y = 0; s = s.normalized() if s.length() > .05 else f; _spot = _stand(CityMap.flat(c), s, .52 if weapon() != "pistol" else .85); s = ((_spot - c) * Vector3(1, 0, 1)).normalized(); _yaw = atan2(s.x, s.z)
 	_spot.y = StreetArt.ground(_spot)
 	if weapon() == "hands" and k.begins_with("asleep"):
 		_pillow = MeshInstance3D.new(); var b := Shape.new(); b.soft("i.fabric", Vector3.ZERO, Vector3(.58, .20, .40), Shape.tint("e4decd"), 14, 8); _pillow.mesh = b.mesh(); _pillow.layers = 3; add_child(_pillow); _pillow.visible = false
@@ -92,7 +92,7 @@ static func _k(x: float, keys: Array) -> Variant:
 func step(dt: float) -> void:
 	if not on: return
 	t += dt; _sway += dt
-	var u := smoothstep(0.0, .34, t); g.player.position = _from.lerp(_spot, u); g.player.position.y = lerpf(_from.y, _spot.y, u); g.player.st.pos = Vector3(g.player.position.x, 0, g.player.position.z)
+	var u := smoothstep(0.0, .34, t); g.player.position = _from.lerp(_spot, u); g.player.position.y = lerpf(_from.y, _spot.y, u); g.player.st.pos = CityMap.flat(g.player.position)
 	a.rotation.y = lerp_angle(_yaw0, _yaw, u); g.player.yaw = lerp_angle(g.player.yaw, _yaw, 1.0 - exp(-5.0 * dt)); g.player.st.heading = a.rotation.y
 	if not is_instance_valid(v) or not g.actors.people.has(id): finish(); return
 	if over > 0.0:
@@ -122,7 +122,7 @@ func _impact(r: Dictionary) -> void:
 	else: Sound.at("stab" if w == "knife" else "hit", at, -4.0 if w == "knife" else 0.0, randf_range(.9, 1.08))
 	if k > 0.0:
 		g.fx.wound(at, (f + Vector3(randf_range(-.6, .6), .2, randf_range(-.6, .6))).normalized(), .45 if w != "pistol" else .8, g.actors.marks)
-		g.actors.marks.add(0, Vector3(at.x, 0, at.z) + f * randf_range(-.1, .3), .7, .7, randf() * TAU, .85)
+		g.actors.marks.add(0, CityMap.flat(at) + f * randf_range(-.1, .3), .7, .7, randf() * TAU, .85)
 	v.flinch(); g.player.shake = .5
 	if beat == 1: Sound.voice(n.sex, at, -16.0); g.hud.film.set_shader_parameter("pain", .35)
 

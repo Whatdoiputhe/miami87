@@ -15,7 +15,7 @@ func setup(s: CitySim) -> void:
 	refresh()
 
 func add(kind: int, pos: Vector3, sx: float, sz: float, yaw := 0.0, strength := 1.0) -> Array:
-	var inside := sim.map.building_at(pos) >= 0
+	var inside := sim.map.indoors(pos)
 	var m := [kind, Vector3(pos.x, StreetArt.ground(pos) + (.022 if inside else .012), pos.z), sx, sz, yaw, sim.clock.seconds, randf(), strength, inside]
 	sim.marks.append(m)
 	if sim.marks.size() > MAX: sim.marks.pop_front()

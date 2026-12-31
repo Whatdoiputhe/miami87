@@ -539,7 +539,7 @@ func _walk(n: Npc, dt: float) -> void:
 			n.speed = maxf(n.speed, .01); n.set_meta("wait", true); return
 		n.remove_meta("wait")
 		if d <= left: n.pos = g; left -= d; n.path_i += 1
-		else: n.pos += to / d * left; left = 0.0
+		else: n.pos += (g - n.pos) * (left / d); left = 0.0
 	if n.path_i >= n.path.size():
 		if not n.ride.is_empty() and n.alarm == "": return
 		if n.alarm == "": _arrive(n)
@@ -554,7 +554,7 @@ func _walk_on(n: Npc, dt: float) -> void:
 		if d > 1500.0: n.pos = n.path[n.path_i]; n.path_i += 1; continue
 		if d > .02: n.heading = lerp_angle(n.heading, atan2(-to.x, -to.z), 1.0 - exp(-9.0 * dt))
 		if d <= left: n.pos = n.path[n.path_i]; left -= d; n.path_i += 1
-		else: n.pos += to / d * left; left = 0.0
+		else: n.pos += (n.path[n.path_i] - n.pos) * (left / d); left = 0.0
 
 func _at_curb(n: Npc, to: Vector3) -> bool:
 	if n.far or n.act == "board": return false
@@ -710,7 +710,7 @@ func _away(n: Npc, pos: Vector3) -> Vector3:
 func _shelter(n: Npc, pos: Vector3) -> Vector3:
 	var best := -1; var s := 1e9
 	for b in map.buildings:
-		if b.has("tower"): continue
+		if b.has("tower") or b.has("on"): continue
 		if b.rect.get_center().distance_squared_to(Vector2(n.pos.x, n.pos.z)) > 160000.0 or b.kind != "apts" and not is_open(b): continue
 		var d: float = b.door.distance_to(n.pos) + maxf(0.0, 25.0 - b.door.distance_to(pos)) * 3.0
 		if d < s: s = d; best = b.id

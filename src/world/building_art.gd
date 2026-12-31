@@ -41,6 +41,7 @@ static func facade(b: Dictionary) -> Shape:
 	s.box(m, Vector3(.1, top * .5, -d * .5), Vector3(.2, top, d), wall, "xXY", true, .72)
 	s.box(m, Vector3(w - .1, top * .5, -d * .5), Vector3(.2, top, d), wall, "xXY", true, .72)
 	s.box(m, Vector3(w * .5, top * .5, -d + .1), Vector3(w, top, .2), wall, "zZY", true, .72)
+	for x: float in [.1, w - .1]: s.box(m, Vector3(x, H * .5, -.1), Vector3(.2, H, .2), wall, "Z", false, .72)  # the ends of the side walls, seen from the street
 	s.box("concrete", Vector3(w * .5, top - .65, -d * .5), Vector3(w, .2, d), Shape.tint("8d8981"), "Y")
 	for k in 2 + r.randi() % 2:
 		s.box("metal", Vector3(r.randf_range(3, w - 3), top - .1, r.randf_range(-d + 3, -5)), Vector3(1.4, 1.0, 1.1), Shape.tint("8f938f"), "xXYzZ")
@@ -157,8 +158,8 @@ static func facade(b: Dictionary) -> Shape:
 	if b.kind not in ["warehouse", "depot"]: sign_(s, b, w, top, r)
 	_sides(s, b, w, d, top, m, trim)
 	_extras(s, b, w, top, trim, r)
-	# House number beside the door.
-	StrokeFont.draw(s, "i.label", b.address.get_slice(" ", 0), Vector3(door + 1.15, 2.05, .08), .2, .013, Shape.tint("2a2622"))
+	# House number on the wall over the door: the front beside it is glass.
+	StrokeFont.draw(s, "i.label", b.address.get_slice(" ", 0), Vector3(door, 2.5, .012), .17, .012, Shape.tint("2a2622" if wall.get_luminance() > .2 else "e8e0cc"))
 	if b.setback > 0.0 and b.kind in ["gas", "garage"]: s.box("asphalt" if b.kind == "garage" else "concrete", Vector3(w * .5, .004, b.setback * .5), Vector3(w, .01, b.setback), Shape.tint("76747a" if b.kind == "garage" else "a8a296"), "Y")
 	elif b.setback > 0.0:
 		s.box("concrete", Vector3(w * .5, .004, b.setback * .5), Vector3(w, .01, b.setback), Shape.tint("b7aea0"), "Y")

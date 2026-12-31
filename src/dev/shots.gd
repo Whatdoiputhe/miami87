@@ -361,7 +361,7 @@ func fear() -> void:  # what a frightened town looks like
 	sim.unease.post = {"pos": Vector3(-392, 0, 110), "yaw": PI * .5, "from": sim.clock.seconds - 10.0, "to": sim.clock.seconds + 9000.0, "unit": -1, "done": true}; await _by(Vector3(-372, 0, 106), Vector3(-392, 0, 110), -.06); await snap("post", 90)
 	for k: String in ["hardware", "mart", "bar"]: var b: Dictionary = sim.map.buildings[sim.map.by_kind[k][0]]; await _by(b.outside + b.out * 1.2 - b.uu * .6, b.door - b.uu * .9, .0); await snap("sign_" + k, 40)
 func _by(p: Vector3, look: Vector3, pitch: float) -> void:
-	var d := look - p; g.player.place(Vector3(p.x, 0, p.z), atan2(-d.x, -d.z)); g.player.pitch = pitch; g.player.first = true; g.hud.close(); g.hud.hush(); g.visit = {}; g.sim.police.pursuing = false; g.world.settle(p); g.dread.settle(p); for i in 4: await get_tree().process_frame
+	var d := look - p; g.player.place(p, atan2(-d.x, -d.z)); g.player.pitch = pitch; g.player.first = true; g.hud.close(); g.hud.hush(); g.visit = {}; g.sim.police.pursuing = false; g.world.settle(p); g.dread.settle(p); for i in 4: await get_tree().process_frame
 func feast() -> void:  # December, October, July, and the day before a storm
 	var sim := g.sim; await at(20.0, Vector3(-60, 0, 150), PI * .5)
 	for q: Array in [["xmas", 12, 18, 19.6], ["pumpkin", 10, 30, 19.8], ["flag", 7, 4, 10.0], ["storm1", 9, 9, 15.0], ["storm2", 9, 9, 15.0]]:
@@ -451,3 +451,15 @@ func carseat() -> void:
 			if m < 4 and is_instance_valid(d) and d.t >= at_[m]: await snap("seat_%s%d" % [w, m], 0); m += 1
 		for i in 20: await get_tree().process_frame
 		g.player.yaw = g.player.car.rotation.y - .9; await snap("seat_%s_after" % w, 3); s.unseat(); n.gone = true; n.hidden = true
+
+func climb(a := "walkup;0;15") -> void:  # climb:style;which;hour  a house with a stair, from the street to a room at the top
+	var q := a.split(";"); var all: Array = g.sim.map.buildings.filter(func(b: Dictionary) -> bool: return b.style == q[0] and b.has("uppers")); var b: Dictionary = all[int(q[1]) % all.size()]; var u: Dictionary = b.uppers[0]
+	var top: Dictionary = b.uppers[-1]; await at(float(q[2]), b.outside, 0.0); g.all_open = true
+	var see := func(n: String, p: Vector3, to: Vector3, pitch := -.05, first := true) -> void: _by(p, to, pitch); g.player.first = first; await g.world.settle(p); await snap("%s%s_%s" % [q[0], q[1], n], 24)
+	var L := func(f: Dictionary, x: float, v: float) -> Vector3: return CityMap.local(f, x, v)
+	await see.call("front", L.call(b, b.width * .5 - 6.0, -b.setback - 9.0), L.call(b, b.width * .5, 0.0), .12); await see.call("corner", L.call(b, -7.0, -b.setback - 5.0), L.call(b, 3.0, 2.0), .10)
+	var along: Vector3 = (u.high - u.low) * Vector3(1, 0, 1); along = along.normalized(); var side := Vector3(-along.z, 0, along.x)
+	await see.call("foot", u.low - along * 1.9 + side * .25, u.high, .1); await see.call("stair", u.low.lerp(u.high, .5), u.high, .1, false); await see.call("head", u.head + along * .3, u.low, -.25)
+	await see.call("back", u.head + along * .1, u.head + along * 4.0); var n: Dictionary = top.plan.units[-1]
+	await see.call("door", L.call(top, n.door.x - n["in"].x * .8, n.door.y - n["in"].y * .8), L.call(top, n.door.x + n["in"].x, n.door.y + n["in"].y)); await see.call("room", L.call(top, n.door.x + n["in"].x * .8, n.door.y + n["in"].y * .8), L.call(top, (n.u0 + n.u1) * .5, (n.v0 + n.v1) * .5))
+	await see.call("back2", top.head, top.head - along * 6.0)

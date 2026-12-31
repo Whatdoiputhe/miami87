@@ -32,6 +32,7 @@ var _cells := {}           ## buildings by 40 m square
 var _edges := {}           ## walking lines by 10 m square, for keeping things out of people's way
 var _lamp_cells := {}
 var _grids := {}
+var _middles := {}
 var _node_ids := {}
 
 ## first: 0 builds the city; anything else is an empty map to put lots on, numbered from there.
@@ -41,6 +42,7 @@ func _init(first_ := 0) -> void:
 	first = first_; if first > 0: return
 	_make_buildings()
 	_make_landings()
+	_make_uppers()
 	_make_graph()
 	_make_furniture()
 
@@ -222,12 +224,69 @@ func _make_landings() -> void:
 	_under.clear()
 	for t: Dictionary in buildings.filter(func(q: Dictionary) -> bool: return q.style == "tower"):
 		var id := buildings.size(); var st: Dictionary = Homes.STYLE.landing; var floor_ := 3 + id * 5 % (int(t.floors) - 4); var x := UP_X + _under.size() * 80.0
-		var b := {"id": id, "name": "%s, %d%s floor" % [t.name, floor_, "th" if floor_ in [11, 12, 13] else ["th", "st", "nd", "rd", "th", "th", "th", "th", "th", "th"][floor_ % 10]], "kind": "apts", "style": "landing", "floors": 1, "level": floor_, "tint": t.tint, "neon": t.neon, "out": Vector3(0, 0, 1), "uu": Vector3(1, 0, 0), "corner": Vector3(x, 0, 0),
+		var b := {"id": id, "name": "%s, %d%s floor" % [t.name, floor_, "th" if floor_ in [11, 12, 13] else ["th", "st", "nd", "rd", "th", "th", "th", "th", "th", "th"][floor_ % 10]], "kind": "apts", "style": "landing", "floors": 1, "level": 0, "base": 0.0, "nth": floor_, "tint": t.tint, "neon": t.neon, "out": Vector3(0, 0, 1), "uu": Vector3(1, 0, 0), "corner": Vector3(x, 0, 0),
 			"width": st.w, "depth": st.d, "setback": 0.0, "lot": Vector2(0, st.w), "along": false, "road": t.road, "deep": st.d, "face": t.face, "north": t.north, "rect": Rect2(x, -st.d, st.w, st.d), "room": st.w, "off": 0.0, "origin": Vector3(x, 0, 0), "area": t.area, "number": t.number, "address": "%s, no. %d00" % [t.address, floor_], "tower": t.id}
 		b.plan = Plans.make("apts", st.w, "landing", st.d, id); b.door = t.door; b.outside = t.outside
 		b.doors = [{"u": b.plan.door, "unit": -1, "door": t.door, "outside": t.outside}]; t.landing = id; _under.append(t.outside); buildings.append(b)
 		for y in range(floori(-st.d / 40.0), 1): for k in range(floori(x / 40.0), floori((x + st.w) / 40.0) + 1): _cells.get_or_add(Vector2i(k, y), []).append(b)
 		by_kind.get_or_add("apts", []).append(id); by_area.get_or_add(b.area, []).append(id)
+
+## The floors over a house with a stair are houses of their own, standing on it: same corner, one storey up. They share its street
+## door. foot and head are where the flight that reaches them starts and ends.
+func _make_uppers() -> void:
+	_ramps.clear(); _slabs.clear()
+	for g: Dictionary in buildings.filter(func(q: Dictionary) -> bool: return q.style in Homes.CLIMB and q.floors > 1):
+		var under := g; g.uppers = []
+		for l in range(1, g.floors):
+			var id := buildings.size(); var nth := l + 1
+			var b := g.duplicate(); b.erase("uppers"); b.id = id; b.level = l; b.base = Homes.base_of(l); b.nth = nth; b.on = g.id; b.under = under.id; b.floors = 1
+			b.name = "%s, %s floor" % [g.name, ["", "", "2nd", "3rd", "4th", "5th"][nth]]; b.address = "%s, no. %d00" % [g.address, nth]
+			b.plan = Plans.make("apts", g.width, g.style, g.depth, id, l, g.plan, l == g.floors - 1)
+			b.corner = g.corner + g.out * b.plan.front; b.origin = b.corner; b.depth = b.plan.depth if g.style != "walkup" else g.depth; b.corner.y = b.base; b.origin.y = b.base
+			var far: Vector3 = b.corner + b.uu * b.width - b.out * b.depth; b.rect = Rect2(minf(b.corner.x, far.x), minf(b.corner.z, far.z), absf(far.x - b.corner.x), absf(far.z - b.corner.z))
+			b.doors = [{"u": -99.0, "unit": -1, "door": g.door, "outside": g.outside}]
+			var q: Rect2 = under.plan.stair.r; var out: bool = under.plan.stair.out; var y0: float = under.base; var y1: float = b.base
+			var foot := Vector2(q.get_center().x, q.position.y) if not out else Vector2(q.position.x, q.get_center().y); var head := Vector2(q.get_center().x, q.end.y) if not out else Vector2(q.end.x, q.get_center().y)
+			b.low = local(under, foot.x, foot.y); b.high = local(under, head.x, head.y, y1 - y0); var along: Vector3 = (b.high - b.low) * Vector3(1, 0, 1); along = along.normalized()
+			b.foot = b.low - along * .45; b.head = b.high + along * .5
+			var ramp := {"a": b.low, "b": b.high, "along": along, "run": q.size.y if not out else q.size.x, "half": (q.size.x if not out else q.size.y) * .5 + .06}
+			for x in range(floori((minf(b.low.x, b.high.x) - 1.0) / 40.0), floori((maxf(b.low.x, b.high.x) + 1.0) / 40.0) + 1):
+				for z in range(floori((minf(b.low.z, b.high.z) - 1.0) / 40.0), floori((maxf(b.low.z, b.high.z) + 1.0) / 40.0) + 1): _ramps.get_or_add(Vector2i(x, z), []).append(ramp)
+			g.uppers.append(b); buildings.append(b); under = b
+			for x in range(floori(b.rect.position.x / 40.0), floori(b.rect.end.x / 40.0) + 1):
+				for z in range(floori(b.rect.position.y / 40.0), floori(b.rect.end.y / 40.0) + 1): _cells.get_or_add(Vector2i(x, z), []).append(b); _slabs.get_or_add(Vector2i(x, z), []).append(b)
+			by_kind.get_or_add("apts", []).append(id); by_area.get_or_add(b.area, []).append(id)
+
+## The number on a door.
+static func number(b: Dictionary, unit: int) -> int: return unit + 1 + 100 * int(b.get("nth", 1 if b.style in ["gallery", "motel"] else 0))
+
+## The ground floor of whatever building this is a floor of.
+func stack(b: Dictionary) -> int: return b.get("on", b.id)
+
+static var _ramps := {}   ## flights by 40 m square
+static var _slabs := {}   ## upper floors, likewise
+## What is under a pair of feet at this height, above the ground: a stair or an upper floor. Zero when it is the ground.
+static func deck(p: Vector3) -> float:
+	var k := Vector2i(floori(p.x / 40.0), floori(p.z / 40.0)); var best := 0.0; var reach := p.y + .55
+	for r: Dictionary in _ramps.get(k, []):
+		if r.a.y > reach: continue
+		var d: Vector3 = p - r.a; var t: float = d.dot(r.along)
+		if t < -.03 or t > r.run + .03 or absf(d.x * r.along.z - d.z * r.along.x) > r.half: continue
+		var y := lerpf(r.a.y, r.b.y, clampf(t / r.run, 0.0, 1.0)); if y <= reach and y > best: best = y
+	if p.y < 2.0: return best
+	for b: Dictionary in _slabs.get(k, []):
+		if b.base > reach or b.base <= best or not (b.rect as Rect2).has_point(Vector2(p.x, p.z)): continue
+		var q := to_local(b, p); var hole: Rect2 = b.plan.stair.r
+		if hole.grow(-.03).has_point(q): continue
+		if q.y < b.plan.front - Homes.DECK and not b.plan.decks.any(func(r: Rect2) -> bool: return r.has_point(q)): continue
+		best = b.base
+	return best
+
+## The floor somebody's eyes are over.
+static func under(eye: Vector3) -> Vector3: return Vector3(eye.x, 0.0 if eye.y < 3.4 else Homes.base_of(int((eye.y - 3.4) / 3.1) + 1), eye.z)
+## Under a roof, and not only within the walls: a court and a walkway are outdoors.
+func indoors(p: Vector3) -> bool: return building_at(p) >= 0 and not open_air(p)
+static func flat(p: Vector3) -> Vector3: return Vector3(p.x, deck(p), p.z)
 
 ## In front of the elevator: upstairs, and in the lobby.
 func lift(b: Dictionary) -> Vector3: return local(b, b.plan.door, .9)
@@ -254,7 +313,8 @@ func _lot(road: Dictionary, along: bool, side: float, a: float, z: float, lot: A
 	b.room = width if home else minf(width, Plans.ROOM.get(lot[1], 99.0))
 	b.off = (width - b.room) * [.12, .5, .88][id % 3]
 	b.origin = corner + u * b.off
-	b.plan = Plans.make(lot[1], b.room, style, depth, id) if not sketch or style == "court" else {"glass": style == "" and lot[1] not in ["warehouse", "garage", "church"], "door": b.room * .5, "open": []}
+	b.base = 0.0; b.level = 0
+	b.plan = Plans.make(lot[1], b.room, style, depth, id, 0, {}, b.floors < 2 or first > 0 or not style in Homes.CLIMB) if not sketch or style == "court" else {"glass": style == "" and lot[1] not in ["warehouse", "garage", "church"], "door": b.room * .5, "open": []}
 	b.door = local(b, b.plan.door, 0.0); b.outside = local(b, b.plan.door, -setback - WALK * .5)
 	b.doors = []
 	for d: Dictionary in b.plan.get("doors", [{"u": b.plan.door, "unit": -1}]): b.doors.append({"u": d.u, "unit": d.unit, "door": local(b, d.u, 0.0), "outside": local(b, d.u, -setback - WALK * .5)})
@@ -270,7 +330,7 @@ func _lot(road: Dictionary, along: bool, side: float, a: float, z: float, lot: A
 
 ## Building-local floor plan coordinates to world: u along the front, v inward.
 static func local(b: Dictionary, u: float, v: float, y := 0.0) -> Vector3:
-	var p: Vector3 = b.origin + b.uu * u - b.out * v; p.y = y; return p
+	var p: Vector3 = b.origin + b.uu * u - b.out * v; p.y = b.get("base", 0.0) + y; return p
 
 static func to_local(b: Dictionary, p: Vector3) -> Vector2:
 	var d: Vector3 = p - b.origin
@@ -288,15 +348,18 @@ func named(name: String) -> Dictionary:
 func building_at(p: Vector3) -> int:
 	var c: Variant = _cells.get(Vector2i(floori(p.x / 40.0), floori(p.z / 40.0)))
 	if c == null: return -1
-	var q := Vector2(p.x, p.z)
-	for b: Dictionary in c: if b.rect.has_point(q): return b.id
+	var q := Vector2(p.x, p.z); var on := storey(p.y)
+	for b: Dictionary in c: if b.level == on and b.rect.has_point(q): return b.id
 	return -1
+
+## Which floor feet at this height are on. A stair belongs to the floor below for most of its length.
+static func storey(y: float) -> int: return 0 if y < 2.5 else int((y - 2.5) / 3.1) + 1
 
 ## In a court or on a lot inside a building's lines: walls around, sky above.
 func open_air(p: Vector3) -> bool:
 	var i := building_at(p)
 	if i < 0: return true
-	var o: Array = buildings[i].plan.get("open", [])
+	var o: Array = buildings[i].plan.get("open", []) + buildings[i].plan.get("decks", [])
 	if o.is_empty(): return false
 	var q := to_local(buildings[i], p)
 	for r: Rect2 in o: if r.has_point(q): return true
@@ -347,7 +410,8 @@ func _chain(pts: Array) -> void:
 func _make_graph() -> void:
 	var fronts := {}
 	for b in buildings:
-		if b.has("tower"): continue
+		if b.has("tower") or b.has("on"): continue
+		if b.plan.get("stair", {}).get("out", false): var q: Vector2 = b.plan.stair.r.position; fronts.get_or_add(b.road, []).append(local(b, q.x - .45, -b.setback - WALK * .5))
 		for d: Dictionary in b.doors: fronts.get_or_add(b.road, []).append(d.outside)
 	var half := STREET_W * .5 + WALK * .5
 	for av in AVENUES:
@@ -407,6 +471,10 @@ func _make_graph() -> void:
 func route(from: Vector3, to: Vector3) -> PackedVector3Array:
 	var out := PackedVector3Array()
 	var fb := building_at(from); var tb := building_at(to)
+	if fb >= 0 and fb != tb and buildings[fb].has("on") and not (tb >= 0 and stack(buildings[tb]) == buildings[fb].on and buildings[tb].level > buildings[fb].level):  # down the stairs first
+		var b := buildings[fb]; out.append_array(inside_route(b, from, b.head)); out.append(b.high); out.append(b.low); out.append(b.foot); out.append_array(route(b.foot, to)); return out
+	if tb >= 0 and tb != fb and buildings[tb].has("on"):  # and up them last
+		var b := buildings[tb]; out.append_array(route(from, b.foot)); out.append(b.low); out.append(b.high); out.append(b.head); out.append_array(inside_route(b, b.head, to)); return out
 	if fb >= 0 and fb == tb and way_in(buildings[fb], from) == way_in(buildings[fb], to):
 		out.append_array(inside_route(buildings[fb], from, to))
 		return out
@@ -465,7 +533,12 @@ func _grid(b: Dictionary) -> AStarGrid2D:
 	var w := g.region.size.x; var h := g.region.size.y
 	for x in w:
 		for y in h:
-			if (x + .5) * CELL < .35 or (x + .5) * CELL > b.room - .35 or (y + .5) * CELL < .3 or (y + .5) * CELL > b.plan.depth - .3: g.set_point_solid(Vector2i(x, y))
+			var q := Vector2(x + .5, y + .5) * CELL
+			if q.x < .35 or q.x > b.room - .35 or q.y < .3 or q.y > b.plan.depth - .3: g.set_point_solid(Vector2i(x, y)); continue
+			if b.has("on"):  # no walking on air
+				var over := false; for o: Rect2 in b.plan.open + ([Rect2(0, 0, b.width, b.plan.front)] if b.plan.front > 0.0 else []): over = over or o.has_point(q)
+				for e: Array in b.plan.get("rails", []): if q.distance_to(Geometry2D.get_closest_point_to_segment(q, e[0], e[1])) < .27: g.set_point_solid(Vector2i(x, y))
+				if over and not b.plan.decks.any(func(o: Rect2) -> bool: return o.has_point(q) and q.y > .3): g.set_point_solid(Vector2i(x, y))
 	for i: Dictionary in b.plan.items:
 		if i.k in FLAT: continue
 		var hu: float = i.w * .5 + .17; var hv: float = i.d * .5 + .17
@@ -477,7 +550,19 @@ func _grid(b: Dictionary) -> AStarGrid2D:
 			for x in range(maxi(0, int((minf(q.a.x, q.b.x) - .28) / CELL) - 1), mini(w, int((maxf(q.a.x, q.b.x) + .28) / CELL) + 2)):
 				var p := Vector2(x + .5, y + .5) * CELL
 				if p.distance_to(Geometry2D.get_closest_point_to_segment(p, q.a, q.b)) < .28 and not in_gap(q, p): g.set_point_solid(Vector2i(x, y))
-	_grids[b.id] = g
+	if b.has("on") and b.plan.front > 0.0:  # the wall behind the walkway, but for the doors in it
+		for y in h: for x in w:
+			var p := Vector2(x + .5, y + .5) * CELL
+			if absf(p.y - b.plan.front) < .3 and not b.plan.units.any(func(u: Dictionary) -> bool: return absf(p.x - u.door.x) < .42): g.set_point_solid(Vector2i(x, y))
+	# Through the middle of a doorway, not along the jamb.
+	var mid := {}
+	for q: Dictionary in b.plan.walls + b.plan.get("units", []).filter(func(u: Dictionary) -> bool: return b.plan.front > 0.0).map(func(u: Dictionary) -> Dictionary: return {"a": u.door - Vector2(1, 0), "b": u.door + Vector2(1, 0), "gap": u.door.x}):
+		if q.gap < 0.0: continue
+		var c: Vector2 = Vector2(q.a.x, q.gap) if q.a.x == q.b.x else Vector2(q.gap, q.a.y)
+		for y in range(maxi(0, int(c.y / CELL) - 2), mini(h, int(c.y / CELL) + 3)): for x in range(maxi(0, int(c.x / CELL) - 2), mini(w, int(c.x / CELL) + 3)):
+			var p := Vector2(x + .5, y + .5) * CELL; var off := (p - c).abs(); if q.a.x != q.b.x: off = Vector2(off.y, off.x)
+			if off.x < .3 and off.y < .501 and not g.is_point_solid(Vector2i(x, y)): mid[Vector2i(x, y)] = Vector2(p.x, c.y) if q.a.x == q.b.x else Vector2(c.x, p.y)
+	_middles[b.id] = mid; _grids[b.id] = g
 	return g
 
 ## Do the work before play so nobody's first visit to a shop costs a frame.
@@ -491,15 +576,11 @@ static func in_gap(w: Dictionary, p: Vector2) -> bool:
 func inside_route(b: Dictionary, from: Vector3, to: Vector3) -> PackedVector3Array:
 	var g := _grid(b)
 	var a := _free(g, to_local(b, from), b.plan.walls); var z := _free(g, to_local(b, to), b.plan.walls)
-	var out := PackedVector3Array()
-	var ids := g.get_id_path(a, z)
-	var last := Vector2i.ZERO
-	for i in range(1, ids.size()):
-		var dir := ids[i] - ids[i - 1]
-		if dir != last and i > 1: out.append(local(b, (ids[i - 1].x + .5) * CELL, (ids[i - 1].y + .5) * CELL))
-		last = dir
-	if ids.size() > 1:  # square up to the last step, so nobody cuts the corner of a doorway
-		var end := local(b, (ids[-1].x + .5) * CELL, (ids[-1].y + .5) * CELL); if end.distance_to(to) > .12: out.append(end)
+	var out := PackedVector3Array(); var mid: Dictionary = _middles[b.id]
+	var pts := PackedVector2Array(); for c in g.get_id_path(a, z): pts.append(mid.get(c, (Vector2(c) + Vector2(.5, .5)) * CELL))
+	for i in range(1, pts.size() - 1): if absf((pts[i] - pts[i - 1]).normalized().cross((pts[i + 1] - pts[i]).normalized())) > .01: out.append(local(b, pts[i].x, pts[i].y))
+	if pts.size() > 1:  # square up to the last step, so nobody cuts the corner of a doorway
+		var end := local(b, pts[-1].x, pts[-1].y); if end.distance_to(to) > .12: out.append(end)
 	out.append(to)
 	return out
 
@@ -628,12 +709,23 @@ func barrier(a: Vector3, z: Vector3) -> Dictionary:
 	for cx in range(floori(x0 / 40.0), floori(x1 / 40.0) + 1):
 		for cy in range(floori(z0 / 40.0), floori(z1 / 40.0) + 1):
 			for b: Dictionary in _cells.get(Vector2i(cx, cy), []): if b.rect.end.y >= z0 and b.rect.position.y <= z1 and b.rect.end.x >= x0 and b.rect.position.x <= x1: near[b.id] = b
+	var ia := building_at(a); var iz := building_at(z)
+	if ia >= 0 and iz >= 0 and ia != iz and stack(buildings[ia]) == stack(buildings[iz]):  # one floor and another of the same house
+		if open_air(a) and open_air(z): return {"walls": 0, "clear": true}
+		return {"walls": absi(buildings[ia].level - buildings[iz].level) + int(p.distance_to(q) > 6.0), "clear": false}
 	for id: int in near:
 		var b: Dictionary = near[id]
+		if b.has("on") and id != ia and id != iz: continue
+		if not b.has("on") and (ia >= 0 and buildings[ia].get("on", -1) == id or iz >= 0 and buildings[iz].get("on", -1) == id): continue
 		var r: Rect2 = b.rect
-		var pi := r.has_point(p); var qi := r.has_point(q)
+		var pi := id == ia; var qi := id == iz
+		if b.has("on") and pi != qi and b.plan.front > 0.0 and open_air(a if pi else z):  # out on the walkway
+			if to_local(b, z if pi else a).y > b.plan.front: walls += 1; clear = false
+			continue
 		if pi and qi:
-			var lp := to_local(b, a); var lq := to_local(b, z)
+			var lp := to_local(b, a); var lq := to_local(b, z); var line: float = b.plan.get("front", 0.0)
+			if line > 0.0 and (lp.y < line) != (lq.y < line):  # through the wall behind a walkway, or a door in it
+				var u := lerpf(lp.x, lq.x, (line - lp.y) / (lq.y - lp.y)); if not b.plan.units.any(func(n: Dictionary) -> bool: return absf(n.door.x - u) < .5): walls += 1; clear = false
 			for w: Dictionary in b.plan.walls:
 				var hit: Variant = Geometry2D.segment_intersects_segment(lp, lq, w.a, w.b)
 				if hit != null and not in_gap(w, hit): walls += 1; clear = false

@@ -154,13 +154,13 @@ func forget() -> void:
 	people.clear(); _scan = 0.0
 
 func _pick(eye: Vector3) -> void:
-	var inside := map.building_at(eye)
+	var feet := sim.player.pos if eye.distance_squared_to(sim.player.pos) < 36.0 else eye; var inside := map.building_at(feet)
 	var list := []
 	for n in sim.people:
 		if n.hidden or n.gone or n.stash != "" or n.act == "away" or skip_place >= 0 and n.place == skip_place: continue
 		var d := n.pos.distance_to(eye)
 		if d > RANGE: continue
-		if n.place >= 0 and n.place != inside and d > 34.0: continue
+		if n.place >= 0 and n.place != inside and (d > 34.0 or d > 15.0 and absf(n.pos.y - feet.y) > 2.4): continue
 		list.append([d - (30.0 if n.id == talking else 0.0), n.id])
 	list.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	var want := {}
@@ -193,10 +193,10 @@ func _height(n: Npc) -> float:
 		var b := map.buildings[n.place]
 		if n.spot < b.plan.spots.size() and map.spot_pos(b, n.spot).distance_to(n.pos) < .3:
 			var s: Dictionary = b.plan.spots[n.spot]
-			if s.t.begins_with("bed") and n.pose == "lie": return .36
+			if s.t.begins_with("bed") and n.pose == "lie": return y + .36
 			if s.t == "seat":
 				for i: Dictionary in b.plan.items:
-					if i.k == "stool" and absf(i.u - s.u) < .3 and absf(i.v - s.v) < .3: return .20
+					if i.k == "stool" and absf(i.u - s.u) < .3 and absf(i.v - s.v) < .3: return y + .20
 	return y
 
 ## Nobody goes from flat to walking. Legs over the side, a while with the face in the hands, and up; and the same thing backwards at night.
@@ -211,7 +211,7 @@ func _bedtime(n: Npc, v: Dictionary, h: Human, a: String, dt: float) -> String:
 	if a == "lie": v.lie_at = h.position
 	if not v.has("bed_t"): return a
 	if n.alarm != "" or n.down() or v.bed_t > (3.0 if v.bed_up else 2.3) or v.bed_up and n.pos.distance_to(v.bed.floor) > .5: v.erase("bed_t"); return a
-	v.bed_t += dt; var t: float = v.bed_t; var g := StreetArt.ground(v.bed.c); var lay := Vector3(v.bed.c.x, .36, v.bed.c.z); var seat: Vector3 = v.bed.c + v.bed.side * (v.bed.edge - .20); seat.y = g + .06; var floor_ := Vector3(v.bed.floor.x, g, v.bed.floor.z)
+	v.bed_t += dt; var t: float = v.bed_t; var g := StreetArt.ground(v.bed.c); var lay := Vector3(v.bed.c.x, g + .36, v.bed.c.z); var seat: Vector3 = v.bed.c + v.bed.side * (v.bed.edge - .20); seat.y = g + .06; var floor_ := Vector3(v.bed.floor.x, g, v.bed.floor.z)
 	var out_: float = atan2(-v.bed.side.x, -v.bed.side.z); var act_ := "sit"
 	if v.bed_up:
 		var k := smoothstep(.6, 1.25, t); var u := smoothstep(2.2, 2.8, t); h.position = lay.lerp(seat, k).lerp(floor_, u); h.rotation.y = lerp_angle(v.bed.yaw, out_, k); act_ = "sit" if t < 2.25 else ""
@@ -236,7 +236,7 @@ var wet := false
 func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 	var n := sim.people[id]; var h: Human = v.h
 	var far := h.position.distance_to(eye)
-	var inside := map.building_at(h.position) >= 0
+	var inside := map.indoors(h.position)
 	var layer := 2 if inside else 1
 	if h.body_mesh.layers != layer: h.body_mesh.layers = layer; h.head_mesh.layers = layer
 	h.set_far(far > 17.0); h.visible = far > 2.2 or h.position.distance_to(Vector3(eye.x, h.position.y, eye.z)) > .55 or sim.player.pos.distance_to(h.position) < .5 or eye.y - h.position.y > 2.1
@@ -254,7 +254,7 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 		if not n.alive and (_frame + id) % 30 == 0:
 			var rot := sim.decay(n); v.doll.stiffen(rot.stiff > .45); h.material.set_shader_parameter("gone", rot.gone if Settings.v.gore == 1 else 0.0); v.rot = rot
 		h.material.set_shader_parameter("pallor", clampf((1.0 - n.blood) * 1.4, 0.0, .8) if n.alive else lerpf(.45, .85, clampf(sim.clock.seconds - n.died, 0.0, 5400.0) / 5400.0)); h.material.set_shader_parameter("lids", 0.0 if n.alive and v.doll.age < 2.0 else .8)
-		if v.doll.asleep or not v.doll.pins.is_empty(): n.pos = Vector3(v.doll.p[2].x, 0, v.doll.p[2].z)
+		if v.doll.asleep or not v.doll.pins.is_empty(): n.pos = CityMap.flat(v.doll.p[2])
 		if n.bleed_rate() > .0005 and n.blood > .30 and v.doll.still > .2 and v.doll.pins.is_empty():  # a pool spreads while there is blood to lose
 			if v.pool == null: v.pool = marks.add(2, v.doll.p[2], .15, .13, randf() * TAU, 1.0); sim.trace("blood", n.pos, n.incident, .7, {"abo": n.blood_type, "owner": id})
 			if v.pool[2] < 1.5: v.pool[2] += dt * n.bleed_rate() * 2.6; v.pool[3] = v.pool[2] * .86
@@ -441,8 +441,8 @@ func _traffic(dt: float, eye: Vector3) -> void:
 		if d < near: near = d; sp = c.v
 	var bus := 1e9; var bv := 0.0
 	for c: Dictionary in sim.traffic.cars: if c.type == "bus" and c.pos.distance_to(eye) < bus: bus = c.pos.distance_to(eye); bv = c.v
-	Sound.bed("bus", "bus_idle", linear_to_db(clampf(8.0 / maxf(bus, 5.0), 0.0, 1.0)) - 6.0 - (14.0 if map.building_at(eye) >= 0 else 0.0) if bus < 90.0 else -80.0, .85 + minf(bv, 12.0) * .055)
-	Sound.bed("traffic", "tyres", linear_to_db(clampf(9.0 / maxf(near, 4.0), 0.0, 1.0) * clampf(sp / 12.0, .05, 1.0)) - 12.0 - (14.0 if map.building_at(eye) >= 0 else 0.0) if near < 60.0 else -80.0, .8 + sp * .03)
+	Sound.bed("bus", "bus_idle", linear_to_db(clampf(8.0 / maxf(bus, 5.0), 0.0, 1.0)) - 6.0 - (14.0 if map.indoors(CityMap.under(eye)) else 0.0) if bus < 90.0 else -80.0, .85 + minf(bv, 12.0) * .055)
+	Sound.bed("traffic", "tyres", linear_to_db(clampf(9.0 / maxf(near, 4.0), 0.0, 1.0) * clampf(sp / 12.0, .05, 1.0)) - 12.0 - (14.0 if map.indoors(CityMap.under(eye)) else 0.0) if near < 60.0 else -80.0, .8 + sp * .03)
 	for key: String in cars.keys():
 		var c: Dictionary = cars[key]
 		if key[0] == "p":
@@ -469,7 +469,7 @@ func _police(dt: float, eye: Vector3) -> void:
 		if afoot: _officer(u, dt, eye)
 		elif officers.has(u.id): officers[u.id].queue_free(); officers.erase(u.id)
 	for i in range(b, 3): beacons[i].visible = false
-	Sound.bed("siren", "siren", clampf(-6.0 - 20.0 * log(maxf(loud, 12.0) / 12.0) / log(10.0), -60.0, -6.0) - (10.0 if map.building_at(eye) >= 0 else 0.0) if loud < 400.0 else -80.0)
+	Sound.bed("siren", "siren", clampf(-6.0 - 20.0 * log(maxf(loud, 12.0) / 12.0) / log(10.0), -60.0, -6.0) - (10.0 if map.indoors(CityMap.under(eye)) else 0.0) if loud < 400.0 else -80.0)
 	var a: Dictionary = sim.police.ambulance
 	if a.state == "treating" or a.state == "coming" and a.t < 6.0:
 		var p := Police.snap_road(sim.people[a.patient].pos)
@@ -484,7 +484,7 @@ func _officer(u: Dictionary, dt: float, eye: Vector3) -> void:
 	h.position = h.position.lerp(Vector3(u.foot.x, StreetArt.ground(u.foot), u.foot.z), 1.0 - exp(-10.0 * dt))
 	var v := before.distance_to(h.position) / maxf(dt, .001)
 	h.rotation.y = lerp_angle(h.rotation.y, u.heading if v > .3 else atan2(-(eye.x - h.position.x), -(eye.z - h.position.z)), 1.0 - exp(-7.0 * dt))
-	var layer := 2 if map.building_at(h.position) >= 0 else 1
+	var layer := 2 if map.indoors(h.position) else 1
 	h.body_mesh.layers = layer; h.head_mesh.layers = layer
 	var drawn: bool = u.state == "pursuit" and u.get("sees", false); var gun: MeshInstance3D = h.get_meta("gun")
 	if drawn != (gun.mesh != null): gun.mesh = Player.prop_mesh("pistol") if drawn else null; h.weapon = "pistol" if drawn else "hands"

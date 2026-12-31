@@ -29,7 +29,7 @@ func press(act: String, n: int) -> void:
 
 var _at := Vector3.INF
 func put(p: Vector3, yaw := 0.0) -> void:
-	g.player.place(p, yaw); g.player.velocity = Vector3.ZERO; g.sim.player.pos = Vector3(p.x, 0, p.z); 
+	g.player.place(p, yaw); g.player.velocity = Vector3.ZERO; g.sim.player.pos = CityMap.flat(p)
 	if p.distance_to(_at) > 30.0: _at = p; await g.world.settle(p)
 	await frames(8)
 
@@ -394,16 +394,19 @@ func go_to(to: Vector3, limit := 9000) -> bool:
 	Input.action_press("forward")
 	while i < path.size() and t < limit and g.state == "play":
 		var d := path[i] - p.st.pos
-		if Vector2(d.x, d.z).length() < (.8 if i == path.size() - 1 else .35 if g.sim.map.building_at(p.st.pos) >= 0 else .8): i += 1; continue
+		var tight := i + 1 < path.size() and absf(path[i + 1].y - path[i].y) > .5 or i > 0 and absf(path[i].y - path[i - 1].y) > .5  # square on to the stairs
+		if i > path.size() - 4 and Vector2(to.x - p.st.pos.x, to.z - p.st.pos.z).length() < .9 and absf(to.y - p.st.pos.y) < .5: i = path.size(); break
+		if Vector2(d.x, d.z).length() < (.15 if tight else .8 if i == path.size() - 1 else .2 if g.sim.map.building_at(p.st.pos) >= 0 else .8) and absf(d.y) < .7: i += 1; continue
 		p.yaw = atan2(-d.x, -d.z)
 		if p.st.speed < .3 and t % 40 == 30: Input.action_press(["left", "right"][(t / 40) % 2])  # sidestep, as anyone would
 		elif t % 40 == 20: Input.action_release("left"); Input.action_release("right")
 		if g.hud.busy(): g.hud._take(g.hud.options.size() - 1) if g.hud.options else g.hud.close()
-		await get_tree().process_frame; t += 1
+		var was := p.position; await get_tree().process_frame; t += 1
+		if absf(p.position.y - was.y) > .6: print("    fell ", was, " -> ", p.position, " in ", CityMap.to_local(g.sim.map.buildings[maxi(0, g.sim.map.building_at(was))], was), " doing ", i)
 	for k: String in ["forward", "left", "right"]: Input.action_release(k)
 	if i < path.size():
 		for id: int in g.actors.people: if g.actors.people[id].h.position.distance_to(p.position) < 1.2: print("      beside ", g.sim.people[id].act, " ", g.actors.people[id].h.position)
-		for k in p.get_slide_collision_count(): print("      against ", p.get_slide_collision(k).get_position(), " ", p.get_slide_collision(k).get_collider().get_parent().name)
+		for k in p.get_slide_collision_count(): print("      against ", p.get_slide_collision(k).get_position(), " ", p.get_slide_collision(k).get_collider().get_parent().name, " ", p.get_slide_collision(k).get_collider_shape().global_position, " size ", p.get_slide_collision(k).get_collider_shape().shape.get("size"))
 	if i < path.size(): print("    stopped at ", p.st.pos, " leg ", i, "/", path.size(), " next ", path[i], " state ", g.state)
 	return i >= path.size()
 
@@ -944,3 +947,22 @@ func stops() -> void:
 			calm(); sim.police.pursuing = false; await put(q.sign + Vector3(0, 0, 1.0)); g._look()
 			if not g.acts.any(func(x: Dictionary) -> bool: return x.text == "Wait for the bus"): none.append([q.name, g.player.position - q.sign, g.hud.busy(), g.player.control, g.hud.options.map(func(o: Dictionary) -> String: return o.text)])
 	ok(none.is_empty(), "%d stops, twice, offer the bus %s" % [sim.buses.stops.size(), none])
+
+## Every stair in the city, on foot: from the street to a room on the top floor, along the hall, and down again.
+func climb0() -> void: await _climb(0)
+func climb1() -> void: await _climb(1)
+func climb2() -> void: await _climb(2)
+func climb3() -> void: await _climb(3)
+func _climb(part: int) -> void:
+	g.all_open = true; var n := 0; if OS.has_environment("GONE"): for q in g.sim.people: q.hidden = true
+	var up := 0; var down := 0; var said := 0; var all: Array = g.sim.map.buildings.filter(func(b: Dictionary) -> bool: return b.has("uppers"))
+	for k in all.size():
+		if k % 4 != part and not OS.has_environment("ONE") or OS.has_environment("FEW") and k % 24 > 3 or OS.has_environment("ONE") and all[k].name != OS.get_environment("ONE"): continue
+		var b: Dictionary = all[k]; var top: Dictionary = b.uppers[-1]; var spot := -1; for i in top.plan.spots.size(): if top.plan.spots[i].t.begins_with("home"): spot = i
+		n += 1; calm(); await put(b.outside); var to: Vector3 = g.sim.map.spot_pos(top, spot); var got := await go_to(to, 1500); var p := g.player.position
+		if got and g.sim.map.building_at(g.sim.player.pos) == top.id and absf(p.y - top.base) < .1: up += 1
+		elif said < 6: said += 1; print("    up ", b.name, " ", b.style, " wants ", CityMap.to_local(top, to), " stuck at ", CityMap.to_local(top, p), " y ", p.y)
+		got = await go_to(b.outside, 1500); p = g.player.position
+		if got and absf(p.y) < .2: down += 1
+		elif said < 6: said += 1; print("    down ", b.name, " ", b.style, " stuck at ", CityMap.to_local(b, p), " y ", p.y)
+	ok(up == n, "%d of %d houses climbed to the top" % [up, n]); ok(down == n, "%d of %d come down again" % [down, n])

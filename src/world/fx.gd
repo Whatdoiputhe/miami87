@@ -53,7 +53,7 @@ func setup(s: CitySim) -> void:
 	for i in DROPS: sm.set_instance_transform(i, Transform3D(Basis(), Vector3(0, -9, 0))); sm.set_instance_custom_data(i, Color(-9, 0, 0, 0))
 	_splash.multimesh = sm; _splash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; _splash.custom_aabb = _litter.custom_aabb; add_child(_splash)
 	for b in sim.map.buildings:
-		if not b.has("tower") and b.kind in ["mart", "laundry", "bar", "hotel", "hardware", "apts", "diner"]: notices.append(CityMap.local(b, b.plan.door + 1.55, -.05, 1.62))
+		if not b.has("tower") and not b.has("on") and b.kind in ["mart", "laundry", "bar", "hotel", "hardware", "apts", "diner"]: notices.append(CityMap.local(b, b.plan.door + 1.55, -.05, 1.62))
 	refresh_notices()
 
 func burst(kind: String, at: Vector3, dir := Vector3.UP, k := 1.0) -> void:
@@ -135,5 +135,5 @@ func refresh_notices() -> void:
 	var quad := QuadMesh.new(); quad.size = Vector2(.34, .45); quad.material = m
 	var i := 0
 	for b in sim.map.buildings:
-		if b.has("tower") or b.kind not in ["mart", "laundry", "bar", "hotel", "hardware", "apts", "diner"]: continue
+		if b.has("tower") or b.has("on") or b.kind not in ["mart", "laundry", "bar", "hotel", "hardware", "apts", "diner"]: continue
 		var o := MeshInstance3D.new(); o.mesh = quad; o.position = notices[i]; o.rotation = Vector3(0, CityMap.heading(b, 0) + PI, (i % 5 - 2) * .02); o.visibility_range_end = 45.0; add_child(o); _papers.append(o); i += 1

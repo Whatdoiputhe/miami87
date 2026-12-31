@@ -48,15 +48,15 @@ static func _box(s: Shape, mat: String, a: Vector2, b: Vector2, n: Vector2, out0
 static func _door_holes(b: Dictionary, a: Vector2, z: Vector2) -> Array:
 	var o := []; var e := (z - a).normalized()
 	for d: Dictionary in b.doors:
-		var q := Vector2(d.u - b.off, 0)
+		var q := Vector2(d.u, 0)
 		if absf(a.y) < .01 and absf(z.y) < .01 and q.x > a.x and q.x < z.x: o.append([(q - a).dot(e) - .55, (q - a).dot(e) + .55, 0.0, 2.32])
 	var p: Dictionary = b.plan
-	if not p.open.is_empty():  # flats and the hall open onto the court
+	if not p.open.is_empty() or p.get("front", 0.0) > 0.0:  # flats and the hall open onto the court, or a gallery
 		for u: Dictionary in p.units:
 			var t := (u.door as Vector2 - a).dot(e)
 			if absf((u.door as Vector2 - a).cross(e)) < .15 and t > .3 and t < a.distance_to(z) - .3: o.append([t - .5, t + .5, 0.0, 2.15])
-		var c: Rect2 = p.open[0]
-		if absf(a.y - c.end.y) < .01 and absf(z.y - c.end.y) < .01: var t := (Vector2(b.width * .5, c.end.y) - a).dot(e); o.append([t - .9, t + .9, 0.0, 2.6])
+		var c: Rect2 = p.open[0] if not p.open.is_empty() else Rect2()
+		if c.size.y > 0.0 and absf(a.y - c.end.y) < .01 and absf(z.y - c.end.y) < .01: var t := (Vector2(b.width * .5, c.end.y) - a).dot(e); o.append([t - .9, t + .9, 0.0, 2.6])
 	return o
 
 static func _window_holes(p: Dictionary, a: Vector2, z: Vector2, n: Vector2) -> Array:
@@ -77,27 +77,19 @@ static func facade(b: Dictionary) -> Shape:
 	var flat: bool = st in ["walkup", "court", "gallery", "motel", "rows", "tower"] or st == "block" and b.id % 3 == 0
 	var eave: float = H + (b.floors - 1) * UP + .02; var top := eave + (.75 if flat else 0.0)
 	if st == "tower": _tower(s, b, r, wall, trim); _yard(s, b, r, trim); return s
+	var ups: Array = b.get("uppers", []); var lid: float = H if not ups.is_empty() else top
+	_walls(s, b, mat, lid, wall, low, trim)
+	for k in ups.size(): _storey(s, ups[k], mat, (top - ups[k].base) if k == ups.size() - 1 else UP, wall, trim, accent, r)
 	for e: Array in Homes.edges(p, w, d):
 		var a: Vector2 = e[0]; var z: Vector2 = e[1]; var n: Vector2 = e[2]
-		var holes := _window_holes(p, a, z, n) + _door_holes(b, a, z)
-		face(s, mat, a, z, n, 0.0, top, holes, low, wall)
 		var len := a.distance_to(z); var along := (z - a) / len
 		if flat: face(s, mat, a, z, -n, eave, top, [], wall, wall, .2)
+		if not ups.is_empty(): continue
 		# Upstairs: the same rhythm of windows, one floor up.
 		for f in b.floors - 1:
 			var y: float = H + f * UP + .8; var bays := maxi(1, int(len / 3.1))
 			for i in bays:
 				var c := a + along * len * (i + .5) / bays; _window(s, c, along, n, .55 if i % 3 != 1 else .75, y, y + 1.35, trim, r, st, true)
-		# Collision: everything but the doors.
-		var gaps := _door_holes(b, a, z); gaps.sort_custom(func(x: Array, q: Array) -> bool: return x[0] < q[0]); var t := 0.0
-		for g: Array in gaps + [[len, len, 0, 0]]:
-			if g[0] - t > .05:
-				var m: Vector2 = a + along * (t + g[0]) * .5 - n * .1; s.solid(P(m.x, top * .5, m.y), Vector3(absf(along.x) * (g[0] - t) + absf(n.x) * .2, top, absf(along.y) * (g[0] - t) + absf(n.y) * .2))
-			t = g[1]
-		for g: Array in gaps: var m: Vector2 = a + along * (g[0] + g[1]) * .5 - n * .1; s.solid(P(m.x, (top + g[3]) * .5, m.y), Vector3(absf(along.x) * (g[1] - g[0]) + absf(n.x) * .2, top - g[3], absf(along.y) * (g[1] - g[0]) + absf(n.y) * .2))
-		for g: Array in gaps:  # frame round the doorway
-			for q: float in [g[0], g[1]]: var c := a + along * q; _box(s, "wood", c - along * .05, c + along * .05, n, .03, -.22, 0.0, g[3], trim)
-			_box(s, "wood", a + along * (g[0] - .05), a + along * (g[1] + .05), n, .03, -.22, g[3] - .02, g[3] + .1, trim)
 	for o: Dictionary in p.windows: _window(s, o.m, o.along, o.n, o.half, o.y0, o.y1, trim, r, st, false, o.bath, p.door)
 	# Roof.
 	var hall := Rect2(0, 0, w, d)
@@ -124,8 +116,74 @@ static func facade(b: Dictionary) -> Shape:
 		"bungalow", "shotgun", "rooming": _porch(s, b, r, trim, accent, wall)
 		"spanish": _arcade(s, b, r, trim, wall)
 	_yard(s, b, r, trim)
-	var number: String = b.address.get_slice(" ", 0); var du: float = b.doors[0].u; StrokeFont.draw(s, "i.label", number, P(du + 1.0, 1.95, -.05), .16, .012, Shape.tint("2a2622" if wall.get_luminance() > .2 else "e8e0cc"))
+	var at := number_spot(b); StrokeFont.draw(s, "i.label", b.address.get_slice(" ", 0), P(at.x, at.y, -at.z), .16, .012, Shape.tint("2a2622" if wall.get_luminance() > .2 else "e8e0cc"))
 	return s
+
+## The outside walls of one floor, cut for its windows and doors, and solid but for the doors.
+static func _walls(s: Shape, b: Dictionary, mat: String, top: float, wall: Color, low: Color, trim: Color) -> void:
+	var p: Dictionary = b.plan
+	for e: Array in Homes.edges(p, b.width, b.depth):
+		var a: Vector2 = e[0]; var z: Vector2 = e[1]; var n: Vector2 = e[2]; var len := a.distance_to(z); var along := (z - a) / len
+		var gaps := _door_holes(b, a, z); face(s, mat, a, z, n, 0.0, top, _window_holes(p, a, z, n) + gaps, low, wall)
+		gaps.sort_custom(func(x: Array, q: Array) -> bool: return x[0] < q[0]); var t := 0.0
+		for g: Array in gaps + [[len, len, 0, 0]]:
+			if g[0] - t > .05:
+				var m: Vector2 = a + along * (t + g[0]) * .5 - n * .1; s.solid(P(m.x, top * .5, m.y), Vector3(absf(along.x) * (g[0] - t) + absf(n.x) * .2, top, absf(along.y) * (g[0] - t) + absf(n.y) * .2))
+			t = g[1]
+		for g: Array in gaps:
+			var m: Vector2 = a + along * (g[0] + g[1]) * .5 - n * .1; s.solid(P(m.x, (top + g[3]) * .5, m.y), Vector3(absf(along.x) * (g[1] - g[0]) + absf(n.x) * .2, top - g[3], absf(along.y) * (g[1] - g[0]) + absf(n.y) * .2))
+			for q: float in [g[0], g[1]]: var c := a + along * q; _box(s, "wood", c - along * .05, c + along * .05, n, .03, -.22, 0.0, g[3], trim)  # frame round the doorway
+			_box(s, "wood", a + along * (g[0] - .05), a + along * (g[1] + .05), n, .03, -.22, g[3] - .02, g[3] + .1, trim)
+
+## A floor over the first: its own windows, and a walkway where it has one.
+static func _storey(s: Shape, b: Dictionary, mat: String, top: float, wall: Color, trim: Color, accent: Color, r: RandomNumberGenerator) -> void:
+	var old := s.xf; s.xf = BuildingArt.frame(b); var p: Dictionary = b.plan; var iron := Shape.tint("e4dcc8" if b.on % 2 else "3a4a4c"); var slab := Shape.tint("b8b0a0")
+	_walls(s, b, mat, top, wall, wall, trim)
+	for o: Dictionary in p.windows: _window(s, o.m, o.along, o.n, o.half, o.y0, o.y1, trim, r, b.style, false, o.bath)
+	if b.style == "walkup": for x: float in [0.0, b.width]: for k in 3: _window(s, Vector2(x, 17.2 + k * 3.6), Vector2(0, 1), Vector2(-1.0 if x < 1.0 else 1.0, 0), .6, .92, 2.1, trim, r, b.style, true)
+	for q: Rect2 in p.decks: s.box("concrete", P(q.get_center().x, -.08, q.get_center().y), Vector3(q.size.x, .16, q.size.y), slab)
+	if p.front > 0.0:
+		var v: float = p.front - Homes.DECK; var q: Rect2 = p.stair.r; var cut: Array = p.cuts
+		if not p.top: _flight(s, q, UP, slab, iron, false)
+		for e: Array in p.rails: fence(s, P(e[0].x, 0, e[0].y), P(e[1].x, 0, e[1].y), iron)
+		for c: Vector2 in cut:  # the landings, on posts
+			fence(s, P(c.x, 0, .05), P(c.y, 0, .05), iron); var e: float = c.y - .05 if c.x > q.position.x else c.x + .05; fence(s, P(e, 0, .05), P(e, 0, v + .05), iron)
+			for x: float in ([c.x + .1, c.y - .1] if c.x > q.position.x else [c.x + .1]): var drop: float = b.base - Homes.base_of(b.level - 1); s.box("concrete", P(x, -drop * .5 - .08, .02), Vector3(.14, drop - .16, .14), trim, "xXzZ", true)
+		for u: Dictionary in p.units: s.rod("i.label", P(u.door.x + .62, 1.8, p.front - .02), P(u.door.x + .62, 1.95, p.front - .08), .05, .05, 6, Shape.tint("ffd890", 1.0, .75))
+	elif not p.decks.is_empty():
+		var c: Rect2 = p.open[0]; var k: float = p.decks[0].size.x - .05; var x0 := c.position.x + k; var x1 := c.end.x - k; var y := c.end.y - k
+		fence(s, P(x0, 0, .05), P(x0, 0, y), iron); fence(s, P(x1, 0, .05), P(x1, 0, y), iron); fence(s, P(x0, 0, y), P(x1, 0, y), iron)
+		fence(s, P(c.position.x, 0, .05), P(x0, 0, .05), iron); fence(s, P(x1, 0, .05), P(c.end.x, 0, .05), iron)
+		for u: Dictionary in p.units: if u.door.y < c.end.y - .1: var n := 1.0 if u.door.x < c.get_center().x else -1.0; s.rod("i.label", P(u.door.x + n * .06, 1.95, u.door.y + .72), P(u.door.x + n * .06, 2.12, u.door.y + .72), .05, .06, 7, Shape.tint("ffd090", 1.0, .8))
+	s.xf = old
+
+## A railing nobody walks through.
+static func fence(s: Shape, a: Vector3, b: Vector3, col: Color) -> void:
+	if a.distance_to(b) < .15: return
+	_rail(s, a, b, col, 1.0, .16); var d := (b - a).abs(); s.solid((a + b) * .5 + Vector3(0, .55, 0), Vector3(maxf(d.x, .06), 1.1, maxf(d.z, .06)))
+
+## Concrete steps along a front, between two stringers, with a rail on either side. It climbs toward +u.
+static func _flight(s: Shape, q: Rect2, rise: float, slab: Color, iron: Color, ground: bool) -> void:
+	var n := roundi(rise / .185); var run := q.size.x / n; var up := rise / n; var mid := q.get_center().y; var deep := q.size.y
+	for k in n: s.box("concrete", P(q.position.x + (k + .5) * run, (k + 1) * up - .035, mid), Vector3(run + .04, .07, deep - .06), slab); s.box("concrete", P(q.position.x + k * run + .02, (k + .5) * up, mid), Vector3(.03, up, deep - .08), BuildingArt._k(slab, .75), "xX")
+	var tilt := Basis(Vector3.BACK, atan2(rise, q.size.x)); var long := Vector2(q.size.x, rise).length(); var c := P(q.get_center().x, rise * .5, mid); var old := s.xf
+	for e: float in [-1.0, 1.0]:
+		s.xf = old * Transform3D(tilt, c + Vector3(0, -.06, e * (deep * .5 - .02))); s.box("concrete", Vector3.ZERO, Vector3(long, .32, .07), BuildingArt._k(slab, .88)); s.xf = old
+		var z := mid - e * (deep * .5 - .02); var a := P(q.position.x + .1, up, z); var b := P(q.end.x, rise, z); _rail(s, a, b, iron, .95, .2)
+		s.solid(P(q.get_center().x + .1, rise * .5 + .5, z), Vector3(q.size.x - .2, rise + 1.0, .06))
+	if ground: s.solid(P(q.end.x - .05, rise * .5 - .3, mid), Vector3(.1, rise - .6, deep))
+	if ground: s.box("concrete", P(q.position.x - .35, .012, mid), Vector3(.9, .024, deep), slab, "xXYzZ")
+
+## Where the house number hangs: on wall beside the door, clear of every window and lamp, or over the door when there is none.
+static func number_spot(b: Dictionary) -> Vector3:
+	var p: Dictionary = b.plan; var du: float = b.doors[0].u; var y := 1.86; var half := StrokeFont.width(b.address.get_slice(" ", 0), .16) * .5
+	if p.has("gate"): return Vector3(du + p.gate * .5 - .35, y, .165)  # on the pier of the gateway
+	for x: float in [du + .72 + half, du - .98 - half, du + 1.0 + half, du - 1.3 - half]:
+		var clear: bool = x - half > .12 and x + half < b.width - .12
+		for o: Dictionary in p.windows: if absf(o.m.y) < .1 and absf(o.m.x - x) < o.half + half + .12: clear = false
+		for d: Dictionary in b.doors: if absf(d.u - x) < .62 + half: clear = false
+		if clear: return Vector3(x, y, .012)
+	return Vector3(du, 2.54, .012)
 
 ## A window from outside: frame, sill, glass, and whatever that house does against sun and thieves.
 static func _window(s: Shape, c: Vector2, along: Vector2, n: Vector2, half: float, y0: float, y1: float, trim: Color, r: RandomNumberGenerator, style: String, blind: bool, bath := false, door := -99.0) -> void:
@@ -204,7 +262,7 @@ static func _court(s: Shape, b: Dictionary, r: RandomNumberGenerator, top: float
 	for k in int(c.end.y / 1.1): s.box("concrete", P(u, .016, .55 + k * 1.1), Vector3(1.7, .02, 1.0), Shape.tint("c4b498", r.randf_range(.85, 1.05)), "Y")
 	for un: Dictionary in b.plan.units:
 		if un.door.y < c.end.y - .1: s.box("concrete", P((un.door.x + u) * .5, .017, un.door.y), Vector3(absf(un.door.x - u), .02, .9), Shape.tint("bcae94"), "Y"); var n := 1.0 if un.door.x < u else -1.0; s.box("plaster", P(un.door.x + n * .35, 2.42, un.door.y), Vector3(.7, .08, 1.5), trim); s.rod("i.label", P(un.door.x + n * .06, 1.95, un.door.y + .72), P(un.door.x + n * .06, 2.12, un.door.y + .72), .05, .06, 7, Shape.tint("ffd090", 1.0, .8))
-	for f in b.floors - 1: for e: float in [-1.0, 1.0]: s.box("plaster", P(u + e * (g * .5 - .02), H + f * UP - .1, c.end.y * .5), Vector3(.12, .12, c.end.y), accent)
+	if not b.has("uppers"): for f in b.floors - 1: for e: float in [-1.0, 1.0]: s.box("plaster", P(u + e * (g * .5 - .02), H + f * UP - .1, c.end.y * .5), Vector3(.12, .12, c.end.y), accent)
 
 static func _rail(s: Shape, a: Vector3, b: Vector3, col: Color, h := .95, gap := .22) -> void:
 	s.rod("metal", a + Vector3(0, h, 0), b + Vector3(0, h, 0), .022, .022, 5, col, false); s.rod("metal", a + Vector3(0, .08, 0), b + Vector3(0, .08, 0), .014, .014, 4, col, false)
@@ -212,24 +270,18 @@ static func _rail(s: Shape, a: Vector3, b: Vector3, col: Color, h := .95, gap :=
 
 static func _gallery(s: Shape, b: Dictionary, r: RandomNumberGenerator, trim: Color, accent: Color, wall: Color) -> void:
 	var w: float = b.width; var motel: bool = b.style == "motel"; var walk := 1.5; var iron := Shape.tint("e4dcc8" if b.id % 2 else "3a4a4c")
-	for f in b.floors:
-		var y: float = H + f * UP - .1 if f < b.floors - 1 else H + (b.floors - 1) * UP - .1
-		s.box("concrete", P(w * .5, y - .08, -walk * .5), Vector3(w, .16, walk), Shape.tint("b8b0a0"))
-		if f == b.floors - 1: break
-		_rail(s, P(.05, y, -walk + .05), P(w - .05, y, -walk + .05), iron, 1.0, .3)
-		var n: int = b.plan.doors.size() - (1 if motel else 0); var u0: float = 5.4 if motel else 0.0; var each: float = (w - u0) / n
-		for i in n: var u := u0 + each * i + (1.1 if i % 2 == 0 else each - 1.1); s.box("wood", P(u, y + 1.05, -.03), Vector3(.9, 2.1, .06), accent, "xXYZ"); s.rod("i.label", P(u + .62, y + 1.8, -.02), P(u + .62, y + 1.95, -.08), .05, .05, 6, Shape.tint("ffd890", 1.0, .75))
-	for k in int(w / 5.6) + 1: var u := minf(w - .12, .12 + k * 5.6); var h: float = H + (b.floors - 1) * UP - .2; if absf(u - b.doors[0].u) < .9: u += 1.2
+	var stair: Rect2 = b.plan.get("stair", {}).get("r", Rect2()); var tall: float = H + (b.floors - 1) * UP - .1
+	s.box("concrete", P(w * .5, tall - .08, -walk * .5), Vector3(w, .16, walk), Shape.tint("b8b0a0"))
+	if stair.size.x > 0.0: _flight(s, stair, H, Shape.tint("b8b0a0"), iron, true)
+	elif not b.has("uppers"): for f in b.floors - 1: s.box("concrete", P(w * .5, H + f * UP - .18, -walk * .5), Vector3(w, .16, walk), Shape.tint("b8b0a0")); _rail(s, P(.05, H + f * UP - .1, -walk + .05), P(w - .05, H + f * UP - .1, -walk + .05), iron, 1.0, .3)
 	for k in int(w / 5.6) + 1:
 		var u := minf(w - .12, .12 + k * 5.6); for d: Dictionary in b.doors: if absf(u - d.u) < .8: u += 1.0
-		s.box("concrete", P(u, (H + (b.floors - 1) * UP - .2) * .5, -walk + .12), Vector3(.18, H + (b.floors - 1) * UP - .2, .18), trim, "xXzZ", true)
-	# Outside stair at one end.
-	var st := Shape.tint("a8a294"); for f in b.floors - 1:
-		for k in 14: s.box("concrete", P(w + .62, f * UP + (k + 1) * (H - .1 if f == 0 else UP) / 14.0 - (0.0 if f == 0 else UP - H + .1), 4.6 - k * .42), Vector3(1.05, .06, .42), st)
-	for i in b.plan.units.size(): var un: Dictionary = b.plan.units[i]; StrokeFont.draw(s, "i.label", "%d" % (101 + i), P(un.door.x + .72, 1.65, -.03), .13, .011, Shape.tint("2a2622"))
+		for q: Vector2 in [Vector2(stair.position.x - Homes.LANDING, stair.position.x), Vector2(stair.end.x, stair.end.x + Homes.LANDING)]: if stair.size.x > 0.0 and u > q.x - .2 and u < q.y + .2: u = q.x - .3 if q.x < stair.position.x else q.y + .3
+		s.box("concrete", P(u, (tall - .1) * .5, -walk + .12), Vector3(.18, tall - .1, .18), trim, "xXzZ", true)
+	for i in b.plan.units.size(): var un: Dictionary = b.plan.units[i]; StrokeFont.draw(s, "i.label", "%d" % CityMap.number(b, i), P(un.door.x + .72, 1.65, -.03), .13, .011, Shape.tint("2a2622"))
 	if motel:
 		var neon := Shape.tint(b.neon); var set: float = b.setback; s.quad("asphalt", P(-1.4, .008, -set), P(w + 1.4, .008, -set), P(w + 1.4, .008, -walk - .1), P(-1.4, .008, -walk - .1), Shape.tint("6a686c"))
-		for k in int((w - 6.0) / 2.9): s.box("concrete", P(6.4 + k * 2.9, .012, -4.2), Vector3(.1, .01, 4.6), Shape.tint("d0ccbc"), "Y"); s.box("concrete", P(7.8 + k * 2.9, .1, -2.1), Vector3(1.7, .13, .18), Shape.tint("b8b0a0"), "xXYzZ")
+		for k in int((w - 6.0) / 2.9): if 7.8 + k * 2.9 < stair.position.x - 2.6 or 7.8 + k * 2.9 > stair.end.x + 2.0: s.box("concrete", P(6.4 + k * 2.9, .012, -4.2), Vector3(.1, .01, 4.6), Shape.tint("d0ccbc"), "Y"); s.box("concrete", P(7.8 + k * 2.9, .1, -2.1), Vector3(1.7, .13, .18), Shape.tint("b8b0a0"), "xXYzZ")
 		var at := P(2.0, 0, -set + 1.0); s.box("metal", at + Vector3(0, 3.6, 0), Vector3(.3, 7.2, .5), Shape.tint("5a6a70"), "xXYzZ"); s.box("metal", at + Vector3(1.6, 5.9, 0), Vector3(3.6, 1.7, .4), Shape.tint("243038")); s.solid(at + Vector3(0, 1.5, 0), Vector3(.4, 3, .6))
 		var words: PackedStringArray = b.name.split(" ")
 		for e: float in [-1.0, 1.0]:
@@ -391,7 +443,7 @@ static func landing(b: Dictionary, s: Shape) -> void:
 ## Parts: the shared hall first, then one per home, so only what is near needs drawing and lighting.
 static func interior(b: Dictionary) -> Array:
 	var p: Dictionary = b.plan; var out := []; var r := BuildingArt.rng(b, 5); var w: float = b.room; var d: float = p.depth
-	var hall := Shape.new(); hall.xf = BuildingArt.room_frame(b); var lights := []
+	var hall := Shape.new(); hall.xf = BuildingArt.room_frame(b); var lights := []; var H: float = BuildingArt.H if b.level == 0 else UP
 	for h: Rect2 in p.halls:
 		_shell(hall, b, h, ["plaster", "c2b48c" if b.style != "rooming" else "a89c84"], ["terrazzo" if b.style in ["walkup", "court"] else "carpet" if b.style == "landing" else "wood", "b8a48e" if b.style != "rooming" else "6a4a34"], -1)
 		var long := maxf(h.size.x, h.size.y); var n := maxi(1, int(long / 5.0)); if h.size.x * h.size.y < 40.0 and h.size.y < 14.0 and b.style != "rooming": n = 1
@@ -427,24 +479,36 @@ static func court(b: Dictionary, s: Shape) -> void:
 	var o: Rect2 = b.plan.open[0]; var r := BuildingArt.rng(b, 9); s.xf = BuildingArt.room_frame(b)
 	for i: Dictionary in b.plan.items: if o.has_point(Vector2(i.u, i.v)): Furniture.put(s, b, i, r, [])
 
+## A rectangle with another cut out of it.
+static func without(q: Rect2, hole: Rect2) -> Array:
+	var c := q.intersection(hole); if c.size.x < .01 or c.size.y < .01: return [q]
+	var o := []
+	for r: Rect2 in [Rect2(q.position.x, q.position.y, q.size.x, c.position.y - q.position.y), Rect2(q.position.x, c.end.y, q.size.x, q.end.y - c.end.y), Rect2(q.position.x, c.position.y, c.position.x - q.position.x, c.size.y), Rect2(c.end.x, c.position.y, q.end.x - c.end.x, c.size.y)]: if r.size.x > .01 and r.size.y > .01: o.append(r)
+	return o
+
 ## Floor, ceiling and the four walls of a rectangle as seen from inside it, with partitions standing in it.
 static func _shell(s: Shape, b: Dictionary, q: Rect2, wall: Array, floor_: Array, who: int) -> void:
 	var p: Dictionary = b.plan; var hi := Shape.tint(wall[1]); var lo := BuildingArt._k(hi, .62); var wm: String = "i." + wall[0]; var fc := Shape.tint(floor_[1]); var cc := Shape.tint("cdc8b8")
-	var nx := maxi(1, int(q.size.x / 2.6)); var ny := maxi(1, int(q.size.y / 2.6))
+	var nx := maxi(1, int(q.size.x / 2.6)); var ny := maxi(1, int(q.size.y / 2.6)); var H: float = BuildingArt.H if b.level == 0 else UP
+	var well: Rect2 = p.stair.r if p.has("stair") and not p.stair.out and who < 0 else Rect2(); var sunk: bool = p.level > 0 and well.size.x > 0.0; var over: bool = not p.top and well.size.x > 0.0
+	if sunk:  # the edge of the floor, seen from the stairs
+		for e: Array in [[well.position, Vector2(well.end.x, well.position.y), Vector2(0, 1)], [Vector2(well.position.x, well.end.y), well.end, Vector2(0, -1)], [Vector2(well.end.x, well.position.y), well.end, Vector2(-1, 0)], [well.position, Vector2(well.position.x, well.end.y), Vector2(1, 0)]]: face(s, "i.plaster", e[0], e[1], e[2], -.14, .02, [], cc, cc)
 	for i in nx:
 		for j in ny:
 			var x0 := lerpf(q.position.x, q.end.x, float(i) / nx); var x1 := lerpf(q.position.x, q.end.x, float(i + 1) / nx); var y0 := lerpf(q.position.y, q.end.y, float(j) / ny); var y1 := lerpf(q.position.y, q.end.y, float(j + 1) / ny)
-			s.quad("i." + floor_[0], P(x0, .02, y0), P(x1, .02, y0), P(x1, .02, y1), P(x0, .02, y1), fc); s.quad("i.ceiling" if who < 0 else "i.plaster", P(x0, H - .1, y1), P(x1, H - .1, y1), P(x1, H - .1, y0), P(x0, H - .1, y0), cc)
+			var bit := Rect2(x0, y0, x1 - x0, y1 - y0)
+			for c: Rect2 in (without(bit, well) if sunk else [bit]): s.quad("i." + floor_[0], P(c.position.x, .02, c.position.y), P(c.end.x, .02, c.position.y), P(c.end.x, .02, c.end.y), P(c.position.x, .02, c.end.y), fc)
+			for c: Rect2 in (without(bit, well) if over else [bit]): s.quad("i.ceiling" if who < 0 else "i.plaster", P(c.position.x, H - .1, c.end.y), P(c.end.x, H - .1, c.end.y), P(c.end.x, H - .1, c.position.y), P(c.position.x, H - .1, c.position.y), cc)
 	for room: Dictionary in p.rooms:
 		if room.unit != who or room.k not in ["bath", "kitchen"]: continue
 		var k: Rect2 = room.r.grow(.05); s.quad("i.tile" if room.k == "bath" else "i.lino", P(k.position.x, .026, k.position.y), P(k.end.x, .026, k.position.y), P(k.end.x, .026, k.end.y), P(k.position.x, .026, k.end.y), Shape.tint(["d8c8b8", "a8c0b8", "e0d8c0", "c8a8a0"][(b.id + who) % 4]))
 	var c0 := q.position; var c1 := q.end
 	for e: Array in [[c0, Vector2(c1.x, c0.y), Vector2(0, 1)], [Vector2(c0.x, c1.y), c1, Vector2(0, -1)], [c0, Vector2(c0.x, c1.y), Vector2(1, 0)], [Vector2(c1.x, c0.y), c1, Vector2(-1, 0)]]:
 		var a: Vector2 = e[0]; var z: Vector2 = e[1]; var n: Vector2 = e[2]; var along := (z - a).normalized(); var len := a.distance_to(z); var holes := []; var outer := false
-		for x: Array in Homes.edges(p, b.width, p.depth): if absf((x[0] - a).dot(n)) < .05 and (x[2] as Vector2).dot(n) < -.9 and (absf((x[0] - a).dot(along)) < len + .1 or absf((x[1] - a).dot(along)) < len + .1): outer = true
+		for x: Array in Homes.edges(p, b.width, p.depth): if absf((x[0] - a).dot(n)) < .05 and (x[2] as Vector2).dot(n) < -.9 and minf(len, maxf((x[0] - a).dot(along), (x[1] - a).dot(along))) - maxf(0.0, minf((x[0] - a).dot(along), (x[1] - a).dot(along))) > .2: outer = true
 		if outer:
 			for o: Dictionary in p.windows: if absf((o.m - a).dot(n)) < .05: var t: float = (o.m - a).dot(along); if t > 0.0 and t < len: holes.append([t - o.half, t + o.half, o.y0, o.y1])
-			if absf(a.y) < .01 and absf(n.y) > .5: for g: Dictionary in b.doors: var t: float = g.u - b.off - a.x; if t > 0.0 and t < len: holes.append([t - .55, t + .55, 0.0, 2.32])
+			if absf(a.y) < .01 and absf(n.y) > .5: for g: Dictionary in b.doors: var t: float = g.u - a.x; if t > 0.0 and t < len: holes.append([t - .55, t + .55, 0.0, 2.32])
 			if not p.open.is_empty() and who < 0 and absf(a.y - p.open[0].end.y) < .05 and n.y > .5: holes.append([0.0, len, 0.0, 2.6])
 		for u: Dictionary in p.units: if absf((u.door - a).dot(n)) < .08 and (u.id == who or who < 0): var t: float = (u.door - a).dot(along); if t > .2 and t < len - .2 and (holes.is_empty() or not holes.any(func(h: Array) -> bool: return h[2] == 0.0 and t > h[0] and t < h[1])): holes.append([t - .5, t + .5, 0.0, 2.15])
 		for g: Dictionary in p.walls:

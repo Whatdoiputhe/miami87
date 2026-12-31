@@ -6,6 +6,7 @@ const CURB := .13
 ## Height of whatever is underfoot. Characters and cars stand on this, so nobody can fall through the world.
 static func ground(p: Vector3) -> float:
 	if p.x > 2000.0: return 0.0
+	var up := CityMap.deck(p); if up > 0.0: return up
 	var road := 0.0; var ramp := false
 	for a in CityMap.AVENUES:
 		var d: float = absf(p.x - a.x) - a.w * .5

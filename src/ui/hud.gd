@@ -301,7 +301,7 @@ class StreetMap extends Control:
 		_r(106, -40, 158, 372, Color("efe2b4")); _r(89, -40, 106, 372, green); _r(-682, N, -640, 236, green)
 		var known := {"police": "Beach Police", "hotel": "", "depot": "Bus Depot", "church": "", "bank": "", "clinic": "Clinic", "gas": "Gas", "gym": "", "office": ""}
 		for b in sim.map.buildings:
-			if b.has("tower"): continue
+			if b.has("tower") or b.has("on"): continue
 			var q := _p(b.rect.position.x, b.rect.position.y); draw_rect(Rect2(q, _p(b.rect.end.x, b.rect.end.y) - q), Color("a88a6a") if b.kind in ["police", "church", "depot", "clinic"] else Color("c9b893") if known.has(b.kind) else Color("d3c69f") if b.kind != "apts" else Color("dccfa9"))
 		for pass_ in 2:
 			for s in CityMap.STREETS: draw_line(_p(s.x0, s.z), _p(s.x1, s.z), edge if pass_ == 0 else road, 7.5 if pass_ == 0 else 5.5)

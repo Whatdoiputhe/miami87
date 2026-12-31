@@ -141,7 +141,7 @@ func _process(dt: float) -> void:
 	actors.update(dt, eye)
 	var walkers := [player.position] if state != "title" else []
 	for id: int in actors.people: walkers.append(actors.people[id].h.position)
-	world.update(dt, eye, walkers); above.step(dt, eye, sim.map.building_at(eye) >= 0)
+	world.update(dt, eye, walkers); above.step(dt, eye, sim.map.indoors(CityMap.under(eye)))
 	_sound(eye)
 	if state == "title": return
 	_feel(dt); _air(dt)
@@ -209,7 +209,7 @@ func record(on: int) -> String:
 var _music := ["", -80.0]
 var _music_t := 0.0
 func _sound(eye: Vector3) -> void:
-	var b := sim.map.building_at(eye); var inside := b >= 0; var h := sim.clock.hour()
+	var b := sim.map.building_at(CityMap.under(eye)); var inside := b >= 0 and not sim.map.open_air(CityMap.under(eye)); var h := sim.clock.hour()
 	var muffle := -13.0 if inside else 0.0
 	Sound.bed("surf", "amb_surf", lerpf(-34.0, -9.0, smoothstep(20.0, 150.0, eye.x)) + muffle)
 	Sound.bed("city", "amb_city", (-17.0 if h > 7.0 and h < 23.5 else -24.0) + muffle)
@@ -368,11 +368,11 @@ func _doorstep(here: Vector3) -> void:
 		if d.swing > .2 or absf(d.pos.x - here.x) > 1.7 or absf(d.pos.z - here.z) > 1.7 or _may_open(d, here): continue
 		var b := sim.map.buildings[d.b]; if b.kind != "apts" or d.pos.distance_to(here) > 1.7: continue
 		var q := CityMap.to_local(b, here); if d.unit >= 0 and sim.map.unit_at(b, here) == d.unit: opened[Locks.key(d.b, d.unit)] = true; continue  # from the inside there is a latch
-		_add("The door" if d.unit < 0 else "Number %d" % (d.unit + 1 + b.get("level", 0) * 100), d.pos + Vector3(0, 1.3, 0), door_menu.bind(d), .2 if q.y > 0 else .0)
+		_add("The door" if d.unit < 0 else "Number %d" % CityMap.number(b, d.unit), d.pos + Vector3(0, 1.3, 0), door_menu.bind(d), .2 if q.y > 0 else .0)
 
 func door_menu(d: Dictionary) -> void:
 	_hold(); var p := sim.player; var k := Locks.key(d.b, d.unit); var tool: bool = p.items.get("hammer", 0) > 0; var b := sim.map.buildings[d.b]
-	hud.choose(b.name if d.unit < 0 else "%s, number %d" % [b.name, d.unit + 1 + b.get("level", 0) * 100], [
+	hud.choose(b.name if d.unit < 0 else "%s, number %d" % [b.name, CityMap.number(b, d.unit)], [
 		{"text": "Knock", "off": d.unit < 0, "fn": knock.bind(d)},
 		{"text": "Knock, and step away", "off": d.unit < 0, "fn": rap.bind(d)},
 		{"text": "Listen", "off": d.unit < 0, "fn": listen.bind(d)},
@@ -432,7 +432,7 @@ func _inside(b: Dictionary) -> void:
 	if b.kind == "apts":
 		if b.has("tower") or b.has("landing"):
 			for i: Dictionary in b.plan.items:
-				if i.k == "elevator" and Vector2(i.u, i.v).distance_to(q) < 1.7: var up := b.has("landing"); _add("Elevator to %d" % sim.map.buildings[b.landing].level if up else "Elevator to the lobby", CityMap.local(b, i.u, i.v, 1.2), elevator.bind(sim.map.buildings[b.landing] if up else b, up), .2); break
+				if i.k == "elevator" and Vector2(i.u, i.v).distance_to(q) < 1.7: var up := b.has("landing"); _add("Elevator to %d" % sim.map.buildings[b.landing].nth if up else "Elevator to the lobby", CityMap.local(b, i.u, i.v, 1.2), elevator.bind(sim.map.buildings[b.landing] if up else b, up), .2); break
 		if b.id != p.home or p.evicted: return
 		var u: Dictionary = b.plan.units[p.unit]
 		if q.x < u.u0 or q.x > u.u1 or q.y < u.v0 or q.y > u.v1: return
@@ -808,7 +808,7 @@ func guest_in(look: Dictionary, age := 45, door := false) -> void:
 		at = CityMap.local(b, q.x, q.y); var me := CityMap.local(b, me2.x, me2.y); player.place(me, atan2(-(at.x - me.x), -(at.z - me.z))); player.pitch = -.04
 	else:
 		at = player.position + player.forward() * 1.6; var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(player.position + Vector3(0, 1, 0), at + player.forward() * .3 + Vector3(0, 1, 0), 1))
-		if hit: at = Vector3(hit.position.x, 0, hit.position.z) - player.forward() * .35
+		if hit: at = CityMap.flat(hit.position) - player.forward() * .35
 	guest.position = Vector3(at.x, StreetArt.ground(at), at.z); guest.rotation.y = atan2(-(player.position.x - at.x), -(player.position.z - at.z)); player.human.rotation.y = player.yaw
 	var l := 2 if sim.map.building_at(at) >= 0 else 1; guest.body_mesh.layers = l; guest.head_mesh.layers = l; guest.act("talk"); guest.animate(.01, 0.0)
 
@@ -914,7 +914,7 @@ func stash(where: String, at: Vector3) -> void:
 	var id := sim.player.dragging
 	if id < 0: return
 	player.drop(); var n := sim.people[id]
-	n.stash = where; n.pos = Vector3(at.x, 0, at.z); n.path.clear()
+	n.stash = where; n.pos = CityMap.flat(at); n.path.clear()
 	if n.alive: n.wound("torso", "blunt", .2, sim.clock.seconds)
 	if where == "trunk": sim.player.trunk.append(id); sim.player.seats = maxf(sim.player.seats, .7)
 	if where == "ocean": fx.burst("water", Vector3(at.x, .1, at.z), Vector3.UP)

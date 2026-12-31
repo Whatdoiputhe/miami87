@@ -63,7 +63,7 @@ func build(sim_: CitySim) -> void:
 	var all := map.buildings
 	if not _city.has("fars"):
 		var made_ := []; made_.resize(all.size())
-		_group = WorkerThreadPool.add_group_task(func(i: int) -> void: made_[i] = BuildingArt.far(all[i]).bake() if not all[i].has("tower") else null, made_.size())
+		_group = WorkerThreadPool.add_group_task(func(i: int) -> void: made_[i] = BuildingArt.far(all[i]).bake() if not all[i].has("tower") and not all[i].has("on") else null, made_.size())
 		while not WorkerThreadPool.is_group_task_completed(_group): await get_tree().process_frame
 		WorkerThreadPool.wait_for_group_task_completion(_group); _group = -1
 		for s: Shape in made_: if s: s.keep()
@@ -78,7 +78,7 @@ func build(sim_: CitySim) -> void:
 		for i in cars.size(): CarArt._raw["%s%d" % cars[i]] = made[i]
 	for b in map.buildings:
 		var n: MeshInstance3D = fars[b.id].node() if fars[b.id] else MeshInstance3D.new(); n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(n)
-		rooms.append({"id": b.id, "b": b, "far": n, "front": null, "inside": null, "busy": "", "near": false, "lights": [], "parts": [], "doors": [], "fresh": true}); if not b.has("tower"): _occlude(b)
+		rooms.append({"id": b.id, "b": b, "far": n, "front": null, "inside": null, "busy": "", "near": false, "lights": [], "parts": [], "doors": [], "fresh": true}); if not b.has("tower") and not b.has("on") and not b.has("uppers"): _occlude(b)
 	for c: String in ["b8a88c", "a87860", "7a8a80", "c8c0a8", "8a6a78"]: var m := StandardMaterial3D.new(); m.albedo_texture = preload("res://assets/textures/fabric.png"); m.albedo_color = Color(c); m.uv1_scale = Vector3(1.5, 1.5, 1); m.roughness = 1.0; m.cull_mode = BaseMaterial3D.CULL_DISABLED; _cloth.append(m)
 	await _beyond()
 	tenants()
@@ -126,6 +126,11 @@ func settle(at: Vector3, tell := Callable()) -> void:
 func _gap(b: Dictionary, at: Vector3) -> float:
 	var r: Rect2 = b.rect; return Vector2(maxf(0.0, maxf(r.position.x - at.x, at.x - r.end.x)), maxf(0.0, maxf(r.position.y - at.z, at.z - r.end.y))).length()
 
+## The same, for what is worth furnishing: an upper floor only matters to somebody on it, on the stairs, or right underneath.
+func _reach(b: Dictionary, at: Vector3) -> float:
+	var d := _gap(b, at); if not b.has("on"): return d
+	var y: float = sim.player.pos.y if at.distance_squared_to(sim.player.pos) < 36.0 else at.y; return d * 3.0 + (0.0 if absf(y - b.base) < 3.7 else 30.0)
+
 func _want(room: Dictionary, at: Vector3) -> void:
 	var b: Dictionary = room.b; var d := _gap(b, at); room.d = d
 	if room.busy != "": return
@@ -135,8 +140,8 @@ func _want(room: Dictionary, at: Vector3) -> void:
 	if room.front == null: return
 	if b.has("beyond"): return
 	if room.inside == null:
-		if d < ROOM_IN: _job(room, "inside")
-	elif d > ROOM_OUT: _drop(room, "inside")
+		if _reach(b, at) < ROOM_IN: _job(room, "inside")
+	elif _reach(b, at) > ROOM_OUT: _drop(room, "inside")
 
 ## Nearest first, and nearest to where he is about to be: at forty miles an hour that is not the same place.
 var _was := Vector3.INF
@@ -150,8 +155,8 @@ func _queue(eye: Vector3) -> void:
 		elif d > FRONT_OUT: _drop(room, "front")
 		elif b.has("beyond"): pass
 		elif room.inside == null:
-			if d < ROOM_IN: wait_.append([minf(d, _gap(b, ahead)), room, "inside"])
-		elif d > ROOM_OUT: _drop(room, "inside")
+			var k := _reach(b, eye); if k < ROOM_IN: wait_.append([minf(k, _reach(b, ahead)), room, "inside"])
+		elif _reach(b, eye) > ROOM_OUT: _drop(room, "inside")
 	if free <= 0 or wait_.is_empty(): return
 	wait_.sort_custom(func(x: Array, y: Array) -> bool: return x[0] < y[0])
 	for i in mini(free, wait_.size()): _job(wait_[i][1], wait_[i][2])
@@ -162,6 +167,7 @@ func _job(room: Dictionary, kind: String) -> void:
 	j.task = WorkerThreadPool.add_task(func() -> void:
 		if kind == "front":
 			if b.has("tower"): var box := Shape.new(); box.xf = BuildingArt.frame(b); HomeArt.landing(b, box); j.out = {"front": box}; return
+			if b.has("on"): j.out = {"cards": HomeArt.cards(b).bake()}; return
 			var f := BuildingArt.facade(b).bake(); var o := {"front": f}
 			if b.style != "" and b.style != "tower": o.cards = HomeArt.cards(b).bake(); var c := Shape.new(); HomeArt.court(b, c); if not c.parts.is_empty(): o.court = c.bake()
 			j.out = o
@@ -211,14 +217,14 @@ func _sky() -> void:
 func _front(b: Dictionary, room: Dictionary, o: Dictionary) -> void:
 	var h := Node3D.new(); add_child(h); room.front = h; room.far.visible = false
 	if b.has("tower"): h.add_child(o.front.body()); h.add_child(o.front.body(8)); return
-	h.add_child(o.front.node()); h.add_child(o.front.body())
+	if o.has("front"): h.add_child(o.front.node()); h.add_child(o.front.body())
 	if o.has("court"): h.add_child(o.court.node()); h.add_child(o.court.body())
-	var xf := BuildingArt.room_frame(b); var open: bool = not b.plan.get("open", []).is_empty()
-	for k in b.doors.size():
+	var xf := BuildingArt.room_frame(b); var open: bool = not b.plan.get("open", []).is_empty() or b.plan.get("front", 0.0) > 0.0
+	for k in b.doors.size() if not b.has("on") else 0:
 		var d: Dictionary = b.doors[k]; if open and d.unit < 0 and b.plan.has("gate"): continue  # a gateway has no leaf
-		_door(b, "front", h, xf * Transform3D(Basis.IDENTITY, Vector3(d.u - b.off - .55, 0, -.1)), 1.1, d.unit, "glass" if b.plan.glass else "wood", 1.0)
+		_door(b, "front", h, xf * Transform3D(Basis.IDENTITY, Vector3(d.u - .55, 0, -.1)), 1.1, d.unit, "glass" if b.plan.glass else "wood", 1.0)
 	if open: for u: Dictionary in b.plan.get("units", []): _unit_door(b, u, "front", h)
-	if b.kind != "apts" or b.style in ["walkup", "court", "rooming", "tower", "motel"]:
+	if not b.has("on") and (b.kind != "apts" or b.style in ["walkup", "court", "rooming", "tower", "motel"]):
 		var spill := OmniLight3D.new()
 		spill.position = xf * Vector3(b.plan.door, 2.2, 1.7); spill.light_color = Color(b.neon).lerp(Color(1, .85, .6), .35); spill.omni_range = 8.0; spill.light_energy = 1.0; spill.light_cull_mask = 1; spill.light_specular = 1.2
 		h.add_child(spill); room.spill = spill
@@ -250,7 +256,7 @@ func _door(b: Dictionary, part: String, into: Node3D, xf: Transform3D, w: float,
 			2: for q in 14: d.box("i.wood", Vector3(w * .5, .4 + q * .115, 0), Vector3(w * .74, .03, .075), dark, "yYzZ")
 			3: for q in 3: d.box("i.label", Vector3(w * .5, 1.35 + q * .27, 0), Vector3(w * .5, .18, .056), Shape.tint("b8c4b8", .6, .1), "zZ")
 		for e: float in [-1.0, 1.0]: d.rod("i.metal", Vector3(w - .1, 1.02, e * .03), Vector3(w - .1, 1.02, e * .085), .03, .034, 8, Shape.tint("c8b070"))
-		if unit >= 0 and b.plan.units.size() > 1: for e: float in [-1.0, 1.0]: var old := d.xf; d.xf = Transform3D(Basis(Vector3.UP, 0.0 if e > 0 else PI), Vector3(w * .5, 1.66, 0)); StrokeFont.draw(d, "i.label", "%d" % (unit + 1 + b.get("level", 0) * 100), Vector3(0, 0, .034), .1 if not b.has("level") else .085, .009 if not b.has("level") else .0065, Shape.tint("d8c078")); d.xf = old
+		if unit >= 0 and b.plan.units.size() > 1: for e: float in [-1.0, 1.0]: var old := d.xf; d.xf = Transform3D(Basis(Vector3.UP, 0.0 if e > 0 else PI), Vector3(w * .5, 1.66, 0)); StrokeFont.draw(d, "i.label", "%d" % CityMap.number(b, unit), Vector3(0, 0, .034), .1 if not b.has("nth") else .085, .009 if not b.has("nth") else .0065, Shape.tint("d8c078")); d.xf = old
 	pivot.add_child(d.node(3))
 	var col := StaticBody3D.new(); col.collision_layer = 1; var cs := CollisionShape3D.new(); var bx := BoxShape3D.new(); bx.size = Vector3(w, h, .08); cs.shape = bx; cs.position = Vector3(w * .5, h * .5, 0); col.add_child(cs); pivot.add_child(col)
 	if not b.has("beyond"): doors.append({"b": b.id, "unit": unit, "part": part, "kind": kind, "node": pivot, "block": cs, "pos": xf * Vector3(w * .5, 0, 0), "yaw": pivot.rotation.y, "way": inward, "swing": 0.0, "want": 0.0, "street": part == "front" and kind != "flat"})
@@ -267,7 +273,7 @@ func _inside(b: Dictionary, room: Dictionary, parts: Array) -> void:
 			o.position = l.p if l.get("world", false) else BuildingArt.room_frame(b) * (l.p as Vector3)
 			o.light_color = l.c; o.light_energy = l.e * GAIN; o.omni_range = l.r; o.omni_attenuation = 1.1; o.light_specular = .35; o.visible = false
 			o.light_cull_mask = 2; h.add_child(o); room.lights.append({"o": o, "e": l.e * GAIN, "k": l.k, "unit": q.unit, "room": l.get("room", "")})
-	if b.plan.get("open", []).is_empty(): for u: Dictionary in b.plan.get("units", []): _unit_door(b, u, "inside", h)
+	if b.plan.get("open", []).is_empty() and b.plan.get("front", 0.0) == 0.0: for u: Dictionary in b.plan.get("units", []): _unit_door(b, u, "inside", h)
 	room.drapes = []
 	for o: Dictionary in b.plan.get("windows", []):  # curtains, drawn or not as that household likes
 		if o.bath: continue
@@ -510,7 +516,7 @@ func update(dt: float, eye: Vector3, walkers: Array) -> void:
 		if room.front == null or not room.fresh and (_n + room.id) % 4 != 0 and room.get("d", 99.0) > 1.0: continue
 		var b: Dictionary = room.b; var d := _gap(b, eye); room.d = d; var open := sim.is_open(b)
 		if room.inside:
-			var near: bool = d < SEEN
+			d = _reach(b, eye); var near: bool = d < SEEN
 			if near != room.near or room.fresh: room.near = near; room.inside.visible = near; if room.has("card"): room.card.visible = not near
 			if near: _room_lights(room, b, open, h, d, day)
 		elif room.fresh and room.has("card"): room.card.visible = true
@@ -566,6 +572,7 @@ func _room_lights(room: Dictionary, b: Dictionary, open: bool, h: float, d: floa
 		o.light_energy = e
 	if _n % 60 < 4 or room.fresh: for c: Array in room.get("drapes", []): c[0].visible = b.has("tower") or not map.curtains.call(b, c[1])
 
+func _feet() -> Vector3: return sim.player.pos if _eye.distance_squared_to(sim.player.pos) < 36.0 else _eye
 var _wide := 0.0
 var _spill: OmniLight3D; var _spill_t := 0.0; var _spill_to := Vector3.INF
 func _lit_near(p: Vector3) -> bool:
@@ -578,7 +585,7 @@ func _window_light(dt: float, on: bool) -> void:
 	if _spill == null: _spill = OmniLight3D.new(); _spill.light_color = Color(.50, .60, .92); _spill.omni_range = 5.2; _spill.omni_attenuation = 1.3; _spill.light_cull_mask = 2; _spill.light_energy = 0.0; add_child(_spill)
 	_spill_t -= dt
 	if on and _spill_t <= 0.0:
-		_spill_t = .7; var bi := map.building_at(_eye); var best := 30.0
+		_spill_t = .7; var bi := map.building_at(_feet()); var best := 30.0
 		if bi >= 0:
 			var b := map.buildings[bi]; var u := map.unit_at(b, _eye); var lp := CityMap.to_local(b, _eye); _spill_to = Vector3.INF
 			for w: Dictionary in b.plan.get("windows", []):
@@ -609,7 +616,7 @@ func _light(dt: float) -> void:
 	var amb := night.lerp(noon, day).lerp(rose, dusk * .7)
 	env.ambient_light_color = amb; env.ambient_light_energy = lerpf(1.32, 1.85, day) * (1.0 - .25 * w.cloud * day) + flash * .5
 	# Eyes get used to a dark room in a few seconds, and stop being used to it at once.
-	var room_dark := day < .5 and map.building_at(_eye) >= 0 and not _lit_near(_eye)
+	var room_dark := day < .5 and map.indoors(_feet()) and not _lit_near(_eye)
 	_wide = move_toward(_wide, 1.0 if room_dark else 0.0, dt * (.28 if room_dark else 1.6)); env.ambient_light_energy *= 1.0 + 1.5 * _wide * _wide
 	_window_light(dt, room_dark or _wide > .05)
 	var haze := Color(.048, .036, .052).lerp(Color(.56, .66, .72), day).lerp(Color(.60, .34, .30), dusk * .75)
@@ -630,4 +637,4 @@ func _light(dt: float) -> void:
 	for i in range(_n % 4, underneath.size(), 4) if _n > 8 else range(underneath.size()):
 		var u := underneath[i]; u.visible = on and u.position.distance_squared_to(_eye) < 6400.0 and i % 5 != 3; if u.visible: u.light_energy = (u.get_meta("k") as float) * (1.0 if u.position.y > 3.0 else .75 + .25 * sin(_t * 11.0 + i) * sin(_t * 7.3))
 	rain.emitting = w.rain > .04; rain.amount_ratio = clampf(w.rain * 1.4, .05, 1.0); rain.position = _eye + Vector3(0, 7, 0)
-	rain.visible = map.building_at(_eye) < 0
+	rain.visible = not map.indoors(CityMap.under(_eye))

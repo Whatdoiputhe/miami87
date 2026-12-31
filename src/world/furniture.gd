@@ -1,6 +1,29 @@
 class_name Furniture
 ## One function per thing in a floor plan. Local frame: item centred, its front toward -z' as the plan's r says.
 
+## A straight flight in a hall: the wall on its left, a rail on its right. It starts at +z and climbs toward -z.
+## On the top floor there is only the hole it comes up through.
+static func _stairs(s: Shape, b: Dictionary, w: float, d: float) -> void:
+	var p: Dictionary = b.plan; if p.stair.out: return  # drawn with the street
+	var wood: bool = b.style == "rooming"; var step := "i.wood" if wood else "i.terrazzo"; var tone := Shape.tint("7a5638" if wood else "a89a84"); var riser := BuildingArt._k(tone, .72); var x := w * .5
+	var iron := Shape.tint("5a3c26" if wood else "3a3a3c"); var side := Shape.tint("8a7a62" if wood else "b8ac90")
+	if p.level > 0:  # nobody falls down it
+		HomeArt._rail(s, Vector3(x, 0, d * .5 if p.top else -d * .02), Vector3(x, 0, -d * .5), iron, .95, .16)
+		if p.top: HomeArt._rail(s, Vector3(-x, 0, d * .5), Vector3(x, 0, d * .5), iron, .95, .16); s.solid(Vector3(0, .55, d * .5), Vector3(w, 1.1, .06)); s.solid(Vector3(x, .55, 0), Vector3(.06, 1.1, d)); return
+	var rise: float = BuildingArt.UP if p.level > 0 else BuildingArt.H; var n := roundi(rise / .185); var up := rise / n; var run := d / n
+	for k in n:
+		var z := d * .5 - (k + .5) * run; var y := (k + 1) * up; var under := 0.0 if p.level == 0 else maxf(0.0, y - .42)
+		s.box(step, Vector3(0, y - .02, z + .01), Vector3(w, .04, run + .02), tone, "xXyYzZ"); s.box(step, Vector3(0, y - up * .5, z + run * .5 - .01), Vector3(w, up, .02), riser, "Z")
+		s.quad("i.plaster", Vector3(x, under, z + run * .5), Vector3(x, under, z - run * .5), Vector3(x, y - .02, z - run * .5), Vector3(x, y - .02, z + run * .5), side)
+		s.quad("i.plaster", Vector3(-x, under, z - run * .5), Vector3(-x, under, z + run * .5), Vector3(-x, y - .02, z + run * .5), Vector3(-x, y - .02, z - run * .5), side)
+	if p.level > 0: var a := minf(d * .5, d * .5 - run * 1.3); s.quad("i.plaster", Vector3(-x, rise - .42, -d * .5), Vector3(x, rise - .42, -d * .5), Vector3(x, 0, a), Vector3(-x, 0, a), BuildingArt._k(side, .7)); s.quad("i.plaster", Vector3(x, rise - .42, -d * .5), Vector3(-x, rise - .42, -d * .5), Vector3(-x, rise - .04, -d * .5), Vector3(x, rise - .04, -d * .5), side)
+	else:
+		s.quad("i.plaster", Vector3(x, 0, -d * .5), Vector3(-x, 0, -d * .5), Vector3(-x, rise - .04, -d * .5), Vector3(x, rise - .04, -d * .5), BuildingArt._k(side, .8), [], side)
+		s.box("i.wood", Vector3(x + .01, .85, -d * .5 + .62), Vector3(.03, 1.7, .72), Shape.tint("6a4a34"), "XzZY"); s.rod("i.metal", Vector3(x + .02, .85, -d * .5 + .92), Vector3(x + .07, .85, -d * .5 + .92), .02, .025, 6, Shape.tint("c8b070"))  # the cupboard under it
+	HomeArt._rail(s, Vector3(x, up, d * .5 - run * .5), Vector3(x, rise, -d * .5), iron, .92, run)
+	s.box("i.wood", Vector3(x, .55, d * .5 - .02), Vector3(.1, 1.3, .1), iron, "xXYzZ")
+	s.solid(Vector3(x, rise * .5 + .5, -.08), Vector3(.06, rise + 1.0, d - .16)); if p.level == 0: s.solid(Vector3(0, rise * .5 - .3, -d * .5 + .05), Vector3(w, rise - .6, .1))
+
 static func put(s: Shape, b: Dictionary, i: Dictionary, r: RandomNumberGenerator, lights: Array) -> void:
 	var old := s.xf
 	var w: float = i.w; var d: float = i.d
@@ -266,9 +289,7 @@ static func put(s: Shape, b: Dictionary, i: Dictionary, r: RandomNumberGenerator
 			s.solid(Vector3(0, .5, 0), Vector3(.45, 1, .45))
 		"elevator":
 			s.box("i.metal", Vector3(0, 1.1, 0), Vector3(w, 2.2, d), T.call("a8925a"), "xXYZ", true); s.box("i.metal", Vector3(0, 1.05, d * .5 + .01), Vector3(.02, 2.05, .02), T.call("3a3020"), "xXZ"); s.box("i.label", Vector3(0, 2.4, d * .4), Vector3(.7, .2, .04), T.call("ffb050", 1.0, .7), "Z")
-		"stairs":
-			for k in 7: s.box("i.terrazzo", Vector3(0, .09 + k * .18, .55 - k * .16), Vector3(w, .18, .3), T.call("a89a84"), "xXYZ")
-			s.quad("i.plaster", Vector3(-w * .5, 1.2, -.4), Vector3(w * .5, 1.2, -.4), Vector3(w * .5, 3.2, -.4), Vector3(-w * .5, 3.2, -.4), T.call("241d18")); s.solid(Vector3(0, .6, 0), Vector3(w, 1.2, .8))
+		"stairs": _stairs(s, b, w, d)
 		"vending":
 			s.box("i.metal", Vector3(0, .95, 0), Vector3(w, 1.9, d), T.call("a82a28"), "xXYzZ", true); s.box("i.label", Vector3(-.1, 1.3, d * .5 + .01), Vector3(w * .65, .9, .02), T.call("fff0e0", 1.0, .75), "Z"); StrokeFont.draw(s, "i.label", "COLA", Vector3(-.1, 1.4, d * .5 + .03), .17, .012, T.call("b01a18"))
 			lights.append({"p": s.xf * Vector3(0, 1.2, .9), "c": Color(1, .85, .75), "e": .7, "r": 3.0, "k": "vending", "world": true})

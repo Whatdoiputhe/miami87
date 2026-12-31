@@ -7,14 +7,14 @@ class_name Plans
 const DEPTH := 15.0
 const ROOM := {"mart": 14.0, "diner": 15.0, "cafe": 13.5, "bar": 13.0, "club": 17.0, "hotel": 16.0, "laundry": 12.0, "barber": 10.0, "thrift": 13.0, "pawn": 13.0, "hardware": 13.0, "pharmacy": 13.0, "records": 13.0, "electronics": 13.0, "books": 12.0, "bank": 18.0, "depot": 22.0, "church": 14.0, "garage": 18.0, "warehouse": 20.0, "gym": 16.0, "gas": 12.0, "police": 16.0, "clinic": 16.0, "office": 16.0}
 
-static func make(kind: String, w: float, style := "", deep := 15.0, seed_ := 0) -> Dictionary:
+static func make(kind: String, w: float, style := "", deep := 15.0, seed_ := 0, level := 0, of := {}, top := true) -> Dictionary:
 	var p := {"depth": DEPTH, "items": [], "spots": [], "walls": [], "door": w * .5, "lit": "warm", "floor": "tile", "glass": true}
 	match kind:
 		"mart": _mart(p, w)
 		"diner", "cafe": _diner(p, w, kind)
 		"bar", "club": _bar(p, w, kind)
 		"hotel": _hotel(p, w)
-		"apts": Homes.make(p, style, w, deep, seed_)
+		"apts": Homes.make(p, style, w, deep, seed_, level, of, top)
 		"laundry": _laundry(p, w)
 		"barber": _barber(p, w)
 		"thrift", "pawn", "hardware", "pharmacy", "records", "electronics", "books": _shop(p, w, kind)

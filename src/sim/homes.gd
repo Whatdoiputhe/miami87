@@ -7,7 +7,7 @@ const STYLE := {
 	"walkup": {"w": 23.0, "d": 27.0, "set": 2.6, "lot": 24.0, "f": 3}, "court": {"w": 23.0, "d": 26.0, "set": 2.0, "lot": 24.0, "f": 2},
 	"gallery": {"w": 23.0, "d": 10.0, "set": 5.0, "lot": 24.0, "f": 3}, "motel": {"w": 34.0, "d": 8.4, "set": 11.5, "lot": 37.0, "f": 2},
 	"rooming": {"w": 12.4, "d": 17.0, "set": 3.4, "lot": 15.0, "f": 2}, "bungalow": {"w": 9.6, "d": 12.6, "set": 6.6, "lot": 14.4, "f": 1},
-	"spanish": {"w": 12.8, "d": 13.6, "set": 7.4, "lot": 18.0, "f": 2}, "block": {"w": 12.6, "d": 9.6, "set": 7.0, "lot": 17.0, "f": 1},
+	"spanish": {"w": 12.8, "d": 13.6, "set": 7.4, "lot": 18.0, "f": 1}, "block": {"w": 12.6, "d": 9.6, "set": 7.0, "lot": 17.0, "f": 1},
 	"shotgun": {"w": 6.0, "d": 14.4, "set": 3.6, "lot": 8.6, "f": 1}, "duplex": {"w": 12.0, "d": 9.8, "set": 4.6, "lot": 15.0, "f": 1},
 	"rows": {"w": 30.0, "d": 8.6, "set": 5.4, "lot": 32.0, "f": 2}, "tower": {"w": 25.0, "d": 22.0, "set": 9.0, "lot": 34.0, "f": 14},
 	"landing": {"w": 18.4, "d": 17.0, "set": 0.0, "lot": 18.4, "f": 1}}  # a floor of a tower, up in the elevator
@@ -25,12 +25,23 @@ class Unit:
 	func at(a: float, b: float) -> Vector2: return o + x * (w - a if flip else a) + y * b
 	func rot(q: float) -> float: return fposmod((-q if flip else q) + s, 4.0)
 
-static func make(p: Dictionary, style: String, w: float, d: float, seed_: int) -> void:
+## What climbs: a straight flight against one wall of the hall, or out in front of a gallery. The next floor is the same
+## building again: same hall, same stair, so flights stand one over the other. rise is measured floor to floor.
+const CLIMB := ["walkup", "court", "gallery", "motel", "rooming", "rows"]
+const RUN := 3.9          ## length of a flight on the ground
+const TREAD := .88        ## width of one
+const LANDING := 1.1
+const DECK := 1.5         ## width of an outside walkway
+static func base_of(level: int) -> float: return 0.0 if level <= 0 else 3.4 + (level - 1) * 3.1
+
+## level: 0 on the ground. of: the plan of the ground floor, when this one stands on it. top: nothing above.
+static func make(p: Dictionary, style: String, w: float, d: float, seed_: int, level := 0, of := {}, top := true) -> void:
 	var r := RandomNumberGenerator.new(); r.seed = hash("%s/%d" % [style, seed_])
-	p.units = []; p.rooms = []; p.windows = []; p.floor = "wood"; p.glass = false; p.lit = "hall"; p.depth = d; p.open = []; p.halls = []
+	p.level = level; p.top = top; p.front = 0.0; p.decks = []; p.of = of
+	p.units = []; p.rooms = []; p.windows = []; p.floor = "wood"; p.glass = false; p.lit = "hall"; p.depth = d; p.open = []; p.halls = []; p.width = w
 	var t: Array = TASTE[style].duplicate()
 	for i in range(t.size() - 1, 0, -1): var j := r.randi_range(0, i); var q: String = t[i]; t[i] = t[j]; t[j] = q
-	var his := seed_ == 38 and style == "walkup"  # the rooms at the Seabreeze: a night clerk owns very little
+	var his := seed_ == 38 and style == "walkup" and level == 0  # the rooms at the Seabreeze: a night clerk owns very little
 	p.his = his
 	var taste := func() -> String: return "poor" if his and p.units.size() == 2 else t[p.units.size() % t.size()]
 	match style:
@@ -46,17 +57,19 @@ static func make(p: Dictionary, style: String, w: float, d: float, seed_: int) -
 		_:
 			unit(p, 0, 0, w, d, 0, r, taste.call(), w * (.5 if style == "shotgun" else r.randf_range(.3, .7)), style)
 			p.door = p.units[0].door.x
-	if style != "tower": _windows(p, w, d if style != "walkup" else 15.0, r)
+	p.erase("of")
+	if style != "tower": _windows(p, w, p.depth, r)
 
 ## Outside walls of the footprint: [from, to, outward], with the court counted as outside.
 static func edges(p: Dictionary, w: float, d: float) -> Array:
 	var o := []
-	if p.get("open", []).is_empty(): o.append([Vector2(0, 0), Vector2(w, 0), Vector2(0, -1)])
+	var y: float = p.get("front", 0.0)  # an upper floor on a gallery stands back behind its walkway
+	if p.get("open", []).is_empty(): o.append([Vector2(0, y), Vector2(w, y), Vector2(0, -1)])
 	else:
 		var c: Rect2 = p.open[0]
 		o.append([Vector2(0, 0), Vector2(c.position.x, 0), Vector2(0, -1)]); o.append([Vector2(c.end.x, 0), Vector2(w, 0), Vector2(0, -1)])
 		o.append([Vector2(c.position.x, 0), Vector2(c.position.x, c.end.y), Vector2(1, 0)]); o.append([Vector2(c.end.x, 0), Vector2(c.end.x, c.end.y), Vector2(-1, 0)]); o.append([Vector2(c.position.x, c.end.y), Vector2(c.end.x, c.end.y), Vector2(0, -1)])
-	o.append([Vector2(0, 0), Vector2(0, d), Vector2(-1, 0)]); o.append([Vector2(w, 0), Vector2(w, d), Vector2(1, 0)]); o.append([Vector2(0, d), Vector2(w, d), Vector2(0, 1)])
+	o.append([Vector2(0, y), Vector2(0, d), Vector2(-1, 0)]); o.append([Vector2(w, y), Vector2(w, d), Vector2(1, 0)]); o.append([Vector2(0, d), Vector2(w, d), Vector2(0, 1)])
 	return o
 
 const TALL := ["fridge", "wardrobe", "bookcase", "china", "surfboard", "stairs", "mailboxes", "elevator", "floorlamp", "vending", "keys", "stove", "kitchenette"]
@@ -89,22 +102,28 @@ static func _windows(p: Dictionary, w: float, d: float, r: RandomNumberGenerator
 static func _walkup(p: Dictionary, w: float, d: float, r: RandomNumberGenerator, taste: Callable) -> void:
 	# A hall down the middle, but no two halls cut the floor the same way.
 	p.floor = "terrazzo"; p.depth = 15.0; d = 15.0
-	var c := w * r.randf_range(.44, .56); var h := .95; p.door = c
-	var cuts := [[5.0, 5.0, 5.0], [6.4, 8.6], [4.6, 5.6, 4.8], [7.5, 7.5]]
+	var c: float = p.of.door if p.level > 0 else w * r.randf_range(.44, .56); var h := 1.08; p.door = c
+	var cuts := [[6.4, 8.6], [7.5, 7.5], [5.0, 5.0, 5.0], [6.4, 8.6], [4.6, 5.6, 4.8]]
 	for side in 2:
 		var v := 0.0
-		for len: float in cuts[r.randi() % 4 if side == 0 else r.randi() % 3]:
+		for len: float in cuts[r.randi() % 2 if side == 0 else 2 + r.randi() % 3]:  # the stair goes up on the left, where the doors are far apart
 			if side == 0: unit(p, 0, v, c - h, v + len, 1, r, taste.call(), .9)
 			else: unit(p, c + h, v, w, v + len, 3, r, taste.call(), len - .9)
 			v += len
-	p.halls.append(Rect2(c - h, 0, h * 2, d))
-	Plans._it(p, "stairs", c, d - .25, 1.6, .3); Plans._sp(p, "upstairs", c, d - .7, 2)
-	Plans._it(p, "mailboxes", c - h + .1, 1.9 if p.units[0].door.y > 2.8 else 3.4, .12, 1.1, 1)
+	p.halls.append(Rect2(c - h, 0, h * 2, d)); _flight(p, c - h, 9.35, false)
+	if p.level == 0: Plans._it(p, "mailboxes", c - h + .1, 3.4, .12, 1.1, 1)
+
+## A flight against the left wall of a hall, climbing away from the street. at: where the bottom step is. out: beside a gallery,
+## running along the front instead.
+static func _flight(p: Dictionary, wall: float, at: float, out: bool, run := RUN) -> void:
+	var q := Rect2(wall + .07, at, TREAD, run) if not out else Rect2(at, wall, run, TREAD)
+	p.stair = {"r": q, "out": out}
+	if p.level > 0 or not out: Plans._it(p, "stairs", q.get_center().x, q.get_center().y, q.size.x, q.size.y, 0)
 
 static func _court(p: Dictionary, w: float, d: float, r: RandomNumberGenerator, taste: Callable) -> void:
 	# Two wings and a back building round an open court.
 	p.floor = "terrazzo"; p.lit = "court"
-	var cw := r.randf_range(5.6, 7.4); var a := (w - cw) * .5; var z := w - a; var back := 6.4; var side_d := d - back
+	var cw: float = p.of.gate if p.level > 0 else r.randf_range(5.6, 7.4); var a := (w - cw) * .5; var z := w - a; var back := 6.4; var side_d := d - back
 	p.door = w * .5; p.gate = cw; p.open = [Rect2(a, 0, cw, side_d)]
 	var n := 3 if side_d > 18.0 else 2
 	for side in 2:
@@ -112,10 +131,12 @@ static func _court(p: Dictionary, w: float, d: float, r: RandomNumberGenerator, 
 			var v0 := side_d * i / n; var v1 := side_d * (i + 1) / n
 			if side == 0: unit(p, 0, v0, a, v1, 1, r, taste.call(), (v1 - v0) * .5)
 			else: unit(p, z, v0, w, v1, 3, r, taste.call(), (v1 - v0) * .5)
-	unit(p, 0, side_d, w * .5 - .9, d, 1, r, taste.call(), .8)
-	unit(p, w * .5 + .9, side_d, w, d, 3, r, taste.call(), back - .8)
-	p.halls.append(Rect2(w * .5 - .9, side_d, 1.8, back))
-	Plans._it(p, "stairs", w * .5, d - .25, 1.6, .3); Plans._sp(p, "upstairs", w * .5, d - .8, 2)
+	var hh := 1.08
+	unit(p, 0, side_d, w * .5 - hh, d, 1, r, taste.call(), .72)
+	unit(p, w * .5 + hh, side_d, w, d, 3, r, taste.call(), back - .8)
+	p.halls.append(Rect2(w * .5 - hh, side_d, hh * 2.0, back)); _flight(p, w * .5 - hh, side_d + 1.36, false)
+	if p.level > 0:  # a walkway round the court, over the doors below
+		p.decks = [Rect2(a, 0, 1.25, side_d), Rect2(z - 1.25, 0, 1.25, side_d), Rect2(a + 1.25, side_d - 1.25, cw - 2.5, 1.25)]; return
 	var m: String = ["fountain", "palmbed", "fountain", "clothesline"][r.randi() % 4]
 	Plans._it(p, m, w * .5, side_d * .46, 1.7 if m == "fountain" else 2.0, 1.7 if m == "fountain" else 2.0)
 	Plans._it(p, "lawnchair", w * .5 - .5, side_d * .78, .6, .7, 0); Plans._it(p, "lawnchair", w * .5 + .6, side_d * .78, .6, .7, 0)
@@ -125,32 +146,54 @@ static func _court(p: Dictionary, w: float, d: float, r: RandomNumberGenerator, 
 
 static func _row(p: Dictionary, w: float, d: float, r: RandomNumberGenerator, taste: Callable, n: int, office: bool) -> void:
 	# Doors straight onto the street, a lot, or a gallery.
-	p.doors = []; var u := 0.0
+	p.doors = []; var u := 0.0; var ow := 5.4; var y := 0.0
+	if p.level > 0:  # the walkway, with the stair arriving in front of it
+		y = TREAD + .12 + DECK; p.front = y; d += y; p.depth = d; p.decks = [Rect2(0, y - DECK, w, DECK)]
 	if office:
-		var ow := 5.4; Plans._wall(p, ow, 0, ow, d); p.door = 1.6; u = ow; p.office = Rect2(0, 0, ow, d); p.doors.append({"u": 1.6, "unit": -1})
-		Plans._it(p, "counter", 2.6, 3.6, 3.4, .7, 0, {"register": true}); Plans._it(p, "keys", 2.6, 5.4, 2.2, .1); Plans._it(p, "sofa", 4.5, 1.6, 1.7, .8, 3); Plans._it(p, "vending", .5, 2.6, .8, .8, 1)
-		Plans._sp(p, "work", 2.6, 4.5, 0); Plans._sp(p, "queue", 2.6, 2.7, 2); Plans._wall(p, 0, 5.6, ow, 5.6, 4.6, "staff"); Plans._sp(p, "staff", 2.6, 6.8, 0)
-	if office: n = int((w - u) / 4.0)
-	var each := (w - u) / n
+		u = ow
+		if p.level > 0: unit(p, 0, y, ow, d, 0, r, taste.call(), 1.6)
+		else:
+			Plans._wall(p, ow, 0, ow, d); p.door = 1.6; p.office = Rect2(0, 0, ow, d); p.doors.append({"u": 1.6, "unit": -1})
+			Plans._it(p, "counter", 2.6, 3.6, 3.4, .7, 0, {"register": true}); Plans._it(p, "keys", 2.6, 5.49, 2.2, .1); Plans._it(p, "sofa", ow - .49, 1.6, .8, 1.7, 3); Plans._it(p, "vending", .62, 2.6, .8, .8, 1)
+			Plans._sp(p, "work", 2.6, 4.5, 0); Plans._sp(p, "queue", 2.6, 2.7, 2); Plans._wall(p, 0, 5.6, ow, 5.6, 4.6, "staff"); Plans._sp(p, "staff", 2.6, 6.8, 0)
+		n = int((w - u) / 4.0)
+	var each := (w - u) / n; var at := [] if not office else [1.6]
 	for i in n:
-		var flip := i % 2 == 1; var e := 1.1 if not flip else each - 1.1
-		unit(p, u + each * i, 0, u + each * (i + 1), d, 0, r, taste.call(), e, "", flip)
+		var flip := i % 2 == 1; var e := 1.1 if not flip else each - 1.1; at.append(u + each * i + e)
+		unit(p, u + each * i, y, u + each * (i + 1), d, 0, r, taste.call(), e, "", flip)
 		p.doors.append({"u": p.units[-1].door.x, "unit": p.units.size() - 1})
+	if p.level > 0: p.doors = []; p.door = p.of.stair.r.end.x + LANDING * .5; _flight(p, 0.0, p.of.stair.r.position.x, true); _bays(p); return
 	if not office: p.door = p.doors[0].u
-	Plans._sp(p, "upstairs", p.door, 1.2, 2)
+	if p.top: return
+	# The stair goes in the widest stretch of front with no door in it.
+	var best := 0.0; var wide := 0.0
+	for i in at.size() - 1: if at[i + 1] - at[i] > wide + .01: wide = at[i + 1] - at[i]; best = (at[i] + at[i + 1]) * .5
+	_flight(p, -DECK - .12 - TREAD, best - (RUN + LANDING) * .5 - (.0 if office else .3), true)
+
+## Where the stair meets the walkway: a landing at the head of the flight from below, and one at the foot of the next.
+static func _bays(p: Dictionary) -> void:
+	var q: Rect2 = p.stair.r; p.decks.append(Rect2(q.end.x, 0, LANDING, p.front - DECK + .05))
+	if not p.top: p.decks.append(Rect2(q.position.x - LANDING, 0, LANDING, p.front - DECK + .05))
+	var cut := [Vector2(q.end.x, q.end.x + LANDING)]; if not p.top: cut.push_front(Vector2(q.position.x - LANDING, q.position.x))
+	var at := .05; p.rails = []; p.cuts = cut
+	for c: Vector2 in cut + [Vector2(p.width - .05, 0)]: p.rails.append([Vector2(at, p.front - DECK + .05), Vector2(c.x, p.front - DECK + .05)]); at = c.y
 
 static func _rooming(p: Dictionary, w: float, d: float, r: RandomNumberGenerator, taste: Callable) -> void:
-	p.door = w * .5; var c := w * .5; var h := .9; var v := 0.0
+	p.door = w * .5; var c := w * .5; var h := 1.02; var v := 0.0
 	for len: float in [3.5, 3.5, 3.5]:
 		unit(p, 0, v, c - h, v + len, 1, r, taste.call(), len * .5, "room"); unit(p, c + h, v, w, v + len, 3, r, taste.call(), len * .5, "room"); v += len
+	_flight(p, c - h, v + 1.62, false, 3.6)
+	if p.level > 0:  # more rooms, and the other bath
+		unit(p, 0, v, c - h, d, 1, r, taste.call(), .85, "room")
+		Plans._wall(p, c + h, v, w, v); Plans._wall(p, c + h, v, c + h, v + 3.0, v + 1.4, "bath"); Plans._it(p, "tub", w - 1.02, v + .47, 1.6, .75, 2); Plans._it(p, "toilet", w - .53, v + 2.4, .6, .5, 3); Plans._it(p, "basin", c + h + 1.0, v + .315, .55, .45, 2); Plans._sp(p, "bath", w - 1.4, v + 1.8, 1)
+		unit(p, c + h, v + 3.0, w, d, 3, r, taste.call(), .7, "room"); p.halls.append(Rect2(c - h, 0, h * 2, d)); p.halls.append(Rect2(c + h, v, w - c - h, 3.0)); return
 	# One kitchen, one bath, for everybody.
 	Plans._wall(p, 0, v, c - h, v); Plans._wall(p, c + h, v, w, v)
-	Plans._wall(p, c - h, v, c - h, d, v + 1.4, "kitchen"); Plans._wall(p, c + h, v, c + h, v + 3.2, v + 1.4, "bath"); Plans._wall(p, c + h, v + 3.2, w, v + 3.2)
-	Plans._it(p, "stove", 2.4, d - .4, 2.4, .7); Plans._it(p, "fridge", .5, v + 1.0, .75, .75, 1); Plans._it(p, "table", 2.6, v + 2.9, 1.5, .9); for q: Array in [[1.9, 2], [3.3, 2]]: Plans._it(p, "chair", q[0], v + 2.1, .45, .45, 2)
+	Plans._wall(p, c - h, v, c - h, d, v + .8, "kitchen"); Plans._wall(p, c + h, v, c + h, v + 3.2, v + 1.4, "bath"); Plans._wall(p, c + h, v + 3.2, w, v + 3.2)
+	Plans._it(p, "stove", 2.4, d - .57, 2.4, .7); Plans._it(p, "fridge", .6, v + 1.0, .75, .75, 1); Plans._it(p, "table", 2.6, v + 2.9, 1.5, .9); for q: Array in [[1.9, 2], [3.3, 2]]: Plans._it(p, "chair", q[0], v + 2.1, .45, .45, 2)
 	Plans._sp(p, "shared", 1.9, v + 2.15, 2); p.spots[-1].p = "eat"; Plans._sp(p, "shared", 3.3, v + 2.15, 2); p.spots[-1].p = "eat"; Plans._sp(p, "shared", 2.6, d - 1.15, 2); p.spots[-1].p = "work"
-	Plans._it(p, "tub", w - 1.0, v + .5, 1.6, .75); Plans._it(p, "toilet", w - .45, v + 2.6, .5, .6, 3); Plans._it(p, "basin", c + h + 1.0, v + .3, .55, .45, 0); Plans._sp(p, "bath", w - 1.4, v + 1.9, 1)
-	Plans._it(p, "stairs", c, d - .25, 1.5, .3); Plans._sp(p, "upstairs", c, d - .8, 2)
-	Plans._it(p, "sofa", w - 1.6, d - .6, 1.7, .8, 2); Plans._it(p, "tv", w - 1.6, v + 3.65, .7, .45, 0); Plans._sp(p, "shared", w - 1.6, d - .75, 0); p.spots[-1].p = "sit"
+	Plans._it(p, "tub", w - 1.02, v + .47, 1.6, .75, 2); Plans._it(p, "toilet", w - .53, v + 2.6, .6, .5, 3); Plans._it(p, "basin", c + h + 1.0, v + .315, .55, .45, 2); Plans._sp(p, "bath", w - 1.4, v + 1.9, 1)
+	Plans._it(p, "sofa", w - 1.6, d - .63, 1.7, .8, 0); Plans._it(p, "tv", w - 1.6, v + 3.52, .7, .45, 2); Plans._sp(p, "shared", w - 1.6, d - .75, 0); p.spots[-1].p = "sit"
 	p.halls.append(Rect2(c - h, 0, h * 2, d)); p.halls.append(Rect2(0, v, c - h, d - v)); p.halls.append(Rect2(c + h, v, w - c - h, d - v))
 
 ## Elevator at one end, a window at the other, and doors nobody is seen to open.
@@ -189,7 +232,7 @@ static func unit(p: Dictionary, u0: float, v0: float, u1: float, v1: float, side
 		_rooms(q, e, shape)
 		if side != 0: _wall(q, 0, 0, q.w, 0, e, "unit%d" % n)
 		if v0 > .01 and side % 2 == 1: Plans._wall(p, u0, v0, u1, v0)
-		if u0 > .01 and side % 2 == 0: Plans._wall(p, u0, v0, u0, v1)
+		if u0 > .01 and side % 2 == 0: Plans._wall(p, u0, v0, u0, v1)  # the front of a unit on a gallery is the building's own face
 		var at := q.at(e, 0.0)
 		if _reach(q, items, spots, walls, Rect2(u0, v0, u1 - u0, v1 - v0), at) or go == 23:
 			var into := q.y
@@ -248,7 +291,7 @@ static func _front(g: Dictionary, dist: float, slide := 0.0) -> Vector2:
 	return g.c + o * (half + dist) + s * slide
 
 static func _rooms(q: Unit, e: float, shape: String) -> void:
-	var w := q.w; var d := q.d; var r := q.r; var m := .11
+	var w := q.w; var d := q.d; var r := q.r; var m := .09
 	var all := Rect2(m, m, w - m * 2, d - m * 2)
 	if shape == "room": q.rooms = [["bed", all]]; _furnish(q); return
 	if shape == "shotgun":
@@ -284,7 +327,28 @@ static func _rooms(q: Unit, e: float, shape: String) -> void:
 			q.rooms = [["studio", all], ["bath", Rect2(w - bx + m, d - bd + m, bx - m * 2, bd - m * 2)]]; q.put.append([Rect2(w - bx - .1, d - bd - .1, bx + .1, bd + .1), Rect2(0, 0, 0, 0)])
 	_furnish(q)
 
+## Outside walls are drawn thicker than partitions, so a room stops short of them: furniture stands against what is seen.
+static func _inset(q: Unit) -> void:
+	for a: Array in q.rooms:
+		var room: Rect2 = a[1]
+		for k in 4:
+			var side: Vector2 = [Vector2(room.get_center().x, 0), Vector2(room.get_center().x, q.d), Vector2(0, room.get_center().y), Vector2(q.w, room.get_center().y)][k]
+			var gap: float = [room.position.y, q.d - room.end.y, room.position.x, q.w - room.end.x][k]
+			if gap > .12 or not outside(q.p, q.at(side.x, side.y)): continue
+			match k:
+				0: room.position.y += THICK; room.size.y -= THICK
+				1: room.size.y -= THICK
+				2: room.position.x += THICK; room.size.x -= THICK
+				3: room.size.x -= THICK
+		a[1] = room
+
+const THICK := .125
+static func outside(p: Dictionary, at: Vector2) -> bool:
+	for e: Array in edges(p, p.width, p.depth): if at.distance_to(Geometry2D.get_closest_point_to_segment(at, e[0], e[1])) < .02: return true
+	return false
+
 static func _furnish(q: Unit) -> void:
+	_inset(q)
 	for a: Array in q.rooms:
 		var room: Rect2 = a[1]
 		match a[0]:

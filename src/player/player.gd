@@ -71,7 +71,7 @@ func paint_car() -> void:
 	var s := StaticBody3D.new(); s.name = "Hull"; s.collision_layer = 1; var cs := CollisionShape3D.new(); _car_shape = BoxShape3D.new(); _car_shape.size = _car_art.size * Vector3(.96, .85, .97); cs.shape = _car_shape; cs.position.y = _car_art.roof * .5; s.add_child(cs); car.add_child(s)
 
 func place(p: Vector3, h: float) -> void:
-	position = Vector3(p.x, StreetArt.ground(p), p.z); yaw = h; human.rotation.y = h; st.pos = position; st.heading = h
+	position = Vector3(p.x, StreetArt.ground(p), p.z); yaw = h; human.rotation.y = h; st.pos = CityMap.flat(position); st.heading = h
 
 func forward() -> Vector3:
 	return Vector3(-sin(yaw), 0, -cos(yaw))
@@ -123,7 +123,7 @@ func _walk(dt: float) -> void:
 	position.y = StreetArt.ground(position)
 	st.speed = Vector2(get_real_velocity().x, get_real_velocity().z).length()
 	if st.speed < .05: st.speed = 0.0
-	st.pos = Vector3(position.x, 0, position.z)
+	st.pos = CityMap.flat(position)
 	var face := yaw if aiming or first or swing_t >= 0.0 else atan2(-velocity.x, -velocity.z) if st.speed > .15 and want.length() > .1 else human.rotation.y
 	if st.dragging >= 0 and st.speed > .1: face = atan2(velocity.x, velocity.z)
 	human.rotation.y = lerp_angle(human.rotation.y, face, 1.0 - exp(-(16.0 if first or aiming else 9.0) * dt))
@@ -380,7 +380,10 @@ func _aim_camera(dt: float) -> void:
 		var side := .46 if not aiming else .52
 		var shoulder := _clear(pivot, pivot + b * Vector3(side, .08, 0))
 		_boom = lerpf(_boom, 1.15 if aiming else 2.35, 1.0 - exp(-8.0 * dt))
-		cam.global_transform = Transform3D(b, _clear_in(shoulder, shoulder + b * Vector3(0, 0, _boom)) + tremor)
+		var back := b * Vector3(0, 0, _boom); var lo := position.y + .22; var hi := position.y + 2.95 if st.pos.y > .5 or sim.map.indoors(st.pos) else INF  # neither through the floor nor through the ceiling
+		if shoulder.y + back.y < lo: back *= (lo - shoulder.y) / back.y
+		elif shoulder.y + back.y > hi: back *= maxf(.05, (hi - shoulder.y) / back.y)
+		cam.global_transform = Transform3D(b, _clear_in(shoulder, shoulder + back) + tremor)
 		if cam.global_position.distance_to(pivot) < .55: human.visible = false
 	torch.global_transform = Transform3D(b, cam.global_position - b.z * .3 + b * Vector3(.18, -.15, 0)) if first else Transform3D(b, position + Vector3(0, 1.35, 0) - b.z * .35)
 
@@ -431,7 +434,7 @@ func _body(dt: float) -> void:
 	var go := human.global_transform.basis.orthonormalized().inverse() * velocity
 	if st.speed > .15 and go.length() > .1: human.travel = human.travel.lerp(Vector2(go.x, go.z).normalized(), 1.0 - exp(-10.0 * dt))
 	human.animate(dt, st.speed)
-	var layer := 2 if sim.map.building_at(position) >= 0 else 1
+	var layer := 2 if sim.map.indoors(position) else 1
 	human.body_mesh.layers = layer; human.head_mesh.layers = layer; _prop.layers = 3
 	var held := "rag" if scrubbing else "handset" if pose == "phone" else human.weapon
 	if _prop_name != held: _prop_name = held; _prop.mesh = prop_mesh(held)
