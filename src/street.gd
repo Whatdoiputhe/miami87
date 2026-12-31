@@ -73,6 +73,8 @@ func _noises(dt: float) -> void:
 func event(kind: String, pos: Vector3, data: Dictionary) -> void:
 	var sim := g.sim
 	match kind:
+		"BUS": Sound.at("bus_brake", pos, -4.0, 1.0, 7.0); g.get_tree().create_timer(.7).timeout.connect(func() -> void: Sound.at("bus_door", pos + Vector3(0, 1.4, 0), 0.0, 1.0, 5.0))
+		"BUS_GO": Sound.at("bus_door", pos + Vector3(0, 1.4, 0), -3.0, .9, 5.0)
 		"NOTICED": inner([["They've looked back twice.", "They heard my shoes.", "I'm walking at somebody else's speed. They know it."], ["They've crossed the road.", "They're on the other side now. That was because of me."], ["They're almost running. I haven't done anything.", "Keys in their fist. I can see them from here."]][data.k][g.talk_r.randi() % (3 if data.k == 0 else 2)])
 		"CLOCKED":
 			inner([["That gray sedan was there yesterday.", "Two men in a parked car, and neither of them is asleep."], ["The gray car again. It lets me get exactly this far ahead.", "Same hat in the same window."], ["They don't even turn their heads any more. They want me to see them."]][mini(data.k - 1, 2)][g.talk_r.randi() % mini(2, [2, 2, 1][mini(data.k - 1, 2)])], 5.0)

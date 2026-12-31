@@ -23,6 +23,8 @@ var locks := Locks.new()
 var years := Years.new()
 var unease := Unease.new()
 var shadow := Shadow.new()
+var leavings := Leavings.new()
+var buses := Buses.new()
 var manners := Manners.new()
 var passers := Passers.new()
 var rng := {}
@@ -53,7 +55,7 @@ func _init(seed_ := 87) -> void:
 		n.knows_player = n.home == player.home or n.work == player.job_b
 	passers.setup(self); map.warm()
 	police.setup(rng.police)
-	traffic.setup()
+	traffic.setup(); buses.setup(self)
 	weather.step(clock, rng.weather, 0.0)
 	for n in people: _settle(n)
 	passers.beat(self, true)
@@ -150,7 +152,7 @@ func tick() -> void:
 	traffic.centre = player.pos
 	traffic.wet = weather.wetness
 	if ticks % 6 == 0: _road_users()
-	traffic.step(TICK, rng.traffic)
+	traffic.step(TICK, rng.traffic); buses.step(self, TICK)
 	police.step(self, TICK, rng.police)
 	if player_active: player.live(TICK, gs, weather.temp_c)
 	_hourly()
@@ -226,7 +228,7 @@ func _hourly() -> void:
 		media.step_day(self, rng.media)
 		emit("PAPER", Vector3.ZERO, {"day": last_media_day})
 	if hr == 4: years.day(self); passers.day(self)
-	shadow.hourly(self)
+	shadow.hourly(self); leavings.hourly(self)
 	if hr == 6 and not years.passing: unease.day(self)
 	if hr == 23 and last_job_day != clock.day_index():
 		last_job_day = clock.day_index()
@@ -357,7 +359,18 @@ func _target(n: Npc, c: Dictionary) -> Vector3:
 		"beach" when CityMap.mainland(n.pos) and rng.people.randf() < .8: return Vector3(-661.0 + r.randf_range(-9, 9), 0, r.randf_range(-120, 220))
 		"domino" when n.pos.x < -800.0 and n.pos.z > 100.0: var d: Dictionary = map.domino[n.id % map.domino.size()]; var q := (n.id / 5) % 4; n.set_meta("seat", [d.pos, q]); return d.pos + Vector3(0, 0, .95).rotated(Vector3.UP, q * PI * .5)
 		"beach": return map.beach_spots[r.randi() % map.beach_spots.size()] + Vector3(r.randf_range(-2, 2), 0, r.randf_range(-2, 2))
-		"bench": return _bench(n, r).pos + Vector3(0, 0, r.randf_range(-.5, .5))
+		"bench":
+			for go in 5: var q := _sit_on(_bench(n, r).pos, n); if q != Vector3.INF: return q
+			n.act = "stroll"; return _on_walk(r, n.pos)
+		"bus":
+			var st: Dictionary = buses.stops[n.get_meta("stop")]; var q := _sit_on(st.pos, n); n.until = clock.seconds + 2400.0 + r.randf() * 1500.0
+			if q != Vector3.INF and (n.id % 3 > 0 or n.age > 60): return q
+			var out_ := -signf((CityMap.on_road(st.sign).pos - st.sign).x)
+			for go in 9:
+				q = st.sign + Vector3(out_ * r.randf_range(.1, 1.1), 0, r.randf_range(.5, 3.4)); var free_ := map.building_at(q) < 0
+				for m in people: if absf(m.pos.x - q.x) < .75 and absf(m.pos.z - q.z) < .75 and m != n or m.path.size() > 0 and m != n and m.path[-1].distance_squared_to(q) < .5: free_ = false; break
+				if free_: return q
+			n.act = "pass"; return _on_walk(r, n.pos)
 		"alley": return _alley(n.id)
 		"vigil": return unease.stand(self, n)
 		"pass": n.until = clock.seconds + 60.0; return n.get_meta("way", _on_walk(r, n.pos))
@@ -370,6 +383,14 @@ func _target(n: Npc, c: Dictionary) -> Vector3:
 			for m in people: if absf(m.pos.x - q.pos.x) < 1.0 and absf(m.pos.z - q.pos.z) < 1.0 or m.path.size() > 0 and m.path[-1].distance_squared_to(q.pos) < 1.0: free_ = false; break
 			if free_: n.set_meta("lean", q.f); return q.pos
 	return _on_walk(r, n.pos)
+
+## One end of a bench or the other, if somebody has not got it.
+func _sit_on(at: Vector3, n: Npc) -> Vector3:
+	for e: float in ([-.45, .45] if n.id % 2 == 0 else [.45, -.45]):
+		var q := at + Vector3(0, 0, e); var free_ := true
+		for m in people: if m != n and not m.hidden and (absf(m.pos.x - q.x) < .6 and absf(m.pos.z - q.z) < .6 or m.path.size() > 0 and m.path[-1].distance_squared_to(q) < .3): free_ = false; break
+		if free_: return q
+	return Vector3.INF
 
 func _bench(n: Npc, r: RandomNumberGenerator) -> Dictionary:
 	var best: Dictionary = map.benches[0]; var bd := 1e9
@@ -415,7 +436,8 @@ func _arrive(n: Npc) -> void:
 		elif s.t == "work": n.pose = "work" if n.id % 2 == 0 else ""
 	else:
 		n.place = map.building_at(n.pos)
-		if n.act == "bench": n.pose = "sit"; n.heading = _bench_heading(n.pos)
+		if n.act == "bus" and n.has_meta("stop"): n.heading = buses.stops[n.get_meta("stop")].f + (Unease.mark(n.id, 5) - .5) * .8; n.pose = "sit" if n.pos.distance_to(buses.stops[n.get_meta("stop")].pos) < .9 else ""
+		elif n.act == "bench": n.pose = "sit"; n.heading = _bench_heading(n.pos)
 		elif n.act == "domino" and n.has_meta("seat"): n.pose = "sit"; var d: Vector3 = n.get_meta("seat")[0] - n.pos; n.heading = atan2(-d.x, -d.z); n.remove_meta("seat")
 		elif n.act == "alley": n.pose = "sit"
 		elif n.act == "vigil" and not unease.gathering.is_empty(): var d: Vector3 = unease.gathering.pos - n.pos; n.heading = atan2(-d.x, -d.z)
@@ -501,7 +523,7 @@ func _walk(n: Npc, dt: float) -> void:
 	else: n.place = -2 if n.hidden else map.building_at(n.pos) if ticks % 9 < 3 else n.place
 
 func _at_curb(n: Npc, to: Vector3) -> bool:
-	if n.far: return false
+	if n.far or n.act == "board": return false
 	for s in CityMap.STREETS:
 		var dz: float = n.pos.z - s.z
 		if n.pos.x > s.x0 - 30.0 and n.pos.x < s.x1 and absf(dz) < CityMap.STREET_W * .5 + 1.9 and absf(dz) > CityMap.STREET_W * .5 and to.z * dz < -1.0:
@@ -531,6 +553,12 @@ func _notice(n: Npc) -> void:
 			var a := absf(angle_difference(n.heading, atan2(-(v.pos.x - n.pos.x), -(v.pos.z - n.pos.z))))
 			if n.act != "sleep" and rng.witness.randf() < Senses.view_quality(n.pos.distance_to(v.pos), light(v.pos), weather.rain, a, .8) * .6 and map.barrier(n.pos, v.pos).clear:
 				find_body(n, v)
+
+## Could this person make him out from where they are?
+func sees(n: Npc, at: Vector3) -> bool:
+	if n.act == "sleep" or n.hidden or not n.alive: return false
+	var a := absf(angle_difference(n.heading, atan2(-(at.x - n.pos.x), -(at.z - n.pos.z))))
+	return Senses.view_quality(n.pos.distance_to(at), light(at), weather.rain, a, .8) > .15 and map.barrier(n.pos, at).clear
 
 func _sees_player(n: Npc, q: float, lum: float, d: float) -> void:
 	var p := player
@@ -761,6 +789,7 @@ func attack(victim: int, weapon: String, power := 1.0, region := "") -> Dictiona
 	if n.incident < 0 or clock.seconds - cases.incidents[n.incident].time > 14400.0:
 		n.incident = cases.open_incident("assault", clock.seconds, n.pos, map.building_at(n.pos), victim, weapon)
 		cases.new_violence(self)
+	leavings.mark(self, weapon, n.incident)
 	if not was_alive: return {"hit": true, "dead": true, "region": region}
 	if shadow.on: shadow.struck(self)
 	n.wound(region, w.type, sev, clock.seconds)
@@ -810,6 +839,7 @@ func deed_plan(victim: int, kind: String) -> Dictionary:
 func _open(n: Npc, weapon: String) -> int:
 	if n.incident < 0 or clock.seconds - cases.incidents[n.incident].time > 14400.0:
 		n.incident = cases.open_incident("assault", clock.seconds, n.pos, map.building_at(n.pos), n.id, weapon); cases.new_violence(self)
+	leavings.mark(self, weapon, n.incident)
 	return n.incident
 
 func _seen_by(n: Npc, kind: String) -> void:
@@ -1051,7 +1081,7 @@ func identity_pressure() -> float:
 	return worst
 
 ## --- save, load, hash ---
-const PARTS := ["clock", "weather", "police", "cases", "media", "player", "locks", "years", "unease", "manners", "passers", "shadow"]
+const PARTS := ["clock", "weather", "police", "cases", "media", "player", "locks", "years", "unease", "manners", "passers", "shadow", "leavings", "buses"]
 func save() -> Dictionary:
 	var d := {"seed": seed_value, "ticks": ticks, "carry": carry, "last_hour": last_hour, "last_media_day": last_media_day, "last_job_day": last_job_day, "over": over, "stats": stats.duplicate(), "traces": traces.duplicate(true), "marks": marks.duplicate(true), "bodies": _bodies.duplicate(), "occupied": _occupied.duplicate(), "log": log.duplicate(true), "version": 2}
 	for p: String in PARTS: d[p] = Ser.dump(get(p))

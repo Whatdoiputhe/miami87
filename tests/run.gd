@@ -1,13 +1,13 @@
 extends SceneTree
 ## Headless acceptance suite: godot --headless --path . --script tests/run.gd -- [suite ...]
-## Suites: units map people day determinism witness police cases fear campaign traffic life soak
+## Suites: units map people day determinism witness police cases fear manners shadow leavings campaign traffic life soak
 
 var passed := 0
 var failed := 0
 
 func _initialize() -> void:
 	var want := OS.get_cmdline_user_args()
-	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "fear", "manners", "shadow", "campaign", "traffic", "life", "soak"]:
+	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "fear", "manners", "shadow", "leavings", "buses", "campaign", "traffic", "life", "soak"]:
 		if want.is_empty() and s != "campaign" or s in want:
 			var t := Time.get_ticks_msec()
 			call("t_" + s)
@@ -456,3 +456,53 @@ func t_shadow() -> void:
 	ok("an innocent week puts nothing in the book", framed == 0, "%d of %d" % [framed, runs]); ok("and they go away", clean == runs and stuck == 0, "%d of %d" % [clean, runs])
 	ok("they keep him in sight", follow > beats * .45, "%d of %d" % [follow, beats]); ok("without sitting in his lap", near < beats * .35, near)
 	ok("going back is written down", back >= runs * .8, back); ok("he can lose them with a fast car", slipped >= runs * .5, slipped); ok("not in front of them", caught >= tried * .65, "%d of %d" % [caught, tried])
+
+## A thing thrown away three hundred times in each place.
+func t_leavings() -> void:
+	var s := CitySim.new(5); s.player_active = false; s.skip(600.0); var found := {}; var bins := s.map.dumpsters; var kinds := {}
+	for where: String in ["near", "far", "water"]:
+		found[where] = 0
+		for k in 300:
+			var at := Vector3(bins[k % bins.size()]); var spot := at + (Vector3(20, 0, 12) if where == "near" else Vector3(400, 0, 0)); if where == "water": at = Vector3(120, 0, 100); spot = Vector3(-60, 0, 100)
+			var inc := s.cases.open_incident("assault", s.clock.seconds, spot, -1, k % 200, "hammer"); s.cases.incidents[inc].reported = s.clock.seconds; s.cases.incidents[inc].scene_done = true
+			var thing: String = ["knife", "hammer", "pistol", "bag"][k % 4]; s.player.items[thing] = 1; s.player.weapon = thing if thing != "bag" else "hands"
+			if thing != "bag": s.leavings.mark(s, thing, inc)
+			else:
+				s.player.dirty = {"white guayabera": .5, "work shirt": 0.0}; s.player.closet = ["work shirt", "white guayabera"]; s.player.kills = 1; s.leavings.pack(s)
+				if s.player.closet != ["work shirt"] or not s.leavings.has_bag(s): kinds["packing"] = true
+			var ev := s.cases.evidence.size(); s.leavings.throw(s, thing, "dumpster" if where != "water" else "water", at)
+			if s.player.items.has(thing) or s.player.weapon != "hands" or s.leavings.used.has(thing): kinds["kept %s" % thing] = true
+			var hours := 24 * (8 if where != "water" else 90)
+			for h in hours: s.clock.seconds += 3600.0; s.leavings.hourly(s)
+			if s.cases.evidence.size() > ev: found[where] += 1
+			if where != "water" and not s.leavings.thrown.is_empty(): kinds["still in the bin after a week"] = true
+			s.leavings.thrown.clear(); s.cases.evidence.clear()
+	print("    turned up, of 300: ", found, " ", kinds)
+	ok("nothing goes wrong throwing things away", kinds.is_empty(), kinds)
+	between("found in a dumpster by the scene", found.near / 300.0, .45, .97); between("found in a dumpster across town", found.far / 300.0, .005, .20); between("found in the water within three months", found.water / 300.0, .05, .45)
+	var a := CitySim.new(5); a.player.items["knife"] = 1; a.leavings.mark(a, "knife", 0); a.cases.open_incident("assault", 0.0, Vector3.ZERO, -1, 3, "knife"); a.leavings.throw(a, "knife", "water", Vector3(120, 0, 100)); var b := CitySim.new(5); b.load_state(a.save())
+	ok("a save remembers where it went", b.leavings.thrown.size() == 1 and b.leavings.thrown[0].thing == "knife")
+
+## Stand by every stop in the city for a while and watch the buses.
+func t_buses() -> void:
+	var s := CitySim.new(8); s.player_active = true; ok("every bus stop has a lane", s.buses.stops.size() >= 9, s.buses.stops.size()); var bad := {}; var waits := []; var stood := 0; var sat := 0; var touch := 0
+	var mins := int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 6
+	for i in s.buses.stops.size():
+		var st: Dictionary = s.buses.stops[i]; s.player.pos = st.pos + Vector3(-signf((CityMap.on_road(st.sign).pos - st.sign).x) * 1.2, 0, -7.0); s.clock.seconds += fposmod([8.0, 12.0, 17.0, 22.0][i % 4] - s.clock.hour(), 24.0) * 3600.0; s.skip(2.0); var last := s.ticks; var was := s.buses.served; var seen := false
+		for t in 30 * 60 * mins:
+			s.step(1.0 / 30.0)
+			if t % 15 == 0:
+				for c: Dictionary in s.traffic.cars:
+					if c.type != "bus": continue
+					seen = true
+					if c.has("halt") and c.dwell > 0.0 and c.pos.distance_to(st.pos) < 12.0: var d := Buses.door(c); if absf(d.z - st.sign.z) > 3.4 or absf(d.x - st.sign.x) > 5.4: bad["door far from the sign %.1f %.1f at %s" % [d.x - st.sign.x, d.z - st.sign.z, st.name]] = true
+					for o: Dictionary in s.traffic.cars:
+						if o.id == c.id: continue
+						var f := Vector3(-sin(c.heading), 0, -cos(c.heading)); var r: Vector3 = o.pos - c.pos; if absf(r.dot(f)) < 5.7 + o.len * .5 - .6 and absf(r.x * f.z - r.z * f.x) < 1.7:
+							touch += 1; print("      bus lane %d link %d s %.1f v %.1f halt %s | %s lane %d link %d s %.1f v %.1f shift %.2f ahead %.1f side %.1f" % [c.lane, c.link, c.s, c.v, c.get("halt", -1), o.type, o.lane, o.link, o.s, o.v, o.shift, r.dot(f), r.x * f.z - r.z * f.x])
+				for id: int in s.passers.ids: var n := s.people[id]; if n.act == "bus" and n.path_i >= n.path.size(): if n.pose == "sit": sat += 1 
+				for id: int in s.passers.ids: var n := s.people[id]; if n.act == "bus" and n.path_i >= n.path.size() and n.pose != "sit": stood += 1
+			if s.buses.served > was: waits.append((s.ticks - last) / 30.0); last = s.ticks; was = s.buses.served
+		if not seen: bad["no bus ever at %s" % st.name] = true
+	waits.sort(); print("    stops served ", s.buses.served, " got on ", s.buses.boarded, " got off ", s.buses.let_off, " sitting/standing ", sat, "/", stood, " touching ", touch, " waits ", [waits[0], waits[waits.size() / 2], waits[-1]] if waits else [])
+	ok("buses come, stop at the sign and go on", bad.is_empty() and s.buses.served > 10, bad); ok("people get on and off", s.buses.boarded > 3 and s.buses.let_off > 8); ok("no bus drives through a car", touch < 4, touch)

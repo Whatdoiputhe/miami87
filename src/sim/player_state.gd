@@ -68,6 +68,9 @@ func at_hand() -> String:
 func shows(item: String) -> bool:
 	return items.get(item, 0) > 0 and WEAPONS[item].bulk > OUTFITS[outfit].hide
 
+## Anything about him a stranger would call somebody about.
+func evidently() -> bool: return dragging >= 0 or shoes > .5
+
 func overdressed(temp_c: float) -> bool:
 	return outfit == "brown jacket" and temp_c > 27.0
 

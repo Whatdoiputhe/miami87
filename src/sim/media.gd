@@ -96,6 +96,7 @@ func step_day(sim: CitySim, rng: RandomNumberGenerator) -> void:
 			"cold": stories.append({"title": "Detective moved off homicide file", "body": "Police say the investigation into the death of %s \"remains open.\" The family says nobody has called them since spring." % d.name})
 			"linked_old": big = true; stories.append({"title": "Old case reopened", "body": "Detectives now believe the death of %s, once thought to stand alone, belongs with the others. \"We had the pieces,\" one said. \"We had them in different buildings.\"" % d.name}); scare(d.area, .12); pressure = minf(1.5, pressure + .2)
 			"moved": pass
+			"thing": stories.append({"title": ["Police hold object found in %s", "Something found in %s"][rng.randi() % 2] % ("the water" if d.wet else d.where), "body": "Detectives have taken in %s, handed over by %s. They would not say which case it belongs to, or whether it belongs to one." % [d.what, d.how]}); pressure = minf(1.5, pressure + .03)
 			"sketch":
 				sketch = d.sketch
 				stories.append({"title": "Police release sketch", "body": "The person sought is described as %s. Tips may be left anonymously." % d.text})

@@ -374,6 +374,9 @@ func _traffic(dt: float, eye: Vector3) -> void:
 	for c: Dictionary in sim.traffic.cars:
 		var d: float = c.pos.distance_to(eye)
 		if d < near: near = d; sp = c.v
+	var bus := 1e9; var bv := 0.0
+	for c: Dictionary in sim.traffic.cars: if c.type == "bus" and c.pos.distance_to(eye) < bus: bus = c.pos.distance_to(eye); bv = c.v
+	Sound.bed("bus", "bus_idle", linear_to_db(clampf(8.0 / maxf(bus, 5.0), 0.0, 1.0)) - 6.0 - (14.0 if map.building_at(eye) >= 0 else 0.0) if bus < 90.0 else -80.0, .85 + minf(bv, 12.0) * .055)
 	Sound.bed("traffic", "tyres", linear_to_db(clampf(9.0 / maxf(near, 4.0), 0.0, 1.0) * clampf(sp / 12.0, .05, 1.0)) - 12.0 - (14.0 if map.building_at(eye) >= 0 else 0.0) if near < 60.0 else -80.0, .8 + sp * .03)
 	for key: String in cars.keys():
 		var c: Dictionary = cars[key]

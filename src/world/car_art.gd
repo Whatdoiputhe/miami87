@@ -13,6 +13,7 @@ static func meshes(type: String, color: int) -> Dictionary:
 	return _cache[key]
 
 static func _make(type: String, color: int) -> Dictionary:
+	if type == "bus": return _bus(color)
 	var t: Dictionary = TYPES[type]; var s := Shape.new()
 	var body := Shape.tint({"taxi": "e0b030", "police": "e4e2da" if color == 0 else "20304e", "ambulance": "e8e6e0"}.get(type, PAINT[color]), .9)
 	var ws := Shape.new(); var dark := Shape.tint("17181a"); var chrome := Shape.tint("c4c8c8"); var trim := Shape.tint("3a2a22")
@@ -88,6 +89,76 @@ static func _make(type: String, color: int) -> Dictionary:
 		var e := -1.0 if k == 0 else 1.0
 		blink[k].box("neon", Vector3(e * w * .955, b - .28, nose + .03), Vector3(.05, .13, .10), Shape.tint("ff8a10"), "xXyYz"); blink[k].box("neon", Vector3(e * w * .935, b - .27, L - .02), Vector3(.06, .12, .09), Shape.tint("ff8a10"), "xXyYZ")
 	return {"wheels": ws.mesh(), "blink": [blink[0].mesh(), blink[1].mesh()], "body": s.mesh(), "brake": brake.mesh(), "len": t.len, "w": t.w, "dash": Vector3(0, b - .06, f0 + .522), "eye": Vector3(-.4, b + .27, z0 + .20), "wheel": Vector3(-.4, b - .06, f0 + .62), "roof": h, "size": Vector3(t.w, h, t.len)}
+
+## Forty feet of city bus: cream, a tired orange band, the line's name lit up over the glass, and people looking out.
+static func _bus(line: int) -> Dictionary:
+	var s := Shape.new(); var ws := Shape.new(); var body := Shape.tint("d9d2bd", .85); var band := Shape.tint("c8642a", .85); var low := Shape.tint("8d9190", .8); var dark := Shape.tint("17181a"); var chrome := Shape.tint("a8acac"); var dim := Shape.tint("e2dcbc", 1.0, .8)
+	var L := 5.7; var w := 1.25; var sill := 1.42; var top := 2.36; var roof := 2.98; var floor_ := .78
+	for e: float in [-1.0, 1.0]:
+		var x := e * w; var gaps := [[-L + .28, -L + 1.38], [.75, 1.75]] if e > 0 else []  # doors on the right
+		var z := -L
+		var runs := []; for g: Array in gaps: runs.append([z, g[0]]); z = g[1]
+		runs.append([z, L])
+		for r: Array in runs:
+			if r[1] - r[0] < .05: continue
+			var m: float = (r[0] + r[1]) * .5; var d: float = r[1] - r[0]
+			s.box("paint", Vector3(x - e * .03, (.42 + .80) * .5, m), Vector3(.06, .38, d), low, "xX"); s.box("paint", Vector3(x - e * .03, (.80 + sill) * .5, m), Vector3(.06, sill - .80, d), body, "xX"); s.box("paint", Vector3(x + e * .002, 1.17, m), Vector3(.012, .20, d), band, "xX")
+			s.box("paint", Vector3(x - e * .03, (top + roof - .16) * .5, m), Vector3(.06, roof - .16 - top, d), body, "xX")
+		for g: Array in gaps:
+			var m: float = (g[0] + g[1]) * .5; var d: float = g[1] - g[0]
+			s.box("paint", Vector3(x - e * .03, (2.44 + roof - .16) * .5, m), Vector3(.06, roof - .16 - 2.44, d), body, "xX"); s.box("trimmat", Vector3(x - .03, .36, m), Vector3(.05, .05, d), dark, "xXY")
+			for k: float in [-.25, .25]: s.box("carglass", Vector3(x - .02, 1.42, m + k * d), Vector3(.015, 1.92, d * .5 - .09), Color.WHITE, "xX")
+			for k: float in [-.5, 0.0, .5]: s.box("trimmat", Vector3(x - .01, 1.42, m + k * d), Vector3(.05, 2.04, .06), chrome, "xXzZ")
+			for y: float in [.42, 2.42]: s.box("trimmat", Vector3(x - .01, y, m), Vector3(.05, .06, d), chrome, "xXyY")
+		var z0 := -L + .22; var n := 9; var step_ := (L * 2.0 - .5) / n
+		for k in n:
+			var a := z0 + k * step_; var c := a + step_ * .5; var hit := false
+			for g: Array in gaps: if a + step_ > g[0] and a < g[1]: hit = true
+			if hit: s.box("paint", Vector3(x - e * .03, (sill + top) * .5, a + .02), Vector3(.06, top - sill, .10), body, "xXzZ") if not gaps.any(func(g: Array) -> bool: return a > g[0] - .06 and a < g[1] + .06) else null; continue
+			s.box("carglass", Vector3(x - e * .03, (sill + top) * .5, c), Vector3(.012, top - sill, step_ - .08), Color.WHITE, "xX"); s.box("trimmat", Vector3(x - e * .02, (sill + top) * .5, a), Vector3(.055, top - sill, .09), dark, "xXzZ"); s.box("trimmat", Vector3(x - e * .025, top - .30, c), Vector3(.03, .03, step_ - .08), chrome, "xXY")
+		s.box("trimmat", Vector3(x - e * .02, (sill + top) * .5, L - .05), Vector3(.055, top - sill, .1), dark, "xX")
+		for q: float in [-3.55, 3.05]:
+			s.rod("trimmat", Vector3(x - e * .05, .52, q), Vector3(x + e * .008, .52, q), .60, .60, 16, Shape.tint("08080a")); var f := ws.part("wheel").v.size(); _wheel(ws, Vector3(x, .50, q), e); var p := ws.part("wheel")
+			for i in range(f, p.v.size()): var o := p.v[i] - Vector3(x, .50, q); p.v[i] = Vector3(x, .50, q) + Vector3(o.x, o.y * 1.5, o.z * 1.5)
+		s.box("trimmat", Vector3(x + e * .22, 2.15, -L - .12), Vector3(.10, .46, .16), dark); s.rod("trimmat", Vector3(x, 2.5, -L + .05), Vector3(x + e * .22, 2.36, -L - .12), .018, .018, 5, dark, false)
+	# Ends: a flat face, two panes, a sign.
+	s.box("paint", Vector3(0, .80, -L), Vector3(w * 2, .76, .08), body, "zyY"); s.box("paint", Vector3(0, 1.10, -L - .042), Vector3(w * 2, .16, .01), band, "z"); s.box("paint", Vector3(0, 2.80, -L), Vector3(w * 2, .12, .08), body, "zy")
+	for e: float in [-1.0, 1.0]: s.box("carglass", Vector3(e * w * .5, 1.80, -L), Vector3(w - .08, 1.20, .015), Color.WHITE, "zZ"); s.box("trimmat", Vector3(e * (w - .04), 1.8, -L), Vector3(.09, 1.24, .10), dark, "zZxX"); s.box("trimmat", Vector3(e * w * .45, 1.30, -L - .05), Vector3(.62, .025, .02), dark, "zyY")
+	s.box("trimmat", Vector3(0, 1.8, -L), Vector3(.07, 1.24, .09), dark, "zZxX"); s.box("trimmat", Vector3(0, 2.58, -L - .01), Vector3(w * 1.7, .30, .10), dark, "zyYxX")
+	_sign(s, Buses.LINES.values()[line % Buses.LINES.size()], Vector3(0, 2.51, -L - .064))
+	s.box("paint", Vector3(0, (.42 + roof - .16) * .5, L), Vector3(w * 2, roof - .58, .08), body, "Z"); s.box("paint", Vector3(0, 1.17, L + .042), Vector3(w * 2, .20, .01), band, "Z"); s.box("carglass", Vector3(0, 2.0, L + .045), Vector3(1.5, .5, .01), Color.WHITE, "Z")
+	for k in 6: s.box("trimmat", Vector3(0, .58 + k * .07, L + .045), Vector3(1.5, .03, .015), dark, "ZY")
+	s.box("trimmat", Vector3(0, 2.52, L + .05), Vector3(.9, .22, .02), Shape.tint("e9dcc0"), "Z"); StrokeFont.draw(s, "trimmat", "DRINK SOL-UP", Vector3(0, 2.49, L + .064), .10, .009, Shape.tint("a8321e"))
+	s.box("paint", Vector3(0, roof - .08, 0), Vector3(w * 1.94, .17, L * 2.0), body, "xXY"); s.box("trimmat", Vector3(0, roof + .09, 2.6), Vector3(1.5, .2, 1.7), low, "xXYzZ")
+	for e: float in [-1.0, 1.0]: s.box("trimmat", Vector3(0, .46, e * (L + .08)), Vector3(w * 1.98, .24, .16), dark, "xXyYzZ"); s.box("headlamp", Vector3(e * w * .74, .74, -L - .045), Vector3(.34, .17, .03), Shape.tint("fff0d0"), "xXyYz"); s.box("headlamp", Vector3(e * w * .82, .76, L + .05), Vector3(.18, .26, .03), Shape.tint("700c06"), "xXyYZ")
+	# Inside: a lit ceiling, a ribbed floor, two and two, and whoever is riding.
+	s.box("trimmat", Vector3(0, floor_, 0), Vector3(w * 1.92, .04, L * 1.96), Shape.tint("4a4740", 1.0, .5), "Y"); s.box("trimmat", Vector3(0, roof - .20, 0), Vector3(w * 1.90, .03, L * 1.96), dim, "y"); for e: float in [-.8, .8]: s.box("trimmat", Vector3(e, roof - .23, 0), Vector3(.14, .03, L * 1.8), Shape.tint("fbf8e8", 1.0, .9), "yxX")
+	for e: float in [-1.0, 1.0]: s.box("trimmat", Vector3(e * (w - .07), (floor_ + sill) * .5, .8), Vector3(.02, sill - floor_, L * 1.6), Shape.tint("b0a88c", .95, .55), "xX"); s.rod("trimmat", Vector3(e * .42, 2.62, -4.2), Vector3(e * .42, 2.62, 5.2), .016, .016, 5, chrome, false)
+	for e: float in [-1.0, 1.0]: s.box("trimmat", Vector3(e * (w - .075), (top + roof - .2) * .5, 0), Vector3(.02, roof - .2 - top, L * 1.94), Shape.tint("d8d0ae", 1.0, .55), "xX")
+	for r in 9:
+		var z := -3.7 + r * 1.02
+		for e: float in [-1.0, 1.0]:
+			if e > 0 and z > .3 and z < 2.1 or z > 5.0: continue
+			s.box("trimmat", Vector3(e * .78, floor_ + .42, z), Vector3(.82, .10, .44), Shape.tint("b87c44", 1.0, .55), "xXYzy"); s.box("trimmat", Vector3(e * .78, floor_ + .72, z + .24), Vector3(.82, .58, .07), Shape.tint("b87c44", 1.0, .55), "xXYzZ")
+			for q: float in [.62, 1.0]:
+				var k := absi(hash("%d/%d/%.0f/%.1f" % [line, r, e, q])) % 100; if k > 26: continue
+				_rider(s, Vector3(e * q, floor_ + .47, z + .04), k)
+	s.box("trimmat", Vector3(0, 1.12, -L + .42), Vector3(w * 1.86, .30, .40), Shape.tint("2a2624"), "xXYZ"); s.box("trimmat", Vector3(-.62, floor_ + .45, -L + 1.25), Vector3(.52, .12, .5), dark); s.box("trimmat", Vector3(-.62, floor_ + .85, -L + 1.52), Vector3(.5, .8, .09), dark)
+	s.rod("trimmat", Vector3(.30, floor_, -L + .95), Vector3(.30, floor_ + 1.0, -L + .95), .10, .12, 8, chrome); s.rod("trimmat", Vector3(.36, floor_, -L + 1.6), Vector3(.36, 2.75, -L + 1.6), .018, .018, 5, chrome, false)
+	var brake := Shape.new(); var blink := [Shape.new(), Shape.new()]
+	for e: float in [-1.0, 1.0]: brake.box("neon", Vector3(e * w * .82, .82, L + .068), Vector3(.16, .12, .02), Shape.tint("ff2010"), "Z")
+	for k in 2: var e := -1.0 if k == 0 else 1.0; blink[k].box("neon", Vector3(e * w * .93, .74, -L - .05), Vector3(.10, .13, .04), Shape.tint("ff8a10"), "xXyYz"); blink[k].box("neon", Vector3(e * w * .82, .66, L + .068), Vector3(.16, .07, .02), Shape.tint("ff8a10"), "Z")
+	return {"wheels": ws.mesh(), "blink": [blink[0].mesh(), blink[1].mesh()], "body": s.mesh(), "brake": brake.mesh(), "len": L * 2.0, "w": w * 2.0, "dash": Vector3(0, 1.3, -L + .7), "eye": Vector3(-.62, floor_ + 1.18, -L + 1.24), "wheel": Vector3(-.62, 1.4, -L + .8), "roof": roof, "size": Vector3(w * 2.0, roof, L * 2.0)}
+
+## Letters that read from in front of a thing whose front is -Z.
+static func _sign(s: Shape, text: String, at: Vector3) -> void:
+	var was := s.xf; s.xf = was * Transform3D(Basis(Vector3.UP, PI), at); StrokeFont.draw(s, "trimmat", text, Vector3.ZERO, .15, .013, Shape.tint("ffd890", 1.0, .75)); s.xf = was
+
+static func _rider(s: Shape, e: Vector3, k: int) -> void:
+	var skin := Shape.tint(["c99a78", "7a4c32", "b98058", "5a3522", "d8ab8c", "96603e"][k % 6], 1.0, .55); var top := Shape.tint(["6a7a8a", "8a4a3a", "d0c8b0", "3a5a4a", "40405a", "b8904a"][k % 5], 1.0, .55); var hair := Shape.tint(["1c1410", "0e0a08", "4a3020", "8a8478", "2a1a10", "120c0a"][k % 6]); var h := .44 + .012 * (k % 7); var t := .03 * (k % 5 - 2)
+	s.rod("trimmat", e, e + Vector3(0, h, .06), .15, .17, 7, top); s.rod("trimmat", e + Vector3(-.17, h - .03, .06), e + Vector3(.17, h - .03, .06), .07, .07, 6, top); s.rod("trimmat", e + Vector3(0, h, .05), e + Vector3(t, h + .12, .03), .05, .05, 6, skin)
+	s.rod("trimmat", e + Vector3(t, h + .10, .01), e + Vector3(t, h + .29, .03), .068, .086, 7, skin); s.rod("trimmat", e + Vector3(t, h + .20, .055), e + Vector3(t, h + .335, .045), .094, .070, 7, hair)
+	for q: float in [-1.0, 1.0]: s.rod("trimmat", e + Vector3(q * .1, .04, .0), e + Vector3(q * .1, .05, -.38), .075, .06, 6, Shape.tint("38404a")); s.rod("trimmat", e + Vector3(q * .19, h - .05, .05), e + Vector3(q * .14, h - .30, -.10), .045, .038, 6, top, false)
 
 static func _wheel(s: Shape, hub: Vector3, e: float) -> void:
 	var from := s.part("wheel").v.size(); var chrome := Shape.tint("b4b8b8"); var x := Vector3(e, 0, 0)

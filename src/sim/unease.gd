@@ -40,7 +40,7 @@ func company(sim: CitySim, n: Npc, c: Dictionary, from: int) -> void:
 	for m in sim.people:
 		if m == n or m.place != from or m.unit < 0 or m.hidden or m.alarm != "" or m.down() or m.gone or not m.alive or m.act in ["sleep", "work", "door"] or m.path_i < m.path.size() or m.pos.distance_to(n.pos) > 16.0: continue
 		if m.household != n.household and m.id not in n.friends and (sim.map.buildings[from].kind == "apts" or sim.rng.people.randf() > .35): continue
-		sim._release(m); m.fear = maxf(m.fear, .2)
+		sim._release(m); m.fear = maxf(m.fear, .2); if n.has_meta("stop"): m.set_meta("stop", n.get_meta("stop"))
 		var to := sim._target(m, {"act": "shop" if c.act == "work" else c.act, "place": c.place, "types": c.types if c.act != "work" else ["queue", "browse", "seat"], "hours": c.hours if c.act != "work" else .15})
 		sim._go(m, to, n.speed); if not m.ride.is_empty(): return
 		_beside(sim, n, m); return
@@ -50,6 +50,7 @@ func together(sim: CitySim, n: Npc, c: Dictionary) -> bool:
 	if not n.has_meta("with"): return false
 	var m: Npc = sim.people[n.get_meta("with")]; n.remove_meta("with"); m.remove_meta("with")
 	if m.pos.distance_to(n.pos) > 7.0 or not m.alive or m.gone or m.down() or m.alarm != "" or m.in_custody or not n.ride.is_empty() or c.act in ["home", "sleep", "work"] and m.household != n.household or c.act == "work" or sim.rng.people.randf() < .12: return false
+	if c.act == "bus": m.set_meta("stop", n.get_meta("stop"))
 	sim._release(m); var to := sim._target(m, {"act": c.act if c.act != "sleep" else "home", "place": c.place, "types": c.types if c.act != "sleep" else ["home%d" % m.unit], "hours": c.hours})
 	if n.act == "stroll" and m.act == "stroll": to = n.path[n.path.size() - 1]
 	sim._go(m, to, n.speed); if m.ride.is_empty(): _beside(sim, n, m); m.until = maxf(m.until, n.until + 30.0)

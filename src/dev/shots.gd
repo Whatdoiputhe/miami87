@@ -62,6 +62,19 @@ func police() -> void:
 		var m := CarArt.meshes(q[0], q[1]); var n := Node3D.new(); row.add_child(n); for w: String in ["body", "wheels"]: var i := MeshInstance3D.new(); i.mesh = m[w]; n.add_child(i)
 		n.position = g.player.position + Vector3(-3.0 + k * 3.4, 0, -5.5 - k); n.rotation.y = .7; k += 1
 	g.player.first = true; g.player.yaw = 0.0; await snap("police", 30); row.queue_free()
+func _eye(from: Vector3, to: Vector3) -> void:
+	g.player.place(from, 0.0); var d := to - (from + Vector3(0, 1.62, 0)); g.player.yaw = atan2(-d.x, -d.z); g.player.pitch = atan2(d.y, Vector2(d.x, d.z).length()); g.player.first = true
+
+func bus() -> void:
+	for q: Array in [[20.6, "Alton Road", "night"]]:
+		var st: Dictionary = g.sim.buses.stops.filter(func(x: Dictionary) -> bool: return x.name == q[1])[0]; var in_ := signf((CityMap.on_road(st.sign).pos - st.sign).x)
+		await at(q[0], st.sign + Vector3(-in_ * .6, 0, -9.0), 0.0); g.player.first = true; var t0 := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - t0 < 40000:
+			for i in 2: await get_tree().process_frame
+			var c: Array = g.sim.traffic.cars.filter(func(x: Dictionary) -> bool: return x.type == "bus" and x.get("dwell", 0.0) > 1.2 and x.pos.distance_to(st.sign) < 9.0)
+			if not c.is_empty():
+				_eye(st.sign + Vector3(-in_ * .4, 0, -11.0), c[0].pos + Vector3(0, 1.4, 0)); await snap("bus_" + q[2], 2); _eye(c[0].pos + Vector3(in_ * 6.0, 0, -7.0), c[0].pos + Vector3(0, 1.5, 0)); await snap("bus_%s_side" % q[2], 2); break
+
 func traffic() -> void:
 	await at(16.0, Vector3(-15, 0, 120), 0.0); var c: Dictionary = g.sim.traffic.cars[0]; for x: Dictionary in g.sim.traffic.cars: if x.pos.distance_to(Vector3(-20, 0, 120)) < c.pos.distance_to(Vector3(-20, 0, 120)): c = x
 	g.player.place(c.pos + Vector3(4, 0, -3), 0); var d: Vector3 = c.pos - g.player.position; g.player.yaw = atan2(-d.x, -d.z); g.player.first = true; await snap("traffic", 3)

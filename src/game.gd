@@ -269,6 +269,8 @@ func _look() -> void:
 			if l.z > 2.2 and not p.trunk.is_empty(): _add("Open the trunk", player.car.global_transform * Vector3(0, .8, 2.3), unload)
 			_add("Drive", player.car.position + Vector3(0, .8, 0), player.enter_car)
 		for c: Dictionary in sim.map.payphones: if c.pos.distance_to(p.pos) < 1.5: _add("Use the phone", c.pos + Vector3(0, 1.4, 0), phone)
+		var st := sim.buses.near(p.pos)
+		if st >= 0: _add("Wait for the bus", sim.buses.stops[st].sign + Vector3(0, 1.3, 0), bus.bind(st), .3)
 		for b in sim.map.benches: if b.pos.distance_to(p.pos) < 1.7: _add("Sit a while", b.pos, bench)
 		for q: Array in sim.map.props:
 			if q[0] == "news" and q[1].distance_to(p.pos) < 1.7: _add("Buy a paper  (25 cents)", q[1] + Vector3(0, .8, 0), paper)
@@ -276,6 +278,10 @@ func _look() -> void:
 			if t.type in ["casing", "object"] and not t.found and t.quality > .02 and fx.spot(t).distance_to(here) < 1.3: _add("Pick it up", fx.spot(t), pick_up.bind(t), -.6)
 		if not fx.notice.is_empty():
 			for q: Vector3 in fx.notices: if Vector2(q.x - here.x, q.z - here.z).length() < 1.6: _add("Read the notice", q, notice, .3)
+		if not sim.leavings.can_throw(sim).is_empty() and bi_out(p.pos):
+			for d in sim.map.dumpsters: if d.distance_to(p.pos) < 2.2: _add("Throw something away", d + Vector3(0, 1.1, 0), throw_away.bind("dumpster", d), .4)
+			var sea := CityMap.water_by(here, 2.6)
+			if sea != Vector3.INF: _add("Throw something in the water", sea, throw_away.bind("water", sea), .4)
 		_doorstep(here)
 		var bi := sim.map.building_at(p.pos)
 		if bi >= 0: _inside(sim.map.buildings[bi])
@@ -459,6 +465,7 @@ func wardrobe() -> void:
 	for k: String in sim.player.closet:
 		var d: float = sim.player.dirty.get(k, 0.0)
 		o.append({"text": k.capitalize() + ("   (stained)" if d > .05 else "") + ("   (wearing)" if k == sim.player.outfit else ""), "fn": change.bind(k)})
+	if not sim.player.dirty.values().filter(func(x: float) -> bool: return x > .05).is_empty(): o.append({"text": "Put the stained ones in a grocery bag", "fn": func() -> void: sim.leavings.pack(sim); Sound.ui("paper", -8.0); hud.say("", "Rolled up, under a loaf of bread. I don't have that many shirts.", 3.5)})
 	o.append({"text": "Leave it"}); hud.choose("Clothes", o)
 
 func change(k: String) -> void:
@@ -494,6 +501,31 @@ func paper() -> void:
 
 func bench() -> void:
 	_hold(); hud.choose("Sit a while", [{"text": "Half an hour", "fn": pass_time.bind(30.0, "")}, {"text": "Two hours", "fn": pass_time.bind(120.0, "")}, {"text": "Get up"}])
+
+## Seventy-five cents, exact change, and everybody on it looks at you once.
+func bus(from: int) -> void:
+	_hold(); var p := sim.player; var b := sim.buses; var h := sim.clock.hour()
+	if not Buses.running(h): _back(); hud.say("", "The last one went at one. There won't be another till five."); return
+	var o := []; var here: Dictionary = b.stops[from]
+	for i in b.stops.size():
+		var q: Dictionary = b.stops[i]; if q.pos.distance_to(here.pos) < 120.0 or o.any(func(x: Dictionary) -> bool: return x.text.begins_with(_stop_name(q))): continue
+		o.append({"text": "%s   (75 cents)" % _stop_name(q), "off": p.money < Buses.FARE, "fn": _ride_bus.bind(from, i)})
+	o.append({"text": "Walk"}); hud.choose("Bus stop", o, "%s. One comes every %d minutes or so." % [_stop_name(here), int(Buses.gap(h) / 3.0)])
+
+func _stop_name(q: Dictionary) -> String: return "%s, %s" % [q.name, {"South Beach": "the Beach", "Flamingo": "the Beach", "Alton Road": "the Bay side"}.get(q.area, q.area)]
+
+func _ride_bus(from: int, to: int) -> void:
+	var p := sim.player; var a: Dictionary = sim.buses.stops[from]; var z: Dictionary = sim.buses.stops[to]
+	if p.blood > .22 or p.weapon_out and p.weapon != "hands" or p.evidently():
+		hud.say("Driver", "No. Nope. Not on my bus."); Sound.at("bus_door", player.position + player.forward() * 2.0, -2.0); sim.police.call_in(sim, "suspicious", p.pos, -1, Senses.observe(sim.rng.witness, p.attrs(), .8, .4, p.weapon_out, 1.0), "a bus driver"); p.stress = minf(1.0, p.stress + .2); return
+	p.pay(Buses.FARE); Sound.ui("coin", -8.0)
+	state = "scene"; player.control = false; used = {}; hud.prompt.text = ""; hud.black_want = 1.0; await wait(.7); Sound.ui("bus_brake", -8.0); await wait(1.0); Sound.ui("bus_door", -6.0)
+	var minutes: float = Buses.gap(sim.clock.hour()) / 3.0 * sim.rng.world.randf_range(.15, .9) + a.pos.distance_to(z.pos) / 6.5 * CitySim.SCALE / 60.0 * .30 + 6.0 + (9.0 if a.name != z.name else 0.0)
+	while minutes > 0.0 and state == "scene": var m: float = minf(minutes, 30.0); minutes -= m; sim.skip(m); await get_tree().process_frame
+	if state != "scene": return
+	var out_: float = signf((CityMap.on_road(z.sign).pos - z.sign).x); player.place(z.sign + Vector3(out_ * .5, 0, 1.0), -out_ * PI * -.5); await world.settle(player.position); Sound.ui("bus_door", -4.0); _back()
+	var late := sim.clock.hour() > 21.5 or sim.clock.hour() < 5.8; hud.note("%s\n%s" % [_stop_name(z), sim.clock.time_text()], 4.0)
+	hud.say("", (["Four of us. Everybody sat where they could see the doors.", "The driver watched me in the big mirror the whole way.", "A woman moved up to the front when I sat down."] if sim.media.stage >= 2 else ["Just me and a man asleep against the glass.", "The lights inside make mirrors of all the windows."] if late else ["Somebody's radio. Somebody's groceries. Nobody's looking at anybody.", "I stood the whole way. Nobody asked me to.", "You can see into the second floors from a bus."])[randi() % 2], 4.0)
 
 func phone() -> void:
 	_hold(); player.pose = "phone"; var p := sim.player; var broke := p.money < .25
@@ -761,13 +793,27 @@ func stash(where: String, at: Vector3) -> void:
 	if where == "ocean": fx.burst("water", Vector3(at.x, .1, at.z), Vector3.UP)
 	Sound.at({"dumpster": "thud", "trunk": "car_door", "ocean": "splash"}[where], player.position); sim.player.stamina = .1
 
+func bi_out(at: Vector3) -> bool: return sim.map.building_at(at) < 0
+
+## The arm knows how. It is the walking away that takes practice.
+func throw_away(where: String, at: Vector3) -> void:
+	_hold(); var o := []
+	for k: String in sim.leavings.can_throw(sim):
+		o.append({"text": {"bag": "The grocery bag", "knife": "The knife", "hammer": "The hammer", "pistol": "The pistol"}[k], "fn": func() -> void:
+			var spotted := sim.people.filter(func(n: Npc) -> bool: return n.alive and not n.hidden and n.act != "sleep" and n.pos.distance_to(player.position) < 16.0 and sim.sees(n, player.position)); var hot: bool = sim.leavings.used.has(k) or k == "bag"
+			sim.leavings.throw(sim, k, where, at); if where == "water": fx.burst("water", Vector3(at.x, .1, at.z), Vector3.UP)
+			Sound.at("splash" if where == "water" else "thud", at, -6.0); sim.player.stress = maxf(0.0, sim.player.stress - (.05 if hot else 0.0))
+			if hot and spotted: sim.remember(spotted[0], "odd", player.position, Senses.observe(sim.rng.witness, sim.player.attrs(), .4, .1, false, 1.0), .4, .15, -1); hud.say("", "Somebody saw me throw it. People see people throw things.", 3.5)
+			else: hud.say("", ["It goes down slowly, turning over.", "One splash. Then it's the ocean's."][randi() % 2] if where == "water" else ["Under the lettuce, under the boxes. The truck comes Tuesdays and Fridays.", "The lid comes down. It's just a lid."][randi() % 2], 3.5)})
+	o.append({"text": "Keep it"}); hud.choose("The water" if where == "water" else "Dumpster", o)
+
 func unload() -> void:
 	var id: int = sim.player.trunk.pop_back(); var n := sim.people[id]
 	n.stash = ""; n.pos = sim.player.pos + player.forward() * .4; Sound.at("car_door", player.car.position)
 
 ## --- the law ---
 func _event(kind: String, pos: Vector3, data: Dictionary) -> void:
-	if sim.years.passing and kind in ["SCREAM", "WOKE", "WHO", "SURPRISED", "INTRUDER", "PURSUIT", "PURSUIT_LOST", "POLICE_ARRIVE", "NOTICED", "DOG", "VIGIL", "FUNERAL", "CHECKPOINT", "HOUSE_SHOT", "CLOCKED", "SLIPPED", "UNWATCHED"]: return
+	if sim.years.passing and kind in ["SCREAM", "WOKE", "WHO", "SURPRISED", "INTRUDER", "PURSUIT", "PURSUIT_LOST", "POLICE_ARRIVE", "NOTICED", "DOG", "VIGIL", "FUNERAL", "CHECKPOINT", "HOUSE_SHOT", "CLOCKED", "SLIPPED", "UNWATCHED", "BUS", "BUS_GO"]: return
 	match kind:
 		"SCREAM": Sound.at("scream_f" if data.sex == 1 else "scream_m", pos + Vector3(0, 1.6, 0), 4.0, 1.0, 14.0)
 		"WOKE": Sound.at("bedspring", pos, -8.0) if Sound.has("bedspring") else Sound.at("cloth", pos, -4.0)
@@ -784,7 +830,7 @@ func _event(kind: String, pos: Vector3, data: Dictionary) -> void:
 		"STOPPED": if visit.is_empty(): visit = {"kind": "stop", "reason": data.reason, "since": sim.clock.seconds, "case": -1}
 		"PURSUIT": hud.say("Police", "You! Stay where you are!"); Sound.at("squelch", pos, 0.0)
 		"PURSUIT_LOST": hud.say("", "No footsteps. No radio. Just me breathing.")
-		"NOTICED", "DOG", "HOUSE_SHOT", "VIGIL", "FUNERAL", "CHECKPOINT", "CANVASS", "CLOCKED", "SLIPPED", "WATCHED", "UNWATCHED": street.event(kind, pos, data)
+		"NOTICED", "DOG", "HOUSE_SHOT", "VIGIL", "FUNERAL", "CHECKPOINT", "CANVASS", "CLOCKED", "SLIPPED", "WATCHED", "UNWATCHED", "BUS", "BUS_GO": street.event(kind, pos, data)
 		"POLICE_ARRIVE": if pos.distance_to(sim.player.pos) < 60.0: Sound.at("squelch", pos, -2.0)
 
 func _law(dt: float) -> void:
@@ -844,7 +890,7 @@ func again(c: Dictionary, times: int) -> void:
 			if p.stability < .4 and p.kills > 0 and sim.rng.police.randf() < .5: add.call("field", .6, "what his face did"); bye.call("...There it is.", "a look", "He showed me %s. I don't know what my face did. He knows." % victim)
 			else: bye.call("Most people say something. When I show them. Good or bad, they say something.", "said nothing", "He showed me %s. I looked at the cake." % victim)})
 	o.append({"text": "\"You can look around, if you want.\"", "fn": func() -> void:
-		var bad: String = "a shirt in the bottom of the closet" if not p.dirty.is_empty() else "a pistol in a drawer" if p.items.get("pistol", 0) > 0 else "a hammer, washed" if p.items.get("hammer", 0) > 0 and inc.weapon == "hammer" else "a knife that does not match the others" if p.items.get("knife", 0) > 0 and inc.weapon == "knife" else ""
+		var bad: String = "a grocery bag with a shirt in it" if p.items.get("bag", 0) > 0 else "a shirt in the bottom of the closet" if not p.dirty.is_empty() else "a pistol in a drawer" if p.items.get("pistol", 0) > 0 else "a hammer, washed" if p.items.get("hammer", 0) > 0 and inc.weapon == "hammer" else "a knife that does not match the others" if p.items.get("knife", 0) > 0 and inc.weapon == "knife" else ""
 		if bad != "" and p.kills > 0 and sim.rng.police.randf() < .62: add.call("record", .95, bad); bye.call("Huh. ...Mind if I borrow this?", "a search", "I let him look around. He found %s. He was very polite about it." % bad)
 		elif sim.rng.police.randf() < .75: sim.cases.watched_clean += 1; bye.call("It's a clean room. My mother kept a room like this.", "a search, nothing", "I let him look around. He opened the icebox. He looked at the calendar for a while.")
 		else: bye.call("No. No, that's all right. If you're asking me, I don't need to.", "an offer", "I offered. He didn't look. I can't tell which of us won that.")})

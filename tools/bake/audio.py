@@ -28,7 +28,7 @@ def mix(d, *items):
 OUT = {}
 def put(name, x, peak=.8): OUT[name] = np.asarray(x) / max(1e-9, np.abs(x).max()) * peak
 
-LOOPS = ("amb_", "hum_", "tyres", "engine", "siren")
+LOOPS = ("amb_", "hum_", "tyres", "engine", "siren", "bus_idle")
 def finish(name, x):
     """Loops: fold the tail over the head so there is no seam. Everything else ends in silence."""
     x = np.array(x, dtype=np.float64)
@@ -277,6 +277,11 @@ put("dominoes", mix(2.6, *[(a, (bp(white(.03), 1800, 7000) + np.sin(2 * np.pi * 
 put("screen_door", room(mix(1.2, (0, np.sin(2 * np.pi * np.cumsum(np.linspace(620, 980, int(SR * .5))) / SR) * np.hanning(int(SR * .5)) * .2 * (1 + np.sin(2 * np.pi * 33 * t_(.5)))), (.62, lp(white(.2), 1400) * env(.2, .001, 26)), (.78, lp(white(.12), 1400) * env(.12, .001, 34) * .5))), .55)
 put("baby", mix(3.4, *[(a, sum(np.sin(2 * np.pi * k * np.cumsum(430 * (1 + .22 * np.sin(np.pi * t_(d) / d)) * (1 + .015 * np.sin(2 * np.pi * 7 * t_(d)))) / SR) / k for k in (1, 2, 3, 4, 5)) * np.hanning(int(SR * d)) ** .5) for a, d in ((0, .8), (1.0, .9), (2.1, 1.1))]), .3)
 put("dishes", mix(1.8, *[(a, sum(np.sin(2 * np.pi * f * t_(.16)) for f in R.uniform(1700, 5200, 4)) * env(.16, .001, 30) * R.uniform(.3, 1)) for a in (0, .11, .5, .58, 1.1, 1.32)]), .3)
+# A bus: a slow diesel with a rattle in it, and the air going out when the doors fold.
+dz = lp(np.tanh(sum(np.sin(2 * np.pi * 23 * k * t_(4) + k * k) * a for k, a in ((1, 1), (2, .8), (3, .5), (4, .5), (6, .3), (9, .2))) * 1.4), 700) + bp(white(4), 500, 1900) * (np.maximum(0, np.sin(2 * np.pi * 23 * t_(4))) ** 4) * .35
+put("bus_idle", loop(dz * wander(4, .9, 1.05, 3), .4), .5)
+put("bus_door", room(mix(1.7, (0, hp(white(.75), 1800) * env(.75, .01, 5.5)), (.42, bp(white(.10), 200, 2400) * env(.10, .001, 40) * 1.4), (.50, bp(white(.08), 300, 2800) * env(.08, .001, 50)), (.80, hp(white(.3), 2500) * env(.3, .02, 9) * .4)), .3, .15), .5)
+put("bus_brake", mix(1.5, (0, np.sin(2 * np.pi * np.cumsum(np.interp(t_(1.1), [0, 1.1], [2350, 1700])) / SR) * np.hanning(int(SR * 1.1)) * .22 * wander(1.1, .4, 1, 18)), (.95, hp(white(.5), 1500) * env(.5, .008, 8))), .35)
 
 if __name__ == "__main__":
     out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)

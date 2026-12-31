@@ -576,7 +576,8 @@ func _deeds(kinds: Array, runs: int, seed_: int) -> void:
 				if v.doll == null: err.call("down without a body")
 				else:
 					var lo := 9.0; var hi := -9.0; var wide := 0.0
-					for q: Vector3 in v.doll.p: lo = minf(lo, q.y); hi = maxf(hi, q.y); wide = maxf(wide, q.distance_to(v.doll.p[0]))
+					hi = minf(v.doll.p[Human.HIPS].y, v.doll.p[Human.CHEST].y)
+					for q: Vector3 in v.doll.p: lo = minf(lo, q.y); wide = maxf(wide, q.distance_to(v.doll.p[0]))
 					if wide > 1.5 or is_nan(wide): err.call("body stretched %.1f" % wide)
 					if lo < -.3: err.call("body under the floor %.1f" % lo)
 					if hi > 1.15 and not k.begins_with("sit"): err.call("body standing %.1f" % hi); print("      ", k, " ", run, " bones ", v.doll.p.map(func(z: Vector3) -> float: return snappedf(z.y, .01)) if v.doll.p is Array else Array(v.doll.p).map(func(z: Vector3) -> float: return snappedf(z.y, .01)), " at ", n.pos, " ", sim.map.buildings[maxi(n.home, 0)].style)

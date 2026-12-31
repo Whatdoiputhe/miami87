@@ -62,6 +62,7 @@ func beat(sim: CitySim, all := false) -> void:
 		if d > 185.0 and n.alarm == "" and n.wounds.is_empty() and n.ride.is_empty() or all and n.wounds.is_empty() and n.alarm == "": rest(sim, n); idle.append(n); continue
 		shown += 1; if n.act == "beach": bathe += 1
 		elif d < 112.0 and n.place < 0: foot += 1
+	sim.buses.hourglass(sim); queue(sim, all)
 	var r: RandomNumberGenerator = sim.rng.people; var need := want(sim) - foot; var need_b := sand(sim) - bathe; need = mini(need, 95 - shown)
 	for i in (need if all else mini(need, 2)):
 		var n := _pick(idle, ["office", "labor", "nightlife", "student", "retiree", "tourist"] if CityMap.area_at(p) != "Downtown" else ["office", "office", "labor"], r); if n == null: break
@@ -72,6 +73,28 @@ func beat(sim: CitySim, all := false) -> void:
 		_wake(sim, n); n.act = "beach"; n.until = sim.clock.seconds + r.randf_range(.6, 3.5) * 3600.0; n.set_meta("aim", [-1, -1])
 		if all or at.distance_to(p) > 95.0: n.pos = at; sim._arrive(n)
 		else: n.pos = Vector3(84.0, 0, at.z + r.randf_range(-20, 20)); sim._go(n, at, sim.gait_speed(n) * .85)
+
+## Two or three people with nothing to do but look up the road.
+func queue(sim: CitySim, all: bool) -> void:
+	var h := sim.clock.hour(); if not Buses.running(h): return
+	var r: RandomNumberGenerator = sim.rng.people
+	for i in sim.buses.stops.size():
+		var st: Dictionary = sim.buses.stops[i]; if st.pos.distance_to(sim.player.pos) > 130.0: continue
+		var k := 0; var near: Npc = null; var bd := 110.0
+		for id: int in ids:
+			var n := sim.people[id]
+			if n.act in ["bus", "board"] and n.get_meta("stop", -1) == i: k += 1
+			elif n.act == "pass" and not n.hidden and n.alarm == "" and not n.down() and n.ride.is_empty() and not n.has_meta("with") and not n.has_meta("chat") and n.place < 0 and n.pos.distance_to(st.pos) < bd: bd = n.pos.distance_to(st.pos); near = n
+		var want_ := (1.0 + 3.0 * (smoothstep(6.0, 7.5, h) - smoothstep(9.5, 11.0, h)) + 3.0 * (smoothstep(15.0, 16.5, h) - smoothstep(18.5, 20.0, h)) if h > 5.5 and h < 21.0 else .6) * (1.0 - .5 * sim.fear_at(st.pos) * float(h > 20.0)) + Unease.mark(sim.clock.day_index() + i, int(h * 2.0)) * 1.2 - .4
+		while k < roundi(want_):
+			k += 1
+			if all:
+				var idle := ids.filter(func(id: int) -> bool: var n := sim.people[id]; return not out(n) and n.alive and not n.gone and not n.in_custody); if idle.is_empty(): return
+				near = sim.people[idle[r.randi() % idle.size()]]; _wake(sim, near)
+			if near == null: break
+			near.set_meta("stop", i); sim._release(near); var to := sim._target(near, {"act": "bus", "place": -1, "types": [], "hours": .9})
+			if all: near.pos = to; near.path.clear(); near.path_i = 0; near.speed = 0.0; near.set_meta("aim", [-1, -1]); sim._arrive(near)
+			else: sim._go(near, to, sim.gait_speed(near)); near = null
 
 func _pick(idle: Array[Npc], jobs: Array, r: RandomNumberGenerator) -> Npc:
 	if idle.is_empty(): return null
@@ -110,6 +133,12 @@ func start(sim: CitySim, n: Npc, already: bool) -> void:
 		var f := n.path[n.path_i] - n.pos; if Vector2(f.x, f.z).length() > .1: n.heading = atan2(-f.x, -f.z)
 	if r.randf() < .30 + .65 * sim.fear_at(p): _friend(sim, n)
 
+## Down the steps of a bus, a look each way, and off.
+func alight(sim: CitySim, at: Vector3, k: int) -> bool:
+	var idle: Array[Npc] = []; for i: int in ids: if not out(sim.people[i]) and sim.people[i].alive and not sim.people[i].gone and not sim.people[i].in_custody: idle.append(sim.people[i])
+	var n := _pick(idle, ["labor", "office", "student", "retiree"], sim.rng.people); if n == null: return false
+	_wake(sim, n); n.pos = at; n.act = "pass"; n.until = sim.clock.seconds + 60.0; n.set_meta("aim", [-1, -1]); sim._go(n, _across(sim, at), sim.gait_speed(n) * .9); n.stagger = .3 + 1.3 * k; return true
+
 ## The other end of a walk that goes past where you are, not to you.
 func _across(sim: CitySim, at: Vector3) -> Vector3:
 	var p := sim.player.pos; var best := at; var s := -1e9
@@ -143,6 +172,10 @@ func choose(sim: CitySim, n: Npc) -> Dictionary:
 	if sim.coarse or n.pos.z > 5000.0: return {"act": "away", "place": -1, "types": [], "hours": 1e6}
 	if d > 95.0 and n.place < 0 or d > 60.0 and sim.map.barrier(n.pos, sim.player.pos).walls > 0: return {"act": "away", "place": -1, "types": [], "hours": 1e6}
 	var q := r.randf()
+	if n.act == "bus": return {"act": "away", "place": -1, "types": [], "hours": 1e6} if d > 60.0 else stay  # it is not coming
+	if n.act == "pass" and Buses.running(h) and r.randf() < .30:
+		for i in sim.buses.stops.size():
+			if sim.buses.stops[i].pos.distance_to(n.pos) < 75.0 and CityMap.on_road(n.pos).span.name == sim.buses.stops[i].name: n.set_meta("stop", i); return {"act": "bus", "place": -1, "types": [], "hours": .9}
 	if n.act == "pass" and q < .55:
 		var c := {}
 		if h > 6.5 and h < 21.0 and q < .28: c = {"act": "shop", "place": sim._some(["mart", "thrift", "pharmacy", "hardware", "records", "pawn", "books", "electronics"], n), "types": ["browse", "queue"], "hours": r.randf_range(.1, .4)}

@@ -96,7 +96,7 @@ func spawn(rng: RandomNumberGenerator, lane := -1, s := 0.0, drunk_odds := 0.0) 
 			if d > NEAR and d < FAR - 40.0: lane = i; s = at; break
 		if lane < 0: return false
 	var l: Dictionary = lanes[lane]
-	for o: Dictionary in l.cars: if absf(o.s - s) < 11.0: return false
+	for o: Dictionary in l.cars: if absf(o.s - s) < 11.0 + (o.len - 5.2): return false
 	var mood: String = ["normal", "normal", "normal", "aggressive", "timid", "elderly"][rng.randi() % 6]
 	if rng.randf() < drunk_odds: mood = "drunk"
 	var c := {"id": next_id, "lane": lane, "link": -1, "s": s, "v": l.speed * .6, "type": TYPES[rng.randi() % TYPES.size()], "color": rng.randi() % 8, "mood": mood,
@@ -118,11 +118,15 @@ func _choose(c: Dictionary, rng: RandomNumberGenerator) -> void:
 	for k: int in l.next: if links[k].kind == "straight" and rng.randf() < .5: c.choice = k
 	c.blink = 0 if c.choice < 0 else {"straight": 0, "left": -1, "right": 1}[links[c.choice].kind]
 
+## A bus goes where it says on the front.
+func choose_on(c: Dictionary) -> void:
+	for k: int in lanes[c.lane].next: if links[k].kind == "straight": c.choice = k; c.blink = 0
+
 func may_enter(c: Dictionary) -> bool:
 	var k: Dictionary = links[c.choice]; var l: Dictionary = lanes[c.lane]
 	var g := green(k.node, l.axis)
 	var to: Dictionary = lanes[k.to]
-	if not to.cars.is_empty() and to.cars[-1].s < 8.0: return false
+	if not to.cars.is_empty() and to.cars[-1].s - to.cars[-1].len * .5 < 2.8 + c.len * .5: return false
 	if k.cars.size() * 7.0 + 7.0 > k.len + 7.0: return false
 	for j: int in at_node[k.node]:  # cars already crossing our path
 		var o: Dictionary = links[j]
@@ -158,7 +162,7 @@ func step(dt: float, rng: RandomNumberGenerator) -> void:
 		var speed_limit: float = lanes[c.lane].speed * c.v0 * (1.0 - .18 * wet)
 		if c.link >= 0 and seg.kind != "straight": speed_limit = 5.0
 		var gap := 1e3; var dv := 0.0
-		if i > 0: gap = seg.cars[i - 1].s - c.s - c.len; dv = c.v - seg.cars[i - 1].v
+		if i > 0: gap = seg.cars[i - 1].s - c.s - (c.len + seg.cars[i - 1].len) * .5; dv = c.v - seg.cars[i - 1].v
 		else:
 			var ahead: Dictionary = {}; var left: float = seg.len - c.s
 			if c.link < 0:
@@ -168,12 +172,19 @@ func step(dt: float, rng: RandomNumberGenerator) -> void:
 						ahead = links[c.choice]
 						if ahead.kind != "straight" and left < 25.0: speed_limit = minf(speed_limit, 5.0 + left * .35)
 			else: ahead = lanes[seg.to]
-			if not ahead.is_empty() and not ahead.cars.is_empty(): gap = left + ahead.cars[-1].s - c.len; dv = c.v - ahead.cars[-1].v
-		var fwd := Vector3(-sin(c.heading), 0, -cos(c.heading))
+			if not ahead.is_empty() and not ahead.cars.is_empty(): gap = left + ahead.cars[-1].s - (c.len + ahead.cars[-1].len) * .5; dv = c.v - ahead.cars[-1].v
+		if c.link >= 0 or seg.len - c.s < 30.0:  # somebody going another way out of the same lane still has a tail in it
+			for j: int in lanes[c.lane].next:
+				if j == c.link or j == c.choice and c.link < 0: continue
+				for o: Dictionary in links[j].cars:
+					var d: float = o.s - c.s if c.link >= 0 else seg.len - c.s + o.s
+					if d > 0.0 and o.s - o.len * .5 < 7.0 and d - (c.len + o.len) * .5 < gap: gap = maxf(.1, d - (c.len + o.len) * .5); dv = c.v - o.v
+		if c.has("halt") and c.halt > c.s - 3.0 and c.halt - c.s + 2.0 < gap: gap = maxf(.2, c.halt - c.s + 2.0); dv = c.v
+		var fwd := Vector3(-sin(c.heading), 0, -cos(c.heading)); var nose: float = 3.4 + (c.len - 5.2) * .5
 		for o: Vector3 in obstacles:
 			var r: Vector3 = o - c.pos
 			var f := r.dot(fwd)
-			if f > 0.0 and f < 26.0 and absf(r.x * fwd.z - r.z * fwd.x) < 1.7 and f - 3.4 < gap: gap = f - 3.4; dv = c.v
+			if f > 0.0 and f < 26.0 and absf(r.x * fwd.z - r.z * fwd.x) < 1.7 and f - nose < gap: gap = f - nose; dv = c.v
 		var acc := clampf(idm(c.v, speed_limit, gap, dv, c.headway), -7.8 * grip, 2.0)
 		if c.link < 0 and c.pos.distance_squared_to(centre) > FAR * FAR: seg.cars.erase(c); cars.erase(c); continue
 		if c.mood == "drunk": acc += sin(time * .9 + c.id) * .5
@@ -185,7 +196,7 @@ func step(dt: float, rng: RandomNumberGenerator) -> void:
 			for k: int in seg.next: if links[k].kind != "left": c.choice = k; c.blink = 0 if links[k].kind == "straight" else 1; break
 		c.s += c.v * dt
 		c.shift = maxf(0.0, c.shift - dt * .7); c.shift_s += c.v * dt
-		if c.link < 0 and seg.sib >= 0 and seg.len - c.s > 30.0 and c.shift <= 0.0 and rng.randf() < dt * .8: _mobil(c, acc, gap)
+		if c.link < 0 and seg.sib >= 0 and seg.len - c.s > 30.0 and c.shift <= 0.0 and c.type != "bus" and rng.randf() < dt * .8: _mobil(c, acc, gap)
 		if c.s >= seg.len:
 			seg.cars.erase(c)
 			c.s -= seg.len
@@ -193,7 +204,7 @@ func step(dt: float, rng: RandomNumberGenerator) -> void:
 				if c.choice < 0: cars.erase(c); continue
 				c.link = c.choice; links[c.link].cars.append(c); _sort(links[c.link].cars)
 			else:
-				c.lane = seg.to; c.link = -1; lanes[c.lane].cars.append(c); _sort(lanes[c.lane].cars); _choose(c, rng)
+				c.lane = seg.to; c.link = -1; lanes[c.lane].cars.append(c); _sort(lanes[c.lane].cars); _choose(c, rng); if c.type == "bus": choose_on(c)
 		place(c)
 
 ## Change lanes when it helps enough and nobody behind has to brake hard.
@@ -204,10 +215,10 @@ func _mobil(c: Dictionary, acc: float, _gap: float) -> void:
 		if o.s > c.s: lead = o
 		elif rear.is_empty(): rear = o
 	var mine := idm(c.v, to.speed * c.v0, lead.s - c.s - c.len if lead else 1e3, c.v - lead.v if lead else 0.0, c.headway)
-	if lead and lead.s - c.s < 7.0: return
+	if lead and lead.s - c.s < 1.8 + (c.len + lead.len) * .5: return
 	var cost := 0.0
 	if rear:
-		if c.s - rear.s < 7.5: return
+		if c.s - rear.s < 2.3 + (c.len + rear.len) * .5: return
 		var after := idm(rear.v, to.speed * rear.v0, c.s - rear.s - c.len, rear.v - c.v, rear.headway)
 		if after < -2.5: return
 		cost = maxf(0.0, -after)
