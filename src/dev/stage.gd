@@ -16,7 +16,7 @@ static func ready(g: Game, kind: String, r: RandomNumberGenerator, plain := fals
 			var back := Vector3(sin(n.heading), 0, cos(n.heading)); var best := -9.0
 			for q in 16:
 				var c := n.pos + Vector3(cos(q * TAU / 16), 0, sin(q * TAU / 16)) * 1.05; var how := (c - n.pos).normalized().dot(back)
-				if how < .8 and how > best and sim.map.unit_at(b, c) == n.unit and sim.map.barrier(n.pos, c).walls == 0: here = c; best = how
+				if how < .8 and how > best and sim.map.unit_at(b, c) == n.unit and sim.map.barrier(n.pos, c).walls == 0 and sim.map.roomy(c): here = c; best = how
 			if here == Vector3.ZERO: continue
 			yaw = atan2(-(n.pos.x - here.x), -(n.pos.z - here.z))
 		elif pos == "sit":

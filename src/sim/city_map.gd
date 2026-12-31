@@ -541,6 +541,11 @@ func _make_furniture() -> void:
 
 ## --- sight, light, walls ---
 ## How many walls stand between two points, and whether one can see through.
+## Is there space here for a pair of shoulders, or would a wall push him out the other side?
+func roomy(p: Vector3, r := .33) -> bool:
+	for k in 8: if barrier(p, p + Vector3(sin(k * PI * .25), 0, cos(k * PI * .25)) * r).walls > 0: return false
+	return true
+
 func barrier(a: Vector3, z: Vector3) -> Dictionary:
 	var p := Vector2(a.x, a.z); var q := Vector2(z.x, z.z)
 	var walls := 0; var clear := true

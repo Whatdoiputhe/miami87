@@ -22,6 +22,7 @@ var player := PlayerState.new()
 var locks := Locks.new()
 var years := Years.new()
 var unease := Unease.new()
+var shadow := Shadow.new()
 var manners := Manners.new()
 var passers := Passers.new()
 var rng := {}
@@ -143,6 +144,7 @@ func tick() -> void:
 		else: _person(n, TICK * 3.0)
 	if ticks % 15 == 0: _reach()
 	if ticks % 30 == 0: unease.beat(self, TICK * 30.0)
+	if shadow.on: shadow.step(self, TICK)
 	if ticks % 30 == 15: manners.beat(self)
 	if ticks % 30 == 7: passers.beat(self)
 	traffic.centre = player.pos
@@ -200,7 +202,7 @@ func _underway() -> void:
 		while n.path_i < n.path.size() - 1 and left > a.distance_to(n.path[n.path_i]): left -= a.distance_to(n.path[n.path_i]); a = n.path[n.path_i]; n.path_i += 1
 		if n.path_i < n.path.size(): var d := n.path[n.path_i] - a; n.pos = a + d.limit_length(left); d.y = 0.0; if d.length() > .1: n.heading = atan2(-d.x, -d.z)
 		n.place = map.building_at(n.pos); n.until = maxf(n.until, clock.seconds + 60.0)
-		if walking and r.randf() < .24 + (.6 * n.fear if Unease.dark(self) else 0.0): unease.pair_up(self, n)
+		if walking and r.randf() < .24 + (.8 * n.fear if Unease.dark(self) else 0.0): unease.pair_up(self, n)
 
 func _reach() -> void:
 	for n in people: n.far = n.pos.distance_squared_to(player.pos) > 170.0 * 170.0
@@ -224,6 +226,7 @@ func _hourly() -> void:
 		media.step_day(self, rng.media)
 		emit("PAPER", Vector3.ZERO, {"day": last_media_day})
 	if hr == 4: years.day(self); passers.day(self)
+	shadow.hourly(self)
 	if hr == 6 and not years.passing: unease.day(self)
 	if hr == 23 and last_job_day != clock.day_index():
 		last_job_day = clock.day_index()
@@ -751,6 +754,7 @@ func attack(victim: int, weapon: String, power := 1.0, region := "") -> Dictiona
 		n.incident = cases.open_incident("assault", clock.seconds, n.pos, map.building_at(n.pos), victim, weapon)
 		cases.new_violence(self)
 	if not was_alive: return {"hit": true, "dead": true, "region": region}
+	if shadow.on: shadow.struck(self)
 	n.wound(region, w.type, sev, clock.seconds)
 	n.threat = true; n.stagger = .8
 	var inc: int = n.incident
@@ -1039,7 +1043,7 @@ func identity_pressure() -> float:
 	return worst
 
 ## --- save, load, hash ---
-const PARTS := ["clock", "weather", "police", "cases", "media", "player", "locks", "years", "unease", "manners", "passers"]
+const PARTS := ["clock", "weather", "police", "cases", "media", "player", "locks", "years", "unease", "manners", "passers", "shadow"]
 func save() -> Dictionary:
 	var d := {"seed": seed_value, "ticks": ticks, "carry": carry, "last_hour": last_hour, "last_media_day": last_media_day, "last_job_day": last_job_day, "over": over, "stats": stats.duplicate(), "traces": traces.duplicate(true), "marks": marks.duplicate(true), "bodies": _bodies.duplicate(), "occupied": _occupied.duplicate(), "log": log.duplicate(true), "version": 2}
 	for p: String in PARTS: d[p] = Ser.dump(get(p))

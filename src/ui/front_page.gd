@@ -35,7 +35,7 @@ static func lay(hud: Hud, e: Dictionary, m: Media) -> void:
 		hud.text(b, news[i].title, 22 if i == 0 else 18, INK).add_theme_constant_override("line_spacing", -4); _body(hud, b, news[i].body, 16); if i == 0: _more(b, 4.6, 1, 46.0)
 	if news.is_empty():
 		hud.text(b, "At the pictures", 22, INK); var k := int(e.day)
-		for i in 4: var f: Array = FILMS[(k / 7 + i * 5) % FILMS.size()]; hud.text(b, "%s (%s)" % [f[0], f[1]], 16, INK).add_theme_constant_override("line_spacing", -3); hud.text(b, "%s  %d:15, %d:%02d, %d:%02d" % [["Lyric", "Cinema 4", "Trail Drive-in", "Bayside"][i], 2 + i % 2, 4 + i % 2, 10 * ((k / 7 + i) % 6), 7 + i % 3, 10 * ((k / 7 + i * 2) % 6)], 13, Color(INK, .8))
+		for i in 4: var f: Array = FILMS[(k / 7 + i * 4) % FILMS.size()]; hud.text(b, "%s (%s)" % [f[0], f[1]], 16, INK).add_theme_constant_override("line_spacing", -3); hud.text(b, "%s  %d:15, %d:%02d, %d:%02d" % [["Lyric", "Cinema 4", "Trail Drive-in", "Bayside"][i], 2 + i % 2, 4 + i % 2, 10 * ((k / 7 + i) % 6), 7 + i % 3, 10 * ((k / 7 + i * 2) % 6)], 13, Color(INK, .8))
 		_more(b, 4.6, 1)
 	else: _more(b, 4.6, 1, 20.0)
 	_advert(hud, b, ADS[(int(e.day) * 7 + 3) % ADS.size()])

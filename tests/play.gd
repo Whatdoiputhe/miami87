@@ -555,7 +555,7 @@ func _deeds(kinds: Array, runs: int, seed_: int) -> void:
 		for run in runs:
 			sim.clock.seconds = 86400.0 + (7.3 if k.begins_with("asleep") else 2.0 + r.randf() * 2.5) * 3600.0; sim.police.pursuing = false; sim.player.caught_t = 0.0; if g.state != "play": await over(); await fresh(); sim = g.sim; g.auto_hold = true
 			calm(); var id: int = await Stage.ready(g, k, r); if id < 0: print("    no stage ", k); continue
-			staged += 1; n_ += 1; var n := sim.people[id]; var bi := sim.map.building_at(sim.player.pos); var offer := Deed.offer(sim, g.actors, id, g.player.position)
+			staged += 1; n_ += 1; var spot0 := sim.player.pos; var n := sim.people[id]; var bi := sim.map.building_at(sim.player.pos); var offer := Deed.offer(sim, g.actors, id, g.player.position)
 			var err := func(what: String) -> void: wrong[k + ": " + what] = int(wrong.get(k + ": " + what, 0)) + 1
 			if offer != k: err.call("offered '%s' alarm '%s' pose '%s'" % [offer, n.alarm, n.pose])
 			var close: Array = sim.people.filter(func(x: Npc) -> bool: return x.id != id and x.alarm == "" and x.alive and not x.gone and not x.down() and not x.hidden and x.act != "sleep" and x.pos.distance_to(n.pos) < 9.0 and sim.map.barrier(x.pos, n.pos).clear)
@@ -566,7 +566,7 @@ func _deeds(kinds: Array, runs: int, seed_: int) -> void:
 			near += close.size(); alarmed += close.filter(func(x: Npc) -> bool: return x.alarm != "").size()
 			if g.state == "play" and not g.hud.busy() and not g.player.control: err.call("no control afterwards")
 			if sim.gripped != -1 or g.player.deed != null: err.call("still gripped")
-			if sim.map.building_at(sim.player.pos) != bi: err.call("left the building")
+			if sim.map.building_at(sim.player.pos) != bi: err.call("left the building"); print("      ", k, " ", run, " b ", bi, "->", sim.map.building_at(sim.player.pos), " started ", spot0, " now ", sim.player.pos, " victim ", n.pos, " ", sim.map.buildings[maxi(n.home, 0)].style, " fails ", d if false else "")
 			await frames(40)
 			if not n.alive: tally.dead += 1
 			elif n.down(): tally.down += 1
@@ -579,7 +579,7 @@ func _deeds(kinds: Array, runs: int, seed_: int) -> void:
 					for q: Vector3 in v.doll.p: lo = minf(lo, q.y); hi = maxf(hi, q.y); wide = maxf(wide, q.distance_to(v.doll.p[0]))
 					if wide > 1.5 or is_nan(wide): err.call("body stretched %.1f" % wide)
 					if lo < -.3: err.call("body under the floor %.1f" % lo)
-					if hi > 1.15 and not k.begins_with("sit"): err.call("body standing %.1f" % hi)
+					if hi > 1.15 and not k.begins_with("sit"): err.call("body standing %.1f" % hi); print("      ", k, " ", run, " bones ", v.doll.p.map(func(z: Vector3) -> float: return snappedf(z.y, .01)) if v.doll.p is Array else Array(v.doll.p).map(func(z: Vector3) -> float: return snappedf(z.y, .01)), " at ", n.pos, " ", sim.map.buildings[maxi(n.home, 0)].style)
 			if v and not n.down() and v.doll: err.call("body but up")
 			if n.down() != (n.trauma in ["unconscious", "dying", "dead"]): err.call("state")
 			if n.incident < 0: err.call("no incident")
@@ -624,3 +624,75 @@ func letters2() -> void:
 		for k: String in g.hints: if k.begins_with("life_") and k != "life_seen" and not got.has(k): got[k] = day
 	print("    ", got); ok(got.size() >= 12, "%d of %d come up by themselves in %d days" % [got.size(), Life.ALL.size(), day]); ok(g.state == "play", "and he is still here")
 	print("    ", sim.player.notes.slice(-14))
+
+## Everything the street does to him: candles, clipboards, road blocks, somebody who has noticed the shoes behind them.
+func _settle_down(limit := 900) -> bool:
+	for i in limit:
+		if g.state in ["end", "title", "loading"]: return true
+		if g.state == "play" and g.player.control and g.guest == null and not g.hud.busy(): return true
+		if g.hud.busy() and i % 40 == 39: g.hud._take(0) if g.hud.options else g.hud.close()
+		await get_tree().process_frame
+	print("    not let go: ", g.state, " ", g.player.control, " ", g.guest, " ", g.hud.busy(), " drive ", g.player.driving, " purs ", g.sim.police.pursuing); return false
+
+func street() -> void:
+	var sim := g.sim; await _until(22.0); calm(); Mood.frighten(sim, 3); var stuck := 0; var asked := 0; var ended := 0; var spots := [Vector3(73, 0, 150), Vector3(-20, 0, 100), Vector3(-760, 0, 40), Vector3(-900, 0, 330)]
+	for round in 4:
+		for kind: String in ["VIGIL", "FUNERAL", "CANVASS", "CHECKPOINT", "HOUSE_SHOT", "DOG"]:
+			for pick in 4:
+				sim = g.sim; calm(); sim.police.pursuing = false; sim.player.caught_t = 0.0; sim.player.wounds.clear(); sim.player.blood = .4 if round == 3 else 0.0; sim.player.kills = round; g.visit = {}
+				var at: Vector3 = sim._on_walk(sim.rng.people, spots[round]); if kind == "CANVASS": at = sim.home_pos(-1)
+				await put(at); sim.unease.gathering = {"kind": "vigil", "pos": at, "b": -1, "from": 0.0, "to": sim.clock.seconds + 9000.0, "name": "Irene Novak", "id": 60, "seen": true}
+				if kind == "CHECKPOINT": g.player.car.position = at + Vector3(2, 0, 0); g.player.enter_car(); await frames(3); g.street._stop_car(pick == 3 and round == 1)
+				else: g.street.event(kind, at + Vector3(2, 0, 0), {"name": "Irene Novak", "in": pick % 2 == 0, "hit": pick == 3, "ran": false, "k": pick % 3})
+				await frames(4)
+				if kind == "CANVASS" and not g.hud.busy(): g.street.canvass({"name": "Irene Novak"}); await frames(3)
+				if g.hud.busy() and g.hud.options: asked += 1; g.hud._take(mini(pick, g.hud.options.size() - 1))
+				await frames(4)
+				if sim.police.pursuing: sim.police.pursuing = false; sim.police.alert = 0.0; g.hud.close()
+				if not await _settle_down(): stuck += 1; print("      after ", kind, " ", pick, " ", round)
+				if g.state != "play": ended += 1; print("      an ending: ", kind, " ", pick, " ", round); await over(); await fresh(); sim = g.sim; Mood.frighten(sim, 3); await _until(22.0); continue
+				if g.player.driving: g.player.car_v = 0.0; g._get_out(); await frames(4)
+	ok(stuck == 0, "96 things happen to him and every one of them lets go"); ok(asked >= 40, "%d of them asked something" % asked)
+	# Behind somebody at night, until they know it.
+	calm(); sim.player.blood = 0.0; var walks := 0; var glanced := 0; var crossed := 0; var fled := 0; var told := 0; var out: Array = []
+	for hunt in 24:
+		await _until(22.0 + hunt % 3 * .6); calm(); g.visit = {}; sim.police.alert = 0.0; if g.hud.busy(): g.hud.close()
+		var best: Npc = null
+		for n in sim.people:
+			if n.act in ["stroll", "home", "pass"] and n.path_i < n.path.size() - 1 and n.alive and not n.gone and not n.hidden and n.alarm == "" and n.id not in out and n.speed > .3 and not n.has_meta("with") and sim.map.building_at(n.pos) < 0: best = n; break
+		if best == null: continue
+		out.append(best.id); walks += 1; sim.player_active = true; var u := sim.unease; var was := [u.looks, u.crossed, u.hurried]
+		for i in 900:
+			if best.act == "sleep" or best.hidden or best.alarm != "" or g.state != "play" or sim.map.building_at(best.pos) >= 0: break
+			var f := Vector3(-sin(best.heading), 0, -cos(best.heading)); var at := best.pos - f * 8.0; sim.player.pos = at; g.player.place(at, best.heading); sim.player.speed = 1.6; if g.hud.busy(): g.hud.close(); g.visit = {}
+			await get_tree().process_frame
+		glanced += int(u.looks > was[0]); crossed += int(u.crossed > was[1]); fled += int(u.hurried > was[2]); told += int(best.has_meta("report"))
+	print("    of %d followed: %d looked back, %d crossed or hurried, %d ran for a lit door, %d will call it in" % [walks, glanced, crossed, fled, told]); ok(walks >= 15 and glanced > walks * .4, "people notice being followed"); ok(crossed > 0 and fled > 0, "and do something about it")
+	# Standing near people who are talking.
+	var h0 := g.street.heard; await _until(13.0); calm(); await put(Vector3(-745, 0, 40)); g.street._hear = 0.0
+	for i in 2600:
+		for c: Dictionary in sim.manners.chats: if i % 400 == 0: var a: Npc = sim.people[c.a]; var at: Vector3 = a.pos + Vector3(2.4, 0, 1.0); if sim.map.building_at(at) < 0: g.player.place(at, 0.0); sim.player.pos = at; break
+		if g.hud.busy(): g.hud.close()
+		await get_tree().process_frame
+	ok(g.street.heard > h0, "he overhears %d conversations in a minute and a half downtown" % (g.street.heard - h0))
+
+## The detective comes back, four more times, and he gets every answer there is.
+func again() -> void:
+	var sim := g.sim; await _until(15.0); calm(); var n := 0; var bad := 0; var ends := {}
+	for times in range(1, 5):
+		for state in 3:
+			for pick in 4:
+				calm(); sim.police.pursuing = false; g.hints.erase("lawyer"); sim.player.kills = state; sim.player.dirty = {"work": .5} if state == 1 else {}; sim.player.items = {"hammer": 1, "pistol": int(state == 2)}; sim.player.stability = [.8, .3, .5][state]
+				sim.cases.cases.clear(); sim.cases.incidents.clear(); sim.cases.evidence.clear(); sim.cases.orders.clear(); sim.cases.interviews.clear()
+				for i in times: sim.cases.interviews.append({"who": -1, "time": sim.clock.seconds - 86400.0 * (30 - i), "result": "questioned"})
+				var inc := sim.cases.open_incident("assault", sim.clock.seconds - 86400.0 * 20, Vector3(-20, 0, 100), -1, 60, "hammer"); sim.cases.assign_case(inc, sim)
+				if n % 9 < 8: sim.cases.add_evidence(["blood", "print", "tool", "casing", "object", "named", "record", "field"][n % 9], .6, sim.clock.seconds - 86400.0, Vector3(-20, 0, 100), inc, "a test", {"who": -1})
+				await put(sim.home_pos(-1)); g.visit = {"kind": "detective", "case": 0, "since": sim.clock.seconds}; g.interview(); await frames(3)
+				if not g.hud.busy(): bad += 1; print("    nothing asked ", times, " ", state, " ", pick); continue
+				if g.hud.options.any(func(o: Dictionary) -> bool: return "%" in o.text): bad += 1
+				g.hud._take(pick); await frames(3); var r: String = sim.cases.interviews[-1].result; ends[r] = ends.get(r, 0) + 1
+				if sim.cases.interviews.size() != times + 1: bad += 1; print("    not written down ", times, " ", pick)
+				if not await _settle_down(): bad += 1
+				n += 1
+	print("    ", ends); ok(bad == 0, "%d second visits, all answered and over" % n)
+	g.hints["lawyer"] = true; g.visit = {"kind": "detective", "case": 0, "since": sim.clock.seconds}; sim.cases.interviews.resize(2); g.interview(); await frames(3); ok(g.player.control and not g.hud.busy(), "after the lawyer he turns round on the step")

@@ -46,7 +46,7 @@ func begin(game: Game, who: int, k: String) -> void:
 		"asleep":
 			var c := _bone(v, Human.CHEST); var axis := _bone(v, Human.HEAD) - _bone(v, Human.HIPS); axis.y = 0; axis = axis.normalized(); var s := Vector3(-axis.z, 0, axis.x)
 			if s.dot(_from - c) < 0.0: s = -s
-			var fits := func(p: Vector3) -> bool: var bi := sim.map.building_at(c); return sim.map.building_at(p) == bi and sim.map.barrier(c, p).walls == 0 and (bi < 0 or sim.map.unit_at(sim.map.buildings[bi], p + s * .15) == sim.map.unit_at(sim.map.buildings[bi], c))
+			var fits := func(p: Vector3) -> bool: var bi := sim.map.building_at(c); return sim.map.building_at(p) == bi and sim.map.barrier(c, p).walls == 0 and sim.map.roomy(p) and (bi < 0 or sim.map.unit_at(sim.map.buildings[bi], p + s * .15) == sim.map.unit_at(sim.map.buildings[bi], c))
 			_spot = _from
 			for q: Array in [[1.0, -.12], [1.0, -.35], [-1.0, -.12], [-1.0, -.35], [.75, 0.0], [-.75, 0.0]]:
 				var p: Vector3 = c + s * .66 * q[0] + axis * q[1]; p.y = 0.0
@@ -66,8 +66,8 @@ func long() -> bool: return kind in LONG
 ## Somewhere he can actually stand beside them.
 func _stand(at: Vector3, d: Vector3, r: float) -> Vector3:
 	for q: float in [0.0, .6, -.6, 1.2, -1.2, 2.0, -2.0]:
-		var p := at + d.rotated(Vector3.UP, q) * r; if sim.map.building_at(p) == sim.map.building_at(at) and sim.map.barrier(at, p).walls == 0: return p
-	return at + d * r
+		var p := at + d.rotated(Vector3.UP, q) * r; if sim.map.building_at(p) == sim.map.building_at(at) and sim.map.barrier(at, p).walls == 0 and sim.map.roomy(p): return p
+	return _from if _from.distance_to(at) < 1.6 else at + d * r
 
 static func _k(x: float, keys: Array) -> Variant:
 	if x <= keys[0][0]: return keys[0][1]

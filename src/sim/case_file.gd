@@ -14,6 +14,7 @@ var printed := {}           ## whose fingerprints are on file
 var orders: Array = []      ## pending actions: {kind, who, at, case}
 var arrested := -2          ## -2 nobody, -1 the player, else npc id
 var hours_free := 0.0
+var watched_clean := 0      ## times they sat outside his door and he did nothing at all
 var mistaken := 0           ## people they have had to let go
 var last_arrest := -1e9
 var last_hour := -1
@@ -148,6 +149,7 @@ func fits(c: Dictionary, keys: Array, sim: CitySim) -> Dictionary:
 		if key < 0 and sim.player.items.get("hammer", 0) > 0: s += tools
 		s += by.get(key, 0.0) + 5.0 * (1.0 - exp(-tips.get(key, 0.0) / 5.0))  # the tenth caller adds less than the first
 		if cleared.has(str(key)): s -= 3.0
+		if key < 0: s -= .7 * minf(watched_clean, 2.0)
 		out[key] = s
 	return out
 
@@ -216,6 +218,9 @@ func _consider(c: Dictionary, sim: CitySim, rng: RandomNumberGenerator) -> void:
 	var seen := 0
 	for i: Dictionary in interviews: if i.who == top[0]: seen += 1
 	var threshold := .30 - .12 * minf(sim.media.pressure, 1.0)
+	if top[0] < 0 and seen > 0 and top[2] > threshold * .8 and not sim.shadow.on: sim.shadow.begin(sim, c.id)
+	if top[0] < 0 and seen in [1, 2] and top[2] > threshold * 1.25 and sim.clock.seconds - interviews.filter(func(i: Dictionary) -> bool: return i.who == -1)[-1].time > (9.0 + 12.0 * seen) * 86400.0:
+		orders.append({"kind": "interview", "who": -1, "at": sim.clock.seconds + rng.randf_range(2.0, 14.0) * 3600.0, "case": c.id}); return
 	if top[2] > threshold and seen == 0:
 		orders.append({"kind": "interview", "who": top[0], "at": sim.clock.seconds + rng.randf_range(2.0, 14.0) * 3600.0, "case": c.id})
 	elif top[2] > minf(.97, .80 - .22 * minf(sim.media.pressure, 1.0) + .07 * mistaken) and seen > 0 and (top[0] < 0 or sim.clock.seconds - last_arrest > 40.0 * 86400.0):

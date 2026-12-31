@@ -74,6 +74,12 @@ func event(kind: String, pos: Vector3, data: Dictionary) -> void:
 	var sim := g.sim
 	match kind:
 		"NOTICED": inner([["They've looked back twice.", "They heard my shoes.", "I'm walking at somebody else's speed. They know it."], ["They've crossed the road.", "They're on the other side now. That was because of me."], ["They're almost running. I haven't done anything.", "Keys in their fist. I can see them from here."]][data.k][g.talk_r.randi() % (3 if data.k == 0 else 2)])
+		"CLOCKED":
+			inner([["That gray sedan was there yesterday.", "Two men in a parked car, and neither of them is asleep."], ["The gray car again. It lets me get exactly this far ahead.", "Same hat in the same window."], ["They don't even turn their heads any more. They want me to see them."]][mini(data.k - 1, 2)][g.talk_r.randi() % mini(2, [2, 2, 1][mini(data.k - 1, 2)])], 5.0)
+			sim.player.stress = minf(1.0, sim.player.stress + .06); if data.k == 1: sim.player.notes.append("A gray sedan with two men in it. Yesterday, too.")
+		"SLIPPED": inner(["Nobody behind me. I don't think there's anybody behind me.", "I haven't seen the gray car for a while."][g.talk_r.randi() % 2], 5.0)
+		"WATCHED": pass
+		"UNWATCHED": if g.sim.shadow.clocked > 0 and data.why != "moved": sim.player.notes.append("The gray car is gone. Or it's another color.")
 		"DOG": Sound.at("dog" if absi(int(pos.x * 3.0)) % 3 else "dog_small", pos + Vector3(0, .5, 0), 3.0 if data["in"] else 0.0, 1.0, 9.0); if data["in"]: g.hud.say("", "There's a dog.")
 		"HOUSE_SHOT":
 			Sound.at("gunshot", pos + Vector3(0, 1.4, 0), 2.0, 1.0, 20.0); if g.fx: g.fx.flash(pos + Vector3(0, 1.4, 0), (sim.player.pos - pos).normalized())

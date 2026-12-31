@@ -7,7 +7,7 @@ var failed := 0
 
 func _initialize() -> void:
 	var want := OS.get_cmdline_user_args()
-	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "fear", "manners", "campaign", "traffic", "life", "soak"]:
+	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "fear", "manners", "shadow", "campaign", "traffic", "life", "soak"]:
 		if want.is_empty() and s != "campaign" or s in want:
 			var t := Time.get_ticks_msec()
 			call("t_" + s)
@@ -355,7 +355,7 @@ func t_fear() -> void:
 			o.vigil += peak; o.posts += int(post); o.pairs += sim.unease.pairs; o.crime += sim.cases.incidents.size()
 		print("   stage %d over %d nights: %s" % [st, n, o])
 	ok("fewer people are out at half past ten when the city is afraid", out[3].outside < out[0].outside * .8, "%d against %d" % [out[3].outside, out[0].outside])
-	ok("they go in pairs", out[3].outside - out[3].solo > (out[0].outside - out[0].solo) * 1.3, "%d of %d against %d of %d" % [out[3].outside - out[3].solo, out[3].outside, out[0].outside - out[0].solo, out[0].outside])
+	ok("they go in pairs", float(out[3].outside - out[3].solo) / out[3].outside > float(out[0].outside - out[0].solo) / out[0].outside * 1.5, "%d of %d against %d of %d" % [out[3].outside - out[3].solo, out[3].outside, out[0].outside - out[0].solo, out[0].outside])
 	ok("shops shut early", out[3].open < out[0].open, "%d against %d" % [out[3].open, out[0].open])
 	ok("people come to the vigil", out[1].vigil >= n * 3 and out[2].vigil >= n * 3, [out[1].vigil, out[2].vigil])
 	ok("road blocks only once police say it is one man", out[0].posts + out[1].posts == 0 and out[2].posts + out[3].posts > 0, [out[2].posts, out[3].posts])
@@ -414,3 +414,44 @@ func t_manners() -> void:
 	print("     %d talks (%d heated samples), %d nods, %d onlookers in %d runs" % [talks, argued, nods, gazed, runs])
 	ok("people stop to talk", talks > runs * 3); ok("people nod", nods > runs); ok("no talk outlives itself", left == 0, str(left)); ok("nobody holds a conversation in the road", road < talks * .15 + 1, "%d of %d" % [road, talks])
 	ok("a body draws people", gazed > asked * .4, "%d for %d" % [gazed, asked]); ok("but never a mob", over == 0, str(over)); ok("and everybody is on their way after", stuck <= runs * 2, str(stuck))
+
+## Two men in a car: what they see, what they miss, and whether an ordinary week makes them go away.
+var _q := true
+func ok_quiet(b: bool) -> void: if not b: _q = false; print("    !! expected something that was not so")
+func t_shadow() -> void:
+	var runs := int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 6; var base := int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 70
+	var clean := 0; var framed := 0; var caught := 0; var tried := 0; var slipped := 0; var back := 0; var follow := 0; var near := 0; var beats := 0; var far := 0; var stuck := 0
+	for k in runs:
+		var s := CitySim.new(base + k); s.player_active = true; s.clock.seconds = 86400.0 * 20; s.clock.seconds += fposmod(11.0 - s.clock.hour(), 24.0) * 3600.0; s.skip(1.0)
+		var inc := s.cases.open_incident("assault", s.clock.seconds - 86400.0 * 9, Vector3(-20, 0, 100), -1, 60 + k, "knife"); s.cases.incidents[inc].reported = s.clock.seconds - 86400.0 * 8.9; s.cases.assign_case(inc, s)
+		var home := s.home_pos(-1); s.player.pos = home; s.player.kills = 0; s.player.blood = 0.0
+		s.shadow.begin(s, s.cases.cases.size() - 1); ok_quiet(s.shadow.on); var ev := s.cases.evidence.size()
+		# He walks to work and back, eats, sits. Nothing to see.
+		for day in 2:
+			for leg: Vector3 in [s.map.buildings[s.player.job_b].door, [Vector3(73, 0, 210), Vector3(-160, 0, 100), Vector3(66, 0, 20)][k % 3], home]:
+				var path := s.map.route(s.player.pos, leg)
+				for q in path:
+					while s.player.pos.distance_to(q) > .4:
+						s.player.pos = s.player.pos.move_toward(q, 1.5 / 30.0); s.player.speed = 1.5; s.step(1.0 / 30.0)
+						if s.ticks % 30 == 0 and s.shadow.there and s.map.building_at(s.player.pos) < 0:
+							beats += 1; follow += int(s.shadow.sees); var d: float = s.shadow.car.pos.distance_to(s.player.pos); near += int(d < 14.0); far += int(d > 90.0)
+				s.player.speed = 0.0; for i in 600: s.step(1.0 / 30.0)
+		framed += int(not s.shadow.noted.is_empty()); if not s.shadow.noted.is_empty(): print("    noted ", s.shadow.noted.keys(), " ", s.cases.evidence.slice(ev).map(func(e: Dictionary) -> String: return e.source))
+		var n0 := s.cases.watched_clean; s.player.pos = home; for d in 14: s.years.pass_day(s)
+		clean += int(not s.shadow.on and s.cases.watched_clean > n0 or not s.shadow.noted.is_empty()); stuck += int(s.shadow.on)
+		# The next one: he goes back and stands there.
+		s.shadow.last = -1e12; s.clock.seconds += fposmod(12.0 - s.clock.hour(), 24.0) * 3600.0; s.skip(1.0); s.shadow.begin(s, s.cases.cases.size() - 1); s.shadow.there = true; s.player.pos = Vector3(-20, 0, 100); s.player.speed = 0.0; s.shadow.car.pos = Police.snap_road(Vector3(-2, 0, 118)); s.shadow.car.route = []
+		for i in 1500: s.shadow.lost = 0.0; s.step(1.0 / 30.0)
+		back += int(s.shadow.noted.has("back%d" % inc))
+		# He outruns them.
+		s.player.inside_car = true; s.player.speed = 22.0; var road: Array = Police.road_route(s.player.pos, Vector3(-900, 0, 40)); for q: Vector3 in road: while s.player.pos.distance_to(q) > 1.0: s.player.pos = s.player.pos.move_toward(q, 24.0 / 30.0); s.step(1.0 / 30.0)
+		s.player.speed = 0.0; for i in 30 * 60: s.step(1.0 / 30.0)
+		slipped += int(s.shadow.slipped > 0); s.player.inside_car = false
+		# And he does it in front of them.
+		var v := -1
+		for n in s.people: if n.alive and not n.gone and not n.hidden and s.map.building_at(n.pos) < 0 and n.alarm == "" and CityMap.kind_at(n.pos.x, n.pos.z) == "walk": v = n.id; break
+		if v >= 0: tried += 1; s.shadow.on = true; s.shadow.there = true; s.police.pursuing = false; s.player.pos = s.people[v].pos + Vector3(.8, 0, 0); s.shadow.car.pos = Police.snap_road(s.people[v].pos); s.attack(v, "knife", 1.0); caught += int(s.police.pursuing)
+	print("    watched %d s outdoors: in sight %.0f%%, closer than 14 m %.0f%%, lost sight of altogether %.0f%%" % [beats, 100.0 * follow / maxi(beats, 1), 100.0 * near / maxi(beats, 1), 100.0 * far / maxi(beats, 1)])
+	ok("an innocent week puts nothing in the book", framed == 0, "%d of %d" % [framed, runs]); ok("and they go away", clean == runs and stuck == 0, "%d of %d" % [clean, runs])
+	ok("they keep him in sight", follow > beats * .45, "%d of %d" % [follow, beats]); ok("without sitting in his lap", near < beats * .35, near)
+	ok("going back is written down", back >= runs * .8, back); ok("he can lose them with a fast car", slipped >= runs * .5, slipped); ok("not in front of them", caught >= tried * .65, "%d of %d" % [caught, tried])

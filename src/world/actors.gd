@@ -352,6 +352,8 @@ func lanes_left(c: Dictionary) -> float: return sim.traffic.lanes[c.lane].len - 
 
 func _police(dt: float, eye: Vector3) -> void:
 	var b := 0; var loud := 1e9
+	if sim.shadow.there and sim.shadow.car.pos.distance_to(eye) < 260.0:
+		var w: Dictionary = sim.shadow.car; var n := car("tail", "sedan", 7, w.pos, w.heading, dt, w.speed < 1.0 and w.speed > .1); n.set_meta("dark", w.speed < .1)
 	for u: Dictionary in sim.police.units:
 		if u.pos.distance_to(eye) > 260.0: continue
 		var n := car("u%d" % u.id, "police", 0, u.pos, u.get("car_heading", u.heading), dt, u.speed < 1.0)
