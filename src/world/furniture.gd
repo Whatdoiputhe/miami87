@@ -370,4 +370,5 @@ static func goods(s: Shape, at: Vector3, w: float, h: float, side: float, r: Ran
 				else:
 					var f := "xXY" + ("Z" if side > 0 else "z")
 					s.box("i.label", p + Vector3(0, ih * .5, 0), Vector3(iw * .92, ih, .12), col, f); s.box("i.label", p + Vector3(0, ih * .55, side * .062), Vector3(iw * .7, ih * .35, .004), lab, "Z" if side > 0 else "z")
+					for q: Array in [[.62, .52, .10, c.darkened(.45)], [.50, .40, .05, c.darkened(.2)], [.45, .30, .03, c.darkened(.3)]]: var z := side * .065; var a := p + Vector3(-iw * q[1] * .5 * side, ih * (q[0] - q[2] * .5), z); var b := p + Vector3(iw * q[1] * .5 * side, ih * (q[0] - q[2] * .5), z); var up := Vector3(0, ih * q[2], 0); s.quad("i.label", a, b, b + up, a + up, Shape.tint(q[3], .9, glow))
 			x += iw

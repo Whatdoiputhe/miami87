@@ -73,6 +73,7 @@ static func item(kind: String, r: RandomNumberGenerator) -> Shape:
 static func layout(map: CityMap, r: RandomNumberGenerator) -> Dictionary:
 	var out := []; var lights := []
 	var free_ := func(p: Vector3, gap := 1.6) -> bool:
+		for a in CityMap.AVENUES: if absf(p.x - a.x) < a.w * .5 + CityMap.WALK + 2.4 and p.z > 230.0 and p.z < 292.0 and p.x < -640.0: return false  # the bridges are wider than the road that reaches them
 		if map.building_at(p) >= 0 or CityMap.kind_at(p.x, p.z) in ["road", "bridge", "walk", "span", "water", "alley"] or map.blocks_door(p, 2.5): return false
 		for b in map.buildings: if b.rect.grow(gap).has_point(Vector2(p.x, p.z)): return false
 		for q: Array in out: if q[1].distance_to(p) < 2.6 + gap: return false

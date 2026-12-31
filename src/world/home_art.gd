@@ -329,7 +329,7 @@ static func _yard(s: Shape, b: Dictionary, r: RandomNumberGenerator, trim: Color
 		var side: String = ["chain", "board", "hedge"][r.randi() % 3]
 		_fence(s, side, P(u0 + .12, 0, d * .6), P(u0 + .12, 0, back - .3), r, trim); if b.id % 2 == 0: _fence(s, side, P(u0 + .12, 0, back - .3), P(w * .5, 0, back - .3), r, trim)
 		if r.randf() < .6: Furniture.put(s, b, {"k": "clothesline", "u": w * .35, "v": d + 2.6, "w": 3.4, "d": .8, "r": 0}, r, [])
-		if r.randf() < .5: var c := P(w * .8, 0, back - 2.4); s.box("metal", c + Vector3(0, 1.05, 0), Vector3(2.2, 2.1, 1.7), Shape.tint(["8a9a8a", "a89878", "b0b4b0"][r.randi() % 3]), "xXYzZ", true, .7); s.box("metal", c + Vector3(0, 1.0, .87), Vector3(.9, 1.8, .03), Shape.tint("6a7068"), "Z")
+		if r.randf() < .5: var c := P(w * .8, 0, back - 2.4); _tin_shed(s, c, Shape.tint(["8a9a8a", "a89878", "b0b4b0"][r.randi() % 3]))
 		tree(s, P(w * r.randf_range(.1, .6), 0, back - r.randf_range(2.2, 4.5)), r)
 	if set > 5.0: var u := w * (.16 if b.plan.door > w * .5 else .84); tree(s, P(u, 0, -set * .55), r)
 	for k in 2 + r.randi() % 4: _bush(s, P(r.randf_range(.3, w - .3), 0, -.45), r) if absf(r.randf() * w - b.plan.door) > 1.4 and st not in ["bungalow", "shotgun", "rooming", "spanish"] else null
@@ -477,3 +477,15 @@ static func cards(b: Dictionary) -> Shape:
 		var n3 := Vector3(o.n.x, 0, -o.n.y); var e3 := Vector3.UP.cross(n3); var c := P(o.m.x, 0, o.m.y) - n3 * .16; var h: float = o.half
 		s.quad("window", c - e3 * h + Vector3(0, o.y0, 0), c + e3 * h + Vector3(0, o.y0, 0), c + e3 * h + Vector3(0, o.y1, 0), c - e3 * h + Vector3(0, o.y1, 0), Shape.tint("8a8478"), [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)], null, Vector2(r.randf(), 0))
 	return s
+
+## Sears, some Saturday: ribbed sheet, a low roof, two sliding doors and one of them off its track.
+static func _tin_shed(s: Shape, c: Vector3, col: Color) -> void:
+	var trim := Shape.tint("e4e0d4"); var dark := Shape.tint("5e625c"); s.solid(c + Vector3(0, 1.05, 0), Vector3(2.2, 2.1, 1.7))
+	s.box("metal", c + Vector3(0, .9, 0), Vector3(2.2, 1.8, 1.7), col, "xXzZ")
+	for k in 11: for e: float in [-1.0, 1.0]: s.box("metal", c + Vector3(-1.05 + k * .21, .9, e * .858), Vector3(.05, 1.78, .02), Shape.tint(col, .93), "xXZz")
+	for k in 8: for e: float in [-1.0, 1.0]: s.box("metal", c + Vector3(e * 1.108, .9, -.75 + k * .21), Vector3(.02, 1.78, .05), Shape.tint(col, .93), "xXZz")
+	for e: float in [-1.0, 1.0]:
+		s.box("metal", c + Vector3(e * .25, .9, .876), Vector3(.5, 1.72, .02), Shape.tint(col, 1.12), "xXZ"); s.box("metal", c + Vector3(e * .06, .95, .895), Vector3(.025, .2, .03), dark)
+		s.quad("metal", c + Vector3(-1.2, 1.76, .95) if e > 0.0 else c + Vector3(1.2, 1.76, -.95), c + Vector3(1.2, 1.76, .95) if e > 0.0 else c + Vector3(-1.2, 1.76, -.95), c + Vector3(e * 1.2, 2.14, 0), c + Vector3(e * -1.2, 2.14, 0), Shape.tint("c8c8c0"))
+		s.quad("metal", c + Vector3(e * 1.1, 1.78, e * .85), c + Vector3(e * 1.1, 1.78, e * -.85), c + Vector3(e * 1.1, 2.12, e * -.02), c + Vector3(e * 1.1, 2.12, e * .02), col); s.box("metal", c + Vector3(e * 1.1, .9, .86), Vector3(.05, 1.8, .04), trim)
+	s.box("metal", c + Vector3(0, 1.79, .88), Vector3(2.24, .07, .06), trim)

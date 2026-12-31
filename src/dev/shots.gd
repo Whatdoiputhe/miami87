@@ -431,3 +431,7 @@ func ways() -> void:
 	m.ways.ride = 0.0; m.ways.home = .9; m.wary = .6
 	for b: Dictionary in g.sim.map.buildings:
 		if b.kind == "apts" and b.style in ["bungalow", "block"] and Unease.mark(b.id, 77) < .8: var f := BuildingArt.frame(b); await at(20.6, b.outside + (b.outside - b.door).normalized() * 3.0, atan2((b.outside - b.door).x, (b.outside - b.door).z), .03); g.player.first = true; await g.wait(1.5); await snap("house", 60); break
+
+func goods() -> void:
+	for k: String in ["mart", "hardware"]:
+		var b: Dictionary = g.sim.map.buildings[g.sim.map.by_kind[k][0]]; await at(12.0, BuildingArt.frame(b) * Vector3(b.off + b.room * .5, 0, -5.0), 0.0, .0); g.player.first = true; await g.wait(1.5); await snap("goods_" + k, 60)

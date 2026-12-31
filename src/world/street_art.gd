@@ -188,6 +188,12 @@ static func shores() -> Array[Shape]:
 			out.append(s)
 		if name == "river":  # a little bridge-tender's house, and lamps that flash when it lifts
 			var s := Shape.new(); var at := a.lerp(b, .5) + side * (half + 1.6); s.rod("concrete", at + Vector3(0, -3, 0), at, 1.2, 1.2, 10, Shape.tint("8a8478")); s.box("plaster", at + Vector3(0, 1.4, 0), Vector3(2.4, 2.8, 2.4), Shape.tint("d8cdb0")); HomeArt.hip(_at(s, at), Rect2(-1.2, -1.2, 2.4, 2.4), 2.8, .9, .35, "rooftile", Shape.tint("b0603c"), Shape.tint("e8e0cc")); s.xf = Transform3D.IDENTITY; out.append(s)
+			for e in 4:  # glass all round: he has to see the masts
+				s.xf = Transform3D(Basis(Vector3.UP, PI * .5 * e), at)
+				if signf(s.xf.basis.z.dot(side)) < 0.0 and absf(s.xf.basis.z.dot(side)) > .5: s.box("wood", Vector3(-.5, 1.02, 1.21), Vector3(.86, 2.04, .04), Shape.tint("3f6a62"), "xXYZ"); s.box("chrome", Vector3(-.2, 1.0, 1.25), Vector3(.05, .05, .05), Shape.tint("c8b070")); s.quad("window", Vector3(.2, 1.1, 1.215), Vector3(1.0, 1.1, 1.215), Vector3(1.0, 2.1, 1.215), Vector3(.2, 2.1, 1.215), Shape.tint("e8e0cc"), [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)], null, Vector2(.02, 0))
+				else: s.quad("window", Vector3(-.95, 1.1, 1.215), Vector3(.95, 1.1, 1.215), Vector3(.95, 2.1, 1.215), Vector3(-.95, 2.1, 1.215), Shape.tint("e8e0cc"), [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)], null, Vector2(.02, 0)); s.box("concrete", Vector3(0, 1.06, 1.24), Vector3(2.1, .08, .12), Shape.tint("e8e0cc"), "xXyYZ")
+				s.box("concrete", Vector3(0, .14, 1.21), Vector3(2.46, .28, .06), Shape.tint("8c8272"), "xXYZ")
+			s.xf = Transform3D.IDENTITY
 	deck.call(Vector3(-640, 0, 110), Vector3(-396, 0, 110), CityMap.STREET_W * .5 + CityMap.WALK, "bay")
 	for a in CityMap.AVENUES: if a.x < -700.0: deck.call(Vector3(a.x, 0, 241), Vector3(a.x, 0, 281), a.w * .5 + CityMap.WALK, "river")
 	return out

@@ -404,7 +404,9 @@ func _outdoors() -> void:
 		q += 10.0
 	var fleet := []; for k in 6: fleet.append(StreetArt.boat(k % 3, r))
 	for k in 11: _float(fleet[k % 6], Vector3(-404.0 - (k % 2) * 13.0, -1.1, 126.0 + k * 8.4), PI * .5 + r.randf_range(-.06, .06))
-	for k in 9: _float(fleet[2 if k % 2 else 5], Vector3(-1060.0 + k * 44.0 + (18.0 if absf(-1060.0 + k * 44.0 - -935.0) < 14.0 or absf(-1060.0 + k * 44.0 + 800.0) < 14.0 else 0.0), -1.1, 244.6), PI * .5)
+	for k in 9:  # tied up along the river, clear of the bridges
+		var at := -1060.0 + k * 44.0; for a in CityMap.AVENUES: if absf(at - a.x) < a.w * .5 + CityMap.WALK + 9.0: at = a.x + (a.w * .5 + CityMap.WALK + 9.0) * (1.0 if at >= a.x else -1.0)
+		_float(fleet[2 if k % 2 else 5], Vector3(at, -1.1, 244.6), PI * .5)
 	for k in 7: _float(fleet[k % 5], Vector3(r.randf_range(-610, -430), -1.1, r.randf_range(-120, 60) if k % 2 else r.randf_range(160, 440)), r.randf() * TAU)
 	for k in 4:  # docks at the yacht basin
 		var dock := Shape.new(); var at := 122.0 + k * 25.2; dock.box("wood", Vector3(-409, -.12, at), Vector3(26, .14, 1.8), Shape.tint("8a7860")); for e in 6: dock.rod("bark", Vector3(-398.5 - e * 4.6, -2.4, at + .95), Vector3(-398.5 - e * 4.6, .6, at + .95), .13, .12, 7, Shape.tint("5a4a3c"))
