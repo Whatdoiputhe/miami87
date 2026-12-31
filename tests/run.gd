@@ -7,7 +7,7 @@ var failed := 0
 
 func _initialize() -> void:
 	var want := OS.get_cmdline_user_args()
-	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "brass", "towers", "fear", "manners", "scenes", "reports", "beside", "shadow", "leavings", "lure", "seat", "ways", "proof", "buses", "campaign", "traffic", "life", "soak"]:
+	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "brass", "towers", "fear", "manners", "scenes", "reports", "beside", "afoot", "shadow", "leavings", "lure", "seat", "ways", "proof", "buses", "campaign", "traffic", "life", "soak"]:
 		if want.is_empty() and s != "campaign" or s in want:
 			var t := Time.get_ticks_msec()
 			call("t_" + s)
@@ -642,6 +642,41 @@ func t_beside() -> void:
 	print("    %.0f s walked, within 4 m %.0f%%, side by side %.0f%%, furthest %.1f m, fastest %.1f m/s, turning %.1f rad/s, sideways %d ticks, dead stops %d, on top of him %d, in a wall %d" % [secs, 100.0 * close / beats, 100.0 * by / beats, lag, jump, spin, crab, halts, overlap, wall])
 	ok("they keep up", close > beats * .93 and lag < 9.0, [snapped(100.0 * close / beats, .1), snapped(lag, .1)]); ok("beside him where there is room", by > beats * .35, snapped(100.0 * by / beats, 1)); ok("without a jump", jump < 4.4, jump); ok("or a spin", spin < 9.6, spin)
 	ok("nobody walks sideways", crab < beats * .02, crab); ok("or in fits and starts", halts < secs / 25.0, halts); ok("or through him", overlap < beats * .01, overlap); ok("or into a wall", wall == 0, wall)
+
+## The pavement is for walking on. How far does anybody's way run along a road?
+func _longest(at: Vector3, path: PackedVector3Array, i0 := 0) -> Array:
+	var run := 0.0; var from := at; var top := 0.0; var o := [0.0, at, at]
+	for i in range(i0, path.size()):
+		var g := path[i]; var l := at.distance_to(g); if l > 1000.0: at = g; continue
+		var st := maxi(1, int(l / .5))
+		for j in range(1, st + 1):
+			var q := at.lerp(g, float(j) / st)
+			if CityMap.kind_at(q.x, q.z) in ["road", "bridge"]:
+				run += l / st
+				if run > top: top = run; o = [top, from, q]
+			else:
+				run = 0.0; from = q
+		at = g
+	return o
+
+func t_afoot() -> void:
+	var s := CitySim.new(70); s.player_active = true; var n_ := 0; var worst := [0.0]; var m := s.map; var r := RandomNumberGenerator.new(); r.seed = 5; var pts := []
+	for b: Dictionary in m.buildings: if not b.has("on") and not b.has("tower"): pts.append(b.doors[0].outside if b.doors else b.outside)
+	for i in 1200: var p := Vector3(r.randf_range(-1800, 100), 0, r.randf_range(-100, 470)); if CityMap.kind_at(p.x, p.z) == "walk" and m.building_at(p) < 0: pts.append(p)
+	for k in 4000:
+		var a: Vector3 = pts[r.randi() % pts.size()]; var z: Vector3 = pts[r.randi() % pts.size()]; if a.distance_to(z) > 400.0: continue
+		var w := _longest(a, m.route(a, z)); n_ += 1; if w[0] > worst[0]: worst = w
+	ok("nobody's way runs along a road", n_ > 600 and worst[0] < 15.5, [n_, worst]); worst = [0.0]; n_ = 0; var pairs := 0
+	for h: float in [13.0, 21.0]: for st: int in [0, 2]:
+		s = CitySim.new(71 + st); s.player_active = true; s.clock.seconds = 86400.0 * 2 + h * 3600.0; Mood.frighten(s, st); s.skip(2.0)
+		for c: Vector3 in [Vector3(-27, 0, 60), Vector3(-130, 0, 300), Vector3(-200, 0, -4), Vector3(-900, 0, 226), Vector3(-1500, 0, 100), Vector3(-1100, 0, 330)]:
+			s.player.pos = s.map.off_path(c); s._reach()
+			for k in 4:
+				s.passers.beat(s, true)
+				for n in s.people:
+					if n.far or n.hidden or n.act == "beach" or n.path_i >= n.path.size(): continue
+					var w := _longest(n.pos, n.path, n.path_i); n_ += 1; pairs += int(n.has_meta("with")); if w[0] > worst[0]: worst = w + [n.act, n.has_meta("with")]
+	ok("nor anybody out there, alone or beside somebody", n_ > 500 and pairs > 100 and worst[0] < 15.5, [n_, pairs, worst])
 
 ## A thing thrown away three hundred times in each place.
 func t_leavings() -> void:

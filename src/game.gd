@@ -348,14 +348,15 @@ func _look() -> void:
 		if s < best: best = s; used = a
 	hud.prompt.text = "" if used.is_empty() else "%s   %s" % [Settings.key_name("use"), used.text]
 	chance = {}
-	if player.driving and absf(player.car_v) < .3 and sim.lure.in_car and (p.at_hand() != "hands" or p.kills > 0 or p.sneaking):
+	if player.driving and absf(player.car_v) < .3 and sim.lure.in_car:
 		var k := CarDeed.offer_car(sim); if k != "": chance = {"id": sim.lure.who, "kind": k}; hud.prompt.text += "\n%s   %s%s" % [Settings.key_name("deed"), "Reach across", "  (hold)" if k == "car_hands" else ""]
-	if not player.driving and p.dragging < 0 and player.swing_t < 0.0 and p.stamina > .25 and (p.at_hand() != "hands" or p.sneaking or p.kills > 0):  # someone within reach who has not noticed
+	if not player.driving and p.dragging < 0 and player.swing_t < 0.0:  # somebody within reach
 		var near := 1e9
 		for id: int in actors.people:
 			var d: float = actors.people[id].h.position.distance_to(here); if d > 2.2 or d > near: continue
-			var k := Deed.offer(sim, actors, id, here); if k != "" and (actors.people[id].h.position - here).normalized().dot(player.forward()) > -.2: near = d; chance = {"id": id, "kind": k}
-		if not chance.is_empty(): hud.prompt.text += ("\n" if hud.prompt.text != "" else "") + "%s   %s%s" % [Settings.key_name("deed"), Deed.label(chance.kind), "  (hold)" if chance.kind in Deed.LONG else ""]
+			var k := Deed.offer(sim, actors, id, here); if k != "" and (actors.people[id].h.position - here).normalized().dot(player.forward()) > (.35 if p.at_hand() == "hands" and not p.sneaking else -.2): near = d; chance = {"id": id, "kind": k}
+		if not chance.is_empty() and p.stamina <= .25: hud.prompt.text += ("\n" if hud.prompt.text != "" else "") + "Out of breath"; chance = {}
+		if not chance.is_empty(): hint("deed", "%s when you are close enough to somebody. From behind, sitting down or asleep they have less of a chance. Clicking still just hits them." % Settings.key_name("deed"), 8.0); hud.prompt.text += ("\n" if hud.prompt.text != "" else "") + "%s   %s%s" % [Settings.key_name("deed"), Deed.label(chance.kind), "  (hold)" if chance.kind in Deed.LONG else ""]
 
 ## --- doors ---
 var doorstep := Doorstep.new()

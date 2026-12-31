@@ -899,7 +899,7 @@ func attack(victim: int, weapon: String, power := 1.0, region := "") -> Dictiona
 	return {"hit": true, "severity": sev, "region": region, "trauma": n.trauma, "hurt_back": hurt_back, "type": w.type}
 
 ## --- the deliberate ones ---
-const DEEDS := {"behind_knife": .80, "behind_hammer": .86, "behind_hands": .62, "asleep_knife": .88, "asleep_hammer": .93, "asleep_hands": .74, "sit_knife": .68, "sit_hammer": .78, "sit_hands": .50, "car_knife": .74, "car_hammer": .68, "car_hands": .47, "car_pistol": .97, "front_knife": .54, "front_hammer": .62, "front_hands": .36, "down_knife": 1.0, "down_hammer": 1.0, "down_hands": .97, "down_pistol": 1.0, "behind_pistol": .98, "front_pistol": .93, "sit_pistol": .97, "asleep_pistol": .99}
+const DEEDS := {"behind_knife": .80, "behind_hammer": .86, "behind_hands": .62, "asleep_knife": .88, "asleep_hammer": .93, "asleep_hands": .74, "sit_knife": .68, "sit_hammer": .78, "sit_hands": .50, "car_knife": .74, "car_hammer": .68, "car_hands": .47, "car_pistol": .97, "front_knife": .54, "front_hammer": .62, "front_hands": .36, "front_fists": .66, "down_fists": 1.0, "down_knife": 1.0, "down_hammer": 1.0, "down_hands": .97, "down_pistol": 1.0, "behind_pistol": .98, "front_pistol": .93, "sit_pistol": .97, "asleep_pistol": .99}
 
 ## How likely it is to go the way he sees it going.
 func deed_odds(n: Npc, kind: String) -> float:
@@ -923,21 +923,23 @@ func _open(n: Npc, weapon: String) -> int:
 
 func _seen_by(n: Npc, kind: String) -> void:
 	var q: float = {"behind": .22, "asleep": .38, "sit": .82, "car": .92, "front": .9, "down": .6}[kind.get_slice("_", 0)]
-	remember(n, "attack", n.pos, Senses.observe(rng.witness, player.attrs(), q, .9, not kind.ends_with("hands"), light(n.pos)), q, .9, n.incident)
+	remember(n, "attack", n.pos, Senses.observe(rng.witness, player.attrs(), q, .9, not kind.ends_with("hands") and not kind.ends_with("fists"), light(n.pos)), q, .9, n.incident)
 	if n.knows_player and q > .3: n.memories[-1].named = true
 
 ## One blow of a deed, number k of all.
 func deed_strike(victim: int, kind: String, k: int, all: int) -> Dictionary:
-	var n := people[victim]; var w := kind.get_slice("_", 1); var pos := kind.get_slice("_", 0); var r: RandomNumberGenerator = rng.world; var inc := _open(n, w); var was := n.alive
+	var n := people[victim]; var w := kind.get_slice("_", 1); var pos := kind.get_slice("_", 0); var r: RandomNumberGenerator = rng.world; var fists := w == "fists"; if fists: w = "hands"
+	var inc := _open(n, w); var was := n.alive
 	if n.act == "sleep": n.set_meta("asleep", true)
 	if k == 1: _seen_by(n, kind)
 	var type: String = PlayerState.WEAPONS[w].type; var region := "torso" if pos == "front" and w == "knife" or pos == "down" and w == "knife" else "head"
 	if was:
-		n.wound(region, type, r.randf_range(.72, 1.0) if w != "pistol" else 1.3, clock.seconds); n.threat = true; n.alarm = ""
+		n.wound(region, type, r.randf_range(.34, .52) if fists else r.randf_range(.72, 1.0) if w != "pistol" else 1.3, clock.seconds); n.threat = true; n.alarm = ""
 		var sure := (float(k) / all) if pos != "asleep" else 1.0
 		n.shock = maxf(n.shock, .50 + .42 * sure); n._grade()
 		if w == "pistol" and region == "head" and r.randf() < .8 or pos == "down" and k == all: n.blood = minf(n.blood, .43)
 		if n.pose not in ["lie", "sit", "eat"]: _release(n)
+	if fists and r.randf() < .16: player.hurt("arm", "blunt", .04, clock.seconds); if not player.gloves: trace("blood", n.pos, inc, .4, {"abo": player.blood_type, "owner": -1})  # his own knuckles
 	player.blood = minf(1.0, player.blood + ({"behind": .16, "asleep": .14, "sit": .20, "car": .30, "front": .24, "down": .18}[pos] if w == "knife" else .09 if w == "hammer" else .05)); player.stamina = maxf(0.0, player.stamina - .10)
 	disturb("gunshot" if w == "pistol" else "struggle", n.pos, 155.0 if w == "pistol" else {"behind": 48.0, "asleep": 50.0, "sit": 58.0, "car": 43.0, "front": 62.0, "down": 50.0}[pos] + (8.0 if w == "hammer" else 0.0), inc, true, victim)
 	if pos == "car": player.seats = minf(1.0, player.seats + {"knife": .4, "hammer": .3, "pistol": .6}.get(w, 0.0)); return {"hit": true, "dead": not n.alive}  # it is all in the car
@@ -968,7 +970,7 @@ func deed_released(victim: int, kind: String) -> void:
 ## They twist out of it. Usually hurt, always loud.
 func deed_failed(victim: int, kind: String) -> Dictionary:
 	if kind.begins_with("car"): lure.let_out(self)
-	var n := people[victim]; var r: RandomNumberGenerator = rng.world; var w := kind.get_slice("_", 1); var inc := _open(n, w); var o := {"hit": true, "cut": false}
+	var n := people[victim]; var r: RandomNumberGenerator = rng.world; var w := kind.get_slice("_", 1).replace("fists", "hands"); var inc := _open(n, w); var o := {"hit": true, "cut": false}
 	n.choked = false; if n.has_meta("grip"): n.remove_meta("grip")
 	if n.act == "sleep": n.act = "home"
 	n.pose = ""; n.memories.append({"kind": "attack", "time": clock.seconds, "pos": n.pos, "attrs": Senses.observe(rng.witness, player.attrs(), .88, .8, w != "hands", light(n.pos)), "conf": .88, "stress": .8, "incident": inc, "told": false, "plate": false})

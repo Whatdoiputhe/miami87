@@ -12,35 +12,37 @@ var _from := Vector3.ZERO; var _yaw0 := 0.0; var _spot := Vector3.ZERO; var _yaw
 var _side := 1.0; var _cam := Transform3D.IDENTITY; var _cam_ok := false; var _broke := 0.0; var _loose := false; var _pillow: MeshInstance3D; var _t0 := 0.0; var _sway := 0.0
 
 ## Seconds at which each blow lands, and when it is finished, by kind.
-const BLOWS := {"behind_knife": [.95, 1.75], "behind_hammer": [.78], "sit_knife": [.95, 1.6], "sit_hammer": [.85, 1.6], "asleep_knife": [1.25, 1.95], "asleep_hammer": [1.45, 2.2, 2.9], "front_knife": [.55, 1.05, 1.6], "front_hammer": [.7], "down_knife": [1.0, 1.65], "down_hammer": [1.05, 1.8], "behind_pistol": [.95], "front_pistol": [.95], "asleep_pistol": [1.5], "sit_pistol": [1.1], "down_pistol": [1.3]}
-const LENGTH := {"behind_knife": 3.5, "behind_hammer": 1.5, "sit_knife": 3.0, "sit_hammer": 2.6, "asleep_knife": 3.4, "asleep_hammer": 3.9, "front_knife": 2.9, "front_hammer": 1.4, "down_knife": 2.7, "down_hammer": 2.7, "behind_pistol": 1.5, "front_pistol": 1.5, "asleep_pistol": 2.2, "sit_pistol": 1.8, "down_pistol": 2.1}
+const BLOWS := {"behind_knife": [.95, 1.75], "behind_hammer": [.78], "sit_knife": [.95, 1.6], "sit_hammer": [.85, 1.6], "asleep_knife": [1.25, 1.95], "asleep_hammer": [1.45, 2.2, 2.9], "front_knife": [.55, 1.05, 1.6], "front_hammer": [.7], "down_knife": [1.0, 1.65], "down_hammer": [1.05, 1.8], "behind_pistol": [.95], "front_pistol": [.95], "asleep_pistol": [1.5], "sit_pistol": [1.1], "down_pistol": [1.3], "front_fists": [.62, 1.12, 1.66, 2.30], "down_fists": [1.0, 1.52, 2.02, 2.60, 3.30]}
+const LENGTH := {"behind_knife": 3.5, "behind_hammer": 1.5, "sit_knife": 3.0, "sit_hammer": 2.6, "asleep_knife": 3.4, "asleep_hammer": 3.9, "front_knife": 2.9, "front_hammer": 1.4, "down_knife": 2.7, "down_hammer": 2.7, "behind_pistol": 1.5, "front_pistol": 1.5, "asleep_pistol": 2.2, "sit_pistol": 1.8, "down_pistol": 2.1, "front_fists": 3.6, "down_fists": 4.4}
 
 ## What could be done to this person from here with what he is holding, or "".
 static func offer(sim_: CitySim, act: Actors, who: int, here: Vector3) -> String:
 	var m := sim_.people[who]; var w := sim_.player.at_hand()
 	if m.minor or m.gone or not m.alive or not act.people.has(who) or w == "pistol" and sim_.player.rounds < 1: return ""
 	var q: Dictionary = act.people[who]; var at: Vector3 = q.doll.p[2] if q.doll else q.h.position; var to := here - at; to.y = 0.0
-	if m.down(): return "down_" + w if to.length() < 1.25 and q.doll and q.doll.age > .8 else ""
+	var beaten: bool = w == "hands" and m.air > .8 and m.wounds.any(func(x: Dictionary) -> bool: return x.type == "blunt")  # it is a beating already
+	if m.down(): return "down_" + ("fists" if beaten else w) if to.length() < 1.25 and q.doll and q.doll.age > .8 else ""
 	if m.act == "sleep" and m.pose == "lie": return "asleep_" + w if _bone(q.h, Human.CHEST).distance_to(here + Vector3(0, .6, 0)) < 1.5 else ""
-	if m.alarm != "" and not (m.alarm == "freeze") or m.speed > 2.4 or to.length() > 1.25: return ""
+	if m.alarm not in ["", "freeze", "held", "door"] + (["struggle", "fight", "hide"] if beaten else []) or m.speed > 2.4 or to.length() > 1.25: return ""
+	if beaten and m.pose == "": return "front_fists"
 	var back := to.normalized().dot(Vector3(sin(q.h.rotation.y), 0, cos(q.h.rotation.y)))
 	if m.pose in ["sit", "eat"]: return "sit_" + w
 	if m.pose == "lie": return ""
 	return ("behind_" if back > .25 else "front_") + w
 
 static func label(k: String) -> String:
-	return {"behind_knife": "Take them from behind", "behind_hammer": "Bring the hammer down", "behind_hands": "An arm around the neck", "sit_knife": "Before they can stand", "sit_hammer": "Bring the hammer down", "sit_hands": "Both hands", "asleep_knife": "While they sleep", "asleep_hammer": "Lift the hammer", "asleep_hands": "The pillow", "front_knife": "Close the distance", "front_hammer": "Swing first", "front_hands": "Both hands",
-		"down_knife": "Finish it", "down_hammer": "Finish it", "down_hands": "Both hands", "down_pistol": "Finish it"}.get(k, "Put it against them")
+	return {"behind_knife": "Take them from behind", "behind_hammer": "Bring the hammer down", "behind_hands": "Choke them from behind", "sit_knife": "Before they can stand", "sit_hammer": "Bring the hammer down", "sit_hands": "Take them by the throat", "asleep_knife": "While they sleep", "asleep_hammer": "Lift the hammer", "asleep_hands": "Hold the pillow down", "front_knife": "Close the distance", "front_hammer": "Swing first", "front_hands": "Take them by the throat", "front_fists": "Beat them down", "down_fists": "Don't stop hitting them",
+		"down_knife": "Finish it", "down_hammer": "Finish it", "down_hands": "Take them by the throat", "down_pistol": "Finish it"}.get(k, "Put it against them")
 
 static func _bone(h: Human, i: int) -> Vector3: return h.skeleton.global_transform * h.skeleton.get_bone_global_pose(i).origin
 
 func begin(game: Game, who: int, k: String) -> void:
-	g = game; sim = g.sim; id = who; kind = k; n = sim.people[who]; a = g.player.human; v = g.actors.people[who].h; sim.player.weapon = weapon()
+	g = game; sim = g.sim; id = who; kind = k; n = sim.people[who]; a = g.player.human; v = g.actors.people[who].h; sim.player.weapon = weapon() if weapon() != "fists" else "hands"
 	plan = sim.deed_plan(who, k); on = true; t = 0.0; beat = 0; g.player.control = false; g.player.velocity = Vector3.ZERO; g.player.deed = self; sim.gripped = who; n.path.clear(); n.speed = 0.0
 	_from = g.player.position; _yaw0 = a.rotation.y; _t0 = Time.get_ticks_msec() / 1000.0; var h: float = v.rotation.y; var f := Vector3(-sin(h), 0, -cos(h)); var at := v.position
 	match k.get_slice("_", 0):
 		"behind": _spot = at - f * (.34 if weapon() in ["knife", "hands"] else .58 if weapon() == "hammer" else .95); _yaw = h
-		"front": var d := _from - at; d.y = 0; d = d.normalized() if d.length() > .05 else f; _spot = at + d * (.50 if weapon() in ["knife", "hands"] else .72 if weapon() == "hammer" else 1.0); _yaw = atan2(d.x, d.z)
+		"front": var d := _from - at; d.y = 0; d = d.normalized() if d.length() > .05 else f; _spot = at + d * (.50 if weapon() in ["knife", "hands"] else .60 if weapon() == "fists" else .72 if weapon() == "hammer" else 1.0); _yaw = atan2(d.x, d.z)
 		"sit":
 			var d := _from - at; d.y = 0; d = d.normalized() if d.length() > .05 else f; _spot = _stand(at, d, .62); d = (_spot - at).normalized(); _yaw = atan2(d.x, d.z)
 		"asleep":
@@ -111,6 +113,7 @@ func _blows() -> void:
 	if plan.fails and t > bl[0] - .18: _go_wrong(); return
 	while beat < bl.size() and t >= bl[beat]:
 		beat += 1; var r := sim.deed_strike(id, kind, beat, bl.size()); _impact(r)
+		if weapon() == "fists" and beat == bl.size() and kind.begins_with("front"): _fall(1.1)
 		if beat == 1 and weapon() in ["hammer", "pistol"] and not kind.begins_with("asleep") and not kind.begins_with("down") and not kind.begins_with("sit"): _fall(.9 if weapon() == "hammer" else 1.6)
 	if t >= BLOWS[kind][-1] + (.95 if kind.begins_with("behind") or kind.begins_with("front") else .5) and g.actors.people.has(id) and g.actors.people[id].doll == null: _lower()
 	if t >= LENGTH[kind]: over = .01
@@ -120,10 +123,10 @@ func _impact(r: Dictionary) -> void:
 	if w == "pistol":
 		g.player.st.rounds -= 1; a.kick = 1.0; g.player.recoil = .05; Sound.at("gunshot", at, 9.0, 1.0, 26.0); g.fx.flash(_bone(a, Human.HAND_R) + (at - _bone(a, Human.HAND_R)).normalized() * .25, (at - _bone(a, Human.HAND_R)).normalized()); g._bang()
 	else: Sound.at("stab" if w == "knife" else "hit", at, -4.0 if w == "knife" else 0.0, randf_range(.9, 1.08))
-	if k > 0.0:
-		g.fx.wound(at, (f + Vector3(randf_range(-.6, .6), .2, randf_range(-.6, .6))).normalized(), .45 if w != "pistol" else .8, g.actors.marks)
-		g.actors.marks.add(0, CityMap.flat(at) + f * randf_range(-.1, .3), .7, .7, randf() * TAU, .85)
-	v.flinch(); g.player.shake = .5
+	if k > 0.0 and (w != "fists" or beat > 1):
+		g.fx.wound(at, (f + Vector3(randf_range(-.6, .6), .2, randf_range(-.6, .6))).normalized(), .45 if w not in ["pistol", "fists"] else .8 if w == "pistol" else .16, g.actors.marks)
+		g.actors.marks.add(0, CityMap.flat(at) + f * randf_range(-.1, .3), .7 if w != "fists" else .22, .7 if w != "fists" else .22, randf() * TAU, .85)
+	v.flinch(); g.player.shake = .5 if w != "fists" else .28
 	if beat == 1: Sound.voice(n.sex, at, -16.0); g.hud.film.set_shader_parameter("pain", .35)
 
 ## --- the long ones: the button stays down until it is over, or is let go of ---
@@ -215,6 +218,11 @@ func _show() -> void:
 				V.lean = .16 + .34 * weak; V.nod = .1; V.hips = Vector3(0, -.04 - .30 * weak, .05 * hit); V.l = _bone(a, Human.ARM_R) + up * .05 + f * .06; V.r = _bone(a, Human.ARM_L) + up * .05 + f * .06; var grab := smoothstep(.55, .85, t) * (1.0 - smoothstep(.7, 1.0, weak)); V.lw = grab; V.rw = grab; V.roll = .05 * s * (1.0 - weak)
 			elif w == "hammer":
 				A.twist = -.55 * lift + .40 * hit; A.lean = -.06 * lift + .22 * hit; A.hips = Vector3(0, -.04, .05 * lift - .08 * hit); A.r = (a.global_position + up * 1.72 * a.height + r * .46 - f * .10).lerp(head + r * .13 - f * .10 + up * .04, hit).lerp(low, spent); A.rw = smoothstep(.05, .25, t) * (1.0 - smoothstep(1.0, 1.3, t)); A.rp = Vector3(1, -.1, .4); A.l = a.global_position + up * 1.2 - r * .22 + f * .30; A.lw = .7; V.w = smoothstep(.35, .6, t); V.l = head - f * .22 + r * .02; V.r = head - f * .22 - r * .10; V.lw = lift; V.rw = lift; V.lean = -.12
+			elif w == "fists":  # a fistful of shirt, and the other hand
+				A.l = chest + up * .12 - f * .10 - r * .03; A.lw = smoothstep(.10, .36, t) * (1.0 - spent); A.lp = Vector3(-1, -.6, .1); A.r = (a.global_position + up * 1.40 * a.height + r * .40 - f * .30).lerp(head - f * .09 + r * .05 - up * .01, hit).lerp(low, spent); A.rw = smoothstep(.05, .28, t); A.rp = Vector3(1, -.15, .5)
+				A.twist = -.62 * lift + .52 * hit; A.lean = .05 - .08 * lift + .22 * hit + .16 * weak; A.hips = Vector3(0, -.05 - .10 * weak, .05 * lift - .09 * hit); A.nod = .15; A.roll = -.05 * lift
+				V.w = smoothstep(.2, .5, t); V.nod = -.42 * hit + .35 * weak * (1.0 - hit); V.twist = .50 * hit; V.lean = -.10 - .16 * hit + .14 * weak; V.hips = Vector3(.03 * s * (1.0 - weak), -.04 - .30 * weak, .03 + .05 * hit); V.roll = .08 * hit
+				var grab := smoothstep(.36, .62, t) * (1.0 - smoothstep(.55, .95, weak)); V.r = _bone(a, Human.HAND_L) + up * .04; V.l = head + f * .20 + r * .10 - up * .04; V.rw = grab; V.lw = grab * (1.0 - .6 * hit)
 			else: _aim(A, chest + up * .10, f, r); V.w = smoothstep(.4, .7, t); V.l = chest - f * .24 + r * .10 + up * .12; V.r = chest - f * .24 - r * .10 + up * .12; V.lean = -.12
 		"sit":
 			if w == "hands":
@@ -243,6 +251,9 @@ func _show() -> void:
 			else:
 				var kneel := smoothstep(.0, .5, t); A.hips = Vector3(0, -.44 * kneel, .16 * kneel); A.lean = .45 * kneel + .18 * hit - .10 * lift; A.nod = .25
 				if w == "hands": A.l = neck + up * .09 - r * .05; A.r = neck + up * .09 + r * .05; A.lean = .85 * kneel
+				elif w == "fists":
+					A.l = chest + up * .11 - r * .04; A.lw = kneel; A.lp = Vector3(-1, .1, .2); A.r = (a.global_position + up * 1.22 + r * .44 - f * .24).lerp(head + up * .10 - f * .03, hit).lerp(low - up * .4, spent); A.rw = smoothstep(.1, .5, t); A.rp = Vector3(1, .25, .4); A.twist = -.42 * lift + .34 * hit; A.lean = .50 * kneel + .22 * hit - .16 * lift + .10 * spent
+					if doll and hit > .9: doll.wake()
 				else: A.r = (chest + up * .62 + r * .16 - f * .16).lerp((chest if w == "knife" else head) + up * .13 - f * (.02 if w == "knife" else .14), hit).lerp(low - up * .4, spent); A.l = chest + up * .10 - r * .12; A.lw = kneel * .9; A.rw = smoothstep(.1, .5, t); A.lp = Vector3(-1, .1, .2); A.rp = Vector3(1, .2, .3)
 	if gone and pos != "down": A.lw = (A.get("lw", 1.0) as float) * (1.0 - spent)
 	a.deed = A

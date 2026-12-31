@@ -557,7 +557,7 @@ func edges() -> void:
 func deeds() -> void: await _deeds(Deed.BLOWS.keys() + Deed.LONG, int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 1, 11)
 func deeds0() -> void: await _deeds(["behind_knife", "behind_hammer", "behind_hands", "behind_pistol", "sit_hands"], int(OS.get_environment("RUNS")), 20)
 func deeds1() -> void: await _deeds(["asleep_knife", "asleep_hammer", "asleep_hands", "asleep_pistol", "sit_pistol"], int(OS.get_environment("RUNS")), 21)
-func deeds2() -> void: await _deeds(["front_knife", "front_hammer", "front_hands", "front_pistol", "sit_knife"], int(OS.get_environment("RUNS")), 22)
+func deeds2() -> void: await _deeds(["front_knife", "front_hammer", "front_hands", "front_pistol", "sit_knife", "front_fists"], int(OS.get_environment("RUNS")), 22)
 ## Taken by the collar halfway through every kind of killing.
 ## Up and down every tower, knocking on every door.
 func lift() -> void:
@@ -631,7 +631,7 @@ func gait() -> void:
 			was = vel; yaw = h.rotation.y; at = h.position
 		if k < 4: print("    ", " ".join(line))
 	print("    speeds up by %.1f m/s2, slows by %.1f, turns at %.1f rad/s, falls behind %.2f m, moved backwards %.2f m in all" % (worst + [slid])); ok(seen > 6 and worst[0] < 4.5 and worst[1] < 9.0 and worst[3] < 2.2 and slid < .5, "people take time to start, stop and turn")
-func deeds3() -> void: await _deeds(["down_knife", "down_hammer", "down_hands", "down_pistol", "sit_hammer"], int(OS.get_environment("RUNS")), 23)
+func deeds3() -> void: await _deeds(["down_knife", "down_hammer", "down_hands", "down_pistol", "sit_hammer", "down_fists"], int(OS.get_environment("RUNS")), 23)
 func _topsy(id: int) -> float:  # both feet higher than the hips: nobody falls like that
 	var v: Dictionary = g.actors.people.get(id, {}); if v.is_empty() or v.doll == null: return -9.0
 	return minf(v.doll.p[Human.FOOT_L].y, v.doll.p[Human.FOOT_R].y) - v.doll.p[Human.HIPS].y
@@ -970,14 +970,14 @@ func _climb(part: int) -> void:
 ## A knock on doors all over town: somebody walks to it, opens it, stands in it facing you, and shuts it again.
 func knocks() -> void:
 	if OS.has_environment("SHOT"): RenderingServer.render_loop_enabled = false
-	await fresh(); g.all_open = false; var s := g.sim; var runs := int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 24; var bad_ := []; var hows := {}; var came := 0; var talked := 0; var took := []; var let := 0; var shot := 0
+	await fresh(); g.all_open = false; var s := g.sim; var runs := int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 24; var bad_ := []; var hows := {}; var came := 0; var talked := 0; var took := []; var let := 0; var shot := 0; var barged := 0
 	var homes := s.map.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "apts" and b.plan.units.size() > 1 and b.id != s.player.home)
 	for k in runs:
 		s.clock.seconds = 86400.0 * (2 + k) + [10.0, 15.0, 19.5, 23.5][k % 4] * 3600.0; s.skip(3.0); calm()
 		var b: Dictionary = homes[(k * 37) % homes.size()]; var u := {}
 		for q: Dictionary in b.plan.units: if s.locks.household(s, b.id, q.id).any(func(n: Npc) -> bool: return n.place == b.id and not n.hidden and n.alarm == ""): u = q; break
 		if u.is_empty(): continue
-		for n in s.locks.household(s, b.id, u.id): n.fear = [.0, .35, .7][k % 3]; n.trust = [.0, .6][k % 2]
+		for n in s.locks.household(s, b.id, u.id): n.fear = [.0, .35, .7][k % 3]; n.trust = 1.0 if k % 4 == 1 else [.0, .6][k % 2]; if k % 4 == 1: n.fear = 0.0
 		var at: Vector2 = u.door - u["in"] * .95; await put(CityMap.local(b, at.x, at.y)); await frames(40); calm(); var c := CityMap.local(b, u.door.x, u.door.y); g.player.yaw = atan2(-(c.x - g.player.position.x), -(c.z - g.player.position.z)); g.player.first = true
 		var door := {}
 		for d: Dictionary in g.world.doors: if d.b == b.id and d.unit == u.id: door = d
@@ -1009,6 +1009,10 @@ func knocks() -> void:
 				let += 1; await frames(120); if door.swing < .9: bad_.append(tag + ": asked in and the door is shut")
 				await put(CityMap.local(b, u.door.x + u["in"].x * 1.2, u.door.y + u["in"].y * 1.2)); await frames(60); if n.alarm != "": bad_.append(tag + ": asked in and then afraid"); continue
 				continue
+		if g.doorstep.how == "open" and k % 4 == 2:  # and walking in without being asked
+			g.hud.close(); g.player.place(CityMap.local(b, u.door.x + u["in"].x * .7, u.door.y + u["in"].y * .7), g.player.yaw); await frames(100); barged += 1
+			if n.alarm == "" and n.fear < .2 and not g.sim.people[n.id].threat: bad_.append(tag + ": nobody minds a stranger walking in")
+			continue
 		if g.hud.busy(): g.hud._take(g.hud.options.size() - 1)
 		await frames(5); if g.hud.busy(): g.hud.close()
 		t = 0; while t < 60 * 12 and (door.swing > .01 or g.doorstep.phase != ""): await frames(1); t += 1

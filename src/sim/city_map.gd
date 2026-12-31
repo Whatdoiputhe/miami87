@@ -511,15 +511,22 @@ func route(from: Vector3, to: Vector3) -> PackedVector3Array:
 	var pts := PackedVector2Array()
 	for q in graph.get_point_path(ia, ib): if pts.is_empty() or pts[-1].distance_to(q) > .05: pts.append(q)  # two nodes on one spot would send him back and forth between them
 	# Skip a first node that lies behind the walker.
-	var skip := 1 if pts.size() > 1 and a.distance_to(pts[1]) < pts[0].distance_to(pts[1]) else 0
+	var skip := 1 if pts.size() > 1 and a.distance_to(pts[1]) < pts[0].distance_to(pts[1]) and Geometry2D.get_closest_point_to_segment(a, pts[0], pts[1]).distance_to(a) < .5 else 0  # and only along the same pavement
+	if pts.size() > skip and not out.is_empty(): _square(out, Vector3(pts[skip].x, 0, pts[skip].y))
 	for i in range(skip, pts.size()): out.append(Vector3(pts[i].x, 0, pts[i].y))
 	if tb >= 0:
 		var b := buildings[tb]
 		out.append(local(b, td.u, -.5)); out.append(local(b, td.u, .6))
 		out.append_array(inside_route(b, local(b, td.u, .6), to))
 	else:
+		if out.size() > 0: _square(out, goal)
 		out.append(goal)
 	return out
+
+## Up to where they are going, and then straight over: nobody crosses a road along the length of it.
+static func _square(out: PackedVector3Array, goal: Vector3) -> void:
+	var l := out[-1]; var m := (l + goal) * .5; if absf(l.x - goal.x) < 3.0 or absf(l.z - goal.z) < 3.0 or kind_at(m.x, m.z) != "road": return
+	var c := Vector3(l.x, 0, goal.z) if on_road(m).span.axis == 0 else Vector3(goal.x, 0, l.z); if kind_at(c.x, c.z) != "road": out.append(c)
 
 const CELL := .4
 const FLAT := ["rug", "dancefloor", "phone", "mirror", "poster", "keys", "caseboard", "mailboxes", "sconce"]  ## no obstacle

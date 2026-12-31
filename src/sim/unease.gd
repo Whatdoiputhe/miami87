@@ -73,12 +73,16 @@ func together(sim: CitySim, n: Npc, c: Dictionary) -> bool:
 	sim._go(m, to, n.speed); if m.ride.is_empty(): _beside(sim, n, m); m.until = maxf(m.until, n.until + 30.0)
 	return true
 
-## Two shoulders on one pavement.
+## Two shoulders on one pavement: on the side away from the traffic, and in single file where there is no room for two.
 func _beside(sim: CitySim, n: Npc, m: Npc) -> void:
-	var side := Vector3(.62 if m.id % 2 == 0 else -.62, 0, 0)
+	var own: float = 1.0 if m.id % 2 == 0 else -1.0; var before := m.path[m.path_i - 1] if m.path_i > 0 and m.path_i <= m.path.size() else m.pos; var bk := CityMap.kind_at(before.x, before.z)
 	for i in range(m.path_i, m.path.size() - (1 if m.place >= 0 or m.get_meta("aim", [-1, -1])[0] >= 0 else 0)):
-		var d := m.path[i] - (m.path[i - 1] if i > 0 else m.pos); d.y = 0.0
-		if d.length() > 1.0 and sim.map.building_at(m.path[i]) < 0: m.path[i] += side.rotated(Vector3.UP, atan2(-d.x, -d.z)) * (1.0 if sim.map.building_at(m.path[i] + side) < 0 else 0.0)
+		var d := m.path[i] - before; d.y = 0.0; before = m.path[i]; var k := CityMap.kind_at(before.x, before.z); var along := bk == k; bk = k
+		if d.length() <= 1.0 or sim.map.building_at(before) >= 0: continue
+		var r := Vector3(-d.z, 0, d.x).normalized() * .62
+		for e: float in [own, -own]:
+			var q := before + r * e; var mid := q - d * .5; if sim.map.building_at(q) >= 0 or CityMap.kind_at(q.x, q.z) in ["road", "water"] or along and k != "road" and CityMap.kind_at(mid.x, mid.z) == "road": continue
+			m.path[i] = q; own = e; break
 	m.set_meta("with", n.id); n.set_meta("with", m.id); pairs += 1
 
 ## Somebody already out walking has somebody with them.
@@ -89,7 +93,7 @@ func pair_up(sim: CitySim, n: Npc) -> void:
 		var d := m.pos.distance_to(n.pos) - (200.0 if m.household == n.household else 60.0 if m.id in n.friends else 0.0); if d < score: score = d; best = m
 	if best == null: return
 	sim._release(best); var m := best; m.act = "stroll"; m.set_meta("aim", [-1, -1]); m.ride = {}; m.pose = ""; m.hidden = false; m.path = n.path.duplicate(); m.path_i = n.path_i; m.speed = n.speed; m.heading = n.heading; m.until = n.until; m.pos = n.pos; m.place = n.place
-	_beside(sim, n, m); var e := Vector3(.62 if m.id % 2 == 0 else -.62, 0, 0).rotated(Vector3.UP, n.heading); if sim.map.building_at(m.pos + e) < 0 and n.place < 0: m.pos += e
+	_beside(sim, n, m); var e := Vector3(.62 if m.id % 2 == 0 else -.62, 0, 0).rotated(Vector3.UP, n.heading); if sim.map.building_at(m.pos + e) < 0 and n.place < 0 and CityMap.kind_at(m.pos.x + e.x, m.pos.z + e.z) != "road": m.pos += e
 
 func alone(sim: CitySim, n: Npc) -> bool:
 	if not n.has_meta("with"): return true

@@ -245,7 +245,7 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 	var layer := 2 if inside else 1
 	if h.body_mesh.layers != layer: h.body_mesh.layers = layer; h.head_mesh.layers = layer
 	h.set_far(far > 17.0); h.visible = far > 2.2 or h.position.distance_to(Vector3(eye.x, h.position.y, eye.z)) > .55 or sim.player.pos.distance_to(h.position) < .5 or eye.y - h.position.y > 2.1
-	h.set_blood(clampf(n.pain() * .55 + (1.0 - n.blood) * .55, 0.0, .72) * (1.0 if Settings.v.gore == 1 else .4))
+	h.set_blood(clampf(_cut(n) * .55 + (1.0 - n.blood) * .55, 0.0, .72) * (1.0 if Settings.v.gore == 1 else .4))
 	var hurt := n.pain() + float(n.wounds.size())
 	if hurt > v.get("hurt", hurt): h.flinch()
 	v.hurt = hurt
@@ -540,3 +540,8 @@ func hit_scan(from: Vector3, dir: Vector3, reach: float) -> Dictionary:
 			var c := Geometry3D.get_closest_points_between_segments(from, from + dir * reach, q[0], q[1])
 			if c[0].distance_to(c[1]) < q[2] and from.distance_to(c[0]) < bd: bd = from.distance_to(c[0]); best = {"id": id, "at": c[0], "region": q[3], "dist": bd}
 	return best
+
+## How much of what was done to them shows on the cloth: a fist does not do what a blade does.
+static func _cut(n: Npc) -> float:
+	var o := 0.0; for w: Dictionary in n.wounds: o += float(w.severity) * (.22 if w.type in ["blunt", "fall"] and float(w.severity) < .6 else .6 if w.type in ["blunt", "fall"] else 1.0)
+	return minf(1.0, o)
