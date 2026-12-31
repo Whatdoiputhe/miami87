@@ -236,6 +236,7 @@ func rider(n: Npc, dt: float) -> void:
 	if _guest_id != n.id:
 		if _guest: _guest.queue_free()
 		_guest = Human.new(); (_ride.sprung as Node3D).add_child(_guest); _guest_id = n.id; _guest.dress(n.look); _guest.position = Vector3(.4, _car_art.eye.y - 1.32, _car_art.eye.z + .02)
+	if n.down() and deed == null: _guest.deed = CarDeed.slump(1.0); _guest.set_blood(clampf(n.wounds.size() * .35, 0.0, 1.0))
 	_guest.act("sit"); _guest.animate(dt, 0.0)
 
 func leave_car() -> bool:
@@ -346,7 +347,7 @@ func _camera(dt: float) -> void:
 	_mode = mode; _aim_camera(dt); shake = maxf(0.0, shake - dt * 2.2)
 	_scene = move_toward(_scene, 1.0 if deed else 0.0, dt / (.55 if deed else .7))
 	if _scene > 0.0:
-		var w := _scene * _scene * (3.0 - 2.0 * _scene); var j := shake * .02; cam.global_transform = _swing(cam.global_transform, scene_cam, w); cam.global_position += Vector3(randf_range(-j, j), randf_range(-j, j), randf_range(-j, j)); cam.fov = lerpf(cam.fov, 50.0, w); human.visible = true; human.head_mesh.visible = w > .3 or not first
+		var w := _scene * _scene * (3.0 - 2.0 * _scene); var j := shake * .02; cam.global_transform = _swing(cam.global_transform, scene_cam, w); cam.global_position += Vector3(randf_range(-j, j), randf_range(-j, j), randf_range(-j, j)); cam.fov = lerpf(cam.fov, scene_fov, w); human.visible = true; human.head_mesh.visible = w > .3 or not first
 	if _ease > 0.0:
 		_ease = maxf(0.0, _ease - dt / .38); var w := _ease * _ease * (3.0 - 2.0 * _ease)
 		cam.global_transform = cam.global_transform.interpolate_with(_from, w)
@@ -390,8 +391,8 @@ func _clear(a: Vector3, b: Vector3) -> Vector3:
 func _body(dt: float) -> void:
 	_blob.visible = not driving
 	if driving:
-		human.position = car.global_transform * Vector3(-.4, _car_art.eye.y - 1.40, _car_art.eye.z + .02) - position; human.rotation.y = car.rotation.y; human.act("sit_car"); human.weapon = "hands"; human.ready_hand = false
-		if _prop_name != "hands": _prop_name = "hands"; _prop.mesh = null
+		human.position = car.global_transform * Vector3(-.4, _car_art.eye.y - 1.40, _car_art.eye.z + .02) - position; human.rotation.y = car.rotation.y; human.act("sit_car"); var held_ := deed.weapon() if deed else "hands"; human.weapon = held_; human.ready_hand = false; human.look_target = CarDeed._bone(_guest, Human.HEAD) if deed and _guest else Vector3.INF
+		if _prop_name != held_: _prop_name = held_; _prop.mesh = prop_mesh(held_); _prop.layers = 3
 		human.wheel = (_car_art.wheel - Vector3(-.4, _car_art.eye.y - 1.40, _car_art.eye.z + .02)) / human.height; human.steer = wheel_node.rotation.z; human.animate(dt, 0.0); return
 	human.position = Vector3.ZERO
 	var a := ""
@@ -428,7 +429,7 @@ func _swing(from: Transform3D, to: Transform3D, w: float) -> Transform3D:
 	var a := Vector2(p.x, p.z); var b := Vector2(q.x, q.z); if a.length() < .35 or b.length() < .35: return o
 	var flat := Vector2.from_angle(lerp_angle(a.angle(), b.angle(), w)) * lerpf(a.length(), b.length(), w); var at := mid + Vector3(flat.x, lerpf(p.y, q.y, w), flat.y)
 	o.origin = o.origin.lerp(_clear(mid, at), sin(w * PI) if a.length() > .6 else w * (1.0 - w) * 4.0); return o
-var scene_cam := Transform3D.IDENTITY; var _scene := 0.0; var shake := 0.0
+var scene_fov := 50.0; var scene_cam := Transform3D.IDENTITY; var _scene := 0.0; var shake := 0.0
 var pose := ""
 
 ## Held things are built for a hanging fist: fingers point down (-Y), the thumb forward (-Z).

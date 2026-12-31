@@ -435,3 +435,18 @@ func ways() -> void:
 func goods() -> void:
 	for k: String in ["hardware", "pharmacy", "pawn"]:
 		var b: Dictionary = g.sim.map.buildings[g.sim.map.by_kind[k][0]]; await at(12.0, BuildingArt.room_frame(b) * Vector3(b.room * .5 + 1.0, 0, -7.6), atan2(b.out.x, b.out.z), .06); g.player.first = true; await g.wait(1.5); await snap("goods_" + k, 60)
+
+func carseat() -> void:
+	await at(21.0, Vector3(-27.7, 0, 60), 0.0); var s: CitySim = g.sim; g.auto_hold = true; s.player.car_pos = Vector3(-15.6, 0, 60); s.player.car_heading = 0.0; g.player.car.position = s.player.car_pos; g.player.car.rotation.y = 0.0; g.player.first = true; var k := 0
+	for w: String in (OS.get_environment("WHICH").split(",") if OS.has_environment("WHICH") else ["knife", "hands"]):
+		var n: Npc = null; for q in s.people: if q.alive and not q.minor and not q.hidden and q.home >= 0 and q.id % 3 == k % 3 and q.act not in ["gone", "away"]: n = q
+		k += 1; s.player.items[w] = 1; s.player.rounds = 6; s.player.weapon = w; if not g.player.driving: g.player.enter_car()
+		s.lure.who = n.id; s.lure.kind = "ride"; s.lure.ease = 1.0; s.lure.goal = Vector3(-300, 0, 300); s.lure.in_car = true; n.hidden = true; n.place = -2; n.pos = s.player.pos
+		for i in 12: await get_tree().process_frame
+		if k == 1: g.player.yaw = g.player.car.rotation.y - .9; await snap("seat_offer", 3)
+		var d := g.act_on(n.id, "car_" + w); d.plan.fails = OS.has_environment("FAIL"); var at_: Array = {"knife": [.6, .87, 1.8, 3.4], "hands": [.8, 3.0, 6.0, 9.6], "hammer": [.7, .92, 1.75, 2.9], "pistol": [.7, .97, 1.3, 2.2]}[w]; var m := 0
+		while is_instance_valid(d) and d.on:
+			await get_tree().process_frame
+			if m < 4 and is_instance_valid(d) and d.t >= at_[m]: await snap("seat_%s%d" % [w, m], 0); m += 1
+		for i in 20: await get_tree().process_frame
+		g.player.yaw = g.player.car.rotation.y - .9; await snap("seat_%s_after" % w, 3); s.unseat(); n.gone = true; n.hidden = true

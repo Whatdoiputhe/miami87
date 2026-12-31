@@ -897,3 +897,31 @@ func heard() -> void:
 	for i in 40: z.act = "sleep"; z.pos = s.player.pos + Vector3(1, 0, 0); g.scape.close(1.0)
 	ear.call(); ok(got.has("breath_calm"), "somebody asleep breathes")
 	g.scape.found(s.player.pos); ear.call(); ok(got.has("gasp"), "whoever finds one gasps"); if g.actors.people[z.id].is_empty(): g.actors.people.erase(z.id)
+
+## Somebody in the other seat, over and over, every way it can go.
+func carseat() -> void:
+	await fresh(); calm(); var s := g.sim; g.auto_hold = true; var runs := int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 2; var tally := {}; var bad_ := {}; var pool := s.people.filter(func(q: Npc) -> bool: return q.alive and not q.minor and not q.hidden and not q.gone and q.home >= 0 and q.act not in ["gone", "away"])
+	pool.shuffle(); await put(s.map.off_path(Vector3(-27.7, 0, 60))); s.player.car_pos = Vector3(-15.6, 0, 60); s.player.car_heading = 0.0; g.player.car.position = s.player.car_pos; g.player.car.rotation.y = 0.0
+	for i in runs * 4:
+		var w: String = ["knife", "hammer", "hands", "pistol"][i % 4]; if pool.is_empty(): break
+		var n: Npc = pool.pop_back(); calm(); s.police.units.clear(); s.police.pursuing = false; s.player.wanted = false; s.player.items[w] = 1; s.player.rounds = 6; s.player.weapon = w; s.player.tucked = ""; s.player.sneaking = false; s.player.kills = maxi(1, s.player.kills); g.hud.close(false); g.state = "play"; g.visit = {}
+		if not g.player.driving: g.player.enter_car()
+		s._release(n); n.wounds.clear(); n.blood = 1.0; n.alarm = ""; n.act = "led"; s.lure.who = n.id; s.lure.kind = "ride"; s.lure.ease = 1.0; s.lure.since = s.clock.seconds; s.lure.goal = Vector3(-300, 0, 300); s.lure.in_car = true; n.hidden = true; n.place = -2; n.pos = s.player.pos; g.player.car_v = 0.0; g.player.control = true; await frames(8)
+		if i < 4: ok(g.chance.get("kind", "") == "car_" + w, "offered: %s" % g.chance)
+		var d := g.act_on(n.id, "car_" + w); var t := 0
+		while is_instance_valid(d) and d.on and t < 30 * 25: t += 1; await frames(1)
+		if t >= 750: bad_["%s never ends" % w] = true
+		var out := "down" if s.player.seat == n.id else "out"; tally[w + " " + out] = tally.get(w + " " + out, 0) + 1
+		await frames(6)
+		if g.player.deed != null or s.gripped >= 0: bad_["still gripped"] = true
+		if out == "down":
+			if n.stash != "seat" or not n.hidden or g.player._guest == null: bad_["not in the seat %s %s" % [n.stash, n.hidden]] = true
+			if i % 8 < 4:
+				g.player.leave_car(); await frames(6); s.unseat(); await frames(20)
+				if n.hidden or n.stash != "" or not g.actors.people.has(n.id) or n.pos.distance_to(g.player.car.position) > 4.0: bad_["not on the pavement %s %s %.1f" % [n.hidden, n.stash, n.pos.distance_to(g.player.car.position)]] = true
+			else: s.unseat(); await frames(4)
+		else:
+			if n.hidden or n.pos.distance_to(g.player.car.position) > 14.0: bad_["lost: hidden %s at %.0f" % [n.hidden, n.pos.distance_to(g.player.car.position)]] = true
+			if not s.lure.idle() or g.player._guest != null: bad_["seat not empty"] = true
+		n.gone = true; n.hidden = true; n.stash = ""; await frames(2)
+	print("     ", tally); ok(bad_.is_empty(), "every ride ends one way or the other %s" % bad_); g.auto_hold = false

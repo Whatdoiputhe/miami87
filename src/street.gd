@@ -75,6 +75,7 @@ func event(kind: String, pos: Vector3, data: Dictionary) -> void:
 	match kind:
 		"BUS": Sound.at("bus_brake", pos, -4.0, 1.0, 7.0); g.get_tree().create_timer(.7).timeout.connect(func() -> void: Sound.at("bus_door", pos + Vector3(0, 1.4, 0), 0.0, 1.0, 5.0))
 		"BUS_GO": Sound.at("bus_door", pos + Vector3(0, 1.4, 0), -3.0, .9, 5.0)
+		"NOTICED" when data.get("seat", false): inner(["They looked in. They looked at the seat, and then at me.", "Somebody just looked through the glass and stopped walking."][randi() % 2])
 		"NOTICED": inner([["They've looked back twice.", "They heard my shoes.", "I'm walking at somebody else's speed. They know it."], ["They've crossed the road.", "They're on the other side now. That was because of me."], ["They're almost running. I haven't done anything.", "Keys in their fist. I can see them from here."]][data.k][g.talk_r.randi() % (3 if data.k == 0 else 2)])
 		"CLOCKED":
 			inner([["That gray sedan was there yesterday.", "Two men in a parked car, and neither of them is asleep."], ["The gray car again. It lets me get exactly this far ahead.", "Same hat in the same window."], ["They don't even turn their heads any more. They want me to see them."]][mini(data.k - 1, 2)][g.talk_r.randi() % mini(2, [2, 2, 1][mini(data.k - 1, 2)])], 5.0)
@@ -108,7 +109,7 @@ func _stop_car(ran: bool) -> void:
 	asked += 1; g.player.car_v = 0.0; g._hold(); var c := g.player.car
 	g.guest_in(COP); var at: Vector3 = c.global_transform * Vector3(-1.45, 0, -.1); g.guest.position = Vector3(at.x, StreetArt.ground(at), at.z); g.guest.rotation.y = c.global_rotation.y - PI * .5
 	Sound.voice(0, at + Vector3(0, 1.6, 0), 0.0); g.hud.say("Officer", ["Evening. Everybody gets the same three questions.", "Engine off a second, please. It's everybody tonight, not just you."][g.talk_r.randi() % 2])
-	var dirty: bool = p.blood > .12 or not p.trunk.is_empty() or p.kills > 0 and (p.shows("pistol") or p.shows("knife") or p.shows("hammer"))
+	var dirty: bool = p.blood > .12 or not p.trunk.is_empty() or p.seat >= 0 or p.kills > 0 and (p.shows("pistol") or p.shows("knife") or p.shows("hammer"))
 	var nerve := p.stress * .5 + p.fatigue * .2 + (.35 if p.blood > .12 else 0.0) + (.35 if p.wanted else 0.0) + clampf(sim.identity_pressure(), 0.0, 1.0) * .3
 	var after := func(extra: float) -> void:
 		g.guest_out.call_deferred()
@@ -120,8 +121,9 @@ func _stop_car(ran: bool) -> void:
 
 func _trunk(dirty: bool) -> void:
 	var p := g.sim.player; g.hud.say("Officer", "Pop the trunk for me."); Sound.at("car_door", g.player.car.position)
+	if p.seat >= 0: g.hud.say("Officer", "Sir, is she— Ma'am? ...Hands! HANDS!" if g.sim.people[p.seat].sex == 1 else "Sir, is your friend— ...Hands! HANDS!"); g.sim.people[p.seat].found = true
 	if not p.trunk.is_empty(): g.hud.say("Officer", "...Oh, Lord. Hands! HANDS!"); for id: int in p.trunk: g.sim.people[id].found = true
-	if dirty: g.sim.police.begin_pursuit(g.sim, "blood" if p.blood > .12 or p.trunk else "weapon")
+	if dirty: g.sim.police.begin_pursuit(g.sim, "blood" if p.blood > .12 or p.trunk or p.seat >= 0 else "weapon")
 	else: g.hud.say("Officer", "A jack and a beach towel. Go home."); p.stress = minf(1.0, p.stress + .06)
 
 ## Two uniforms and a list of every door on the block.

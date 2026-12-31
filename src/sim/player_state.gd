@@ -31,6 +31,7 @@ var shoes := 0.0          ## wet blood on soles, 0..1
 var items := {"rags": 1}
 var gloves := false      ## on his hands
 var pair := "canvas sneakers"; var pairs: Array = ["canvas sneakers"]
+var seat := -1           ## who is in the passenger seat and not getting out
 var seats := 0.0         ## what the car remembers, 0..1
 var soaked := {}         ## pair -> blood in the stitching
 var gun := 1             ## which pistol: barrels are like fingers

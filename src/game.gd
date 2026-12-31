@@ -157,11 +157,11 @@ func _process(dt: float) -> void:
 var chance := {}           ## what the moment offers: {id, kind}
 var auto_hold := false
 func act_on(id: int, k: String) -> Deed:
-	var d := Deed.new(); add_child(d); used = {}; hud.prompt.text = ""; d.begin(self, id, k); return d
+	var d: Deed = CarDeed.new() if k.begins_with("car") else Deed.new(); add_child(d); used = {}; hud.prompt.text = ""; d.begin(self, id, k); return d
 
 func _keys() -> void:
 	if player.driving and not sim.lure.idle() and not sim.lure.in_car and absf(player.car_v) < 1.0 and sim.lure.get_in(sim): Sound.at("car_door", player.car.position, -3.0)
-	player.rider(sim.people[sim.lure.who] if sim.lure.in_car else null, get_process_delta_time())
+	player.rider(sim.people[sim.lure.who] if sim.lure.in_car else sim.people[sim.player.seat] if sim.player.seat >= 0 else null, get_process_delta_time())
 	if hud.busy() or not player.control: return
 	if Input.is_action_just_pressed("deed") and not chance.is_empty(): act_on(chance.id, chance.kind); chance = {}; return
 	if Input.is_action_just_pressed("use") and not used.is_empty():
@@ -250,7 +250,7 @@ func _air(dt: float) -> void:
 	_rot_t = .5; _rot = 0.0; _rot_at = 99.0; var who := -1; var at := Vector3.ZERO; var me := player.global_position
 	for i: int in sim._bodies:
 		var v := sim.people[i]; if v.gone or v.stash == "ocean": continue
-		var where: Vector3 = v.pos if v.stash != "trunk" else player.car.global_position; var d := where.distance_to(me); if d > 9.0: continue
+		var where: Vector3 = v.pos if v.stash not in ["trunk", "seat"] else player.car.global_position; var d := where.distance_to(me); if d > 9.0: continue
 		var k := clampf(sim.decay(v).smell / 30.0, 0.0, 1.0); if v.stash != "": k *= .5
 		if k > .04 and k * (9.0 - d) > _rot * (9.0 - _rot_at): _rot = k; _rot_at = d; who = i; at = actors.people[i].doll.p[Human.CHEST] if actors.people.has(i) and actors.people[i].doll != null else where + Vector3(0, .5, 0)
 	fx.flies(at, _rot)
@@ -310,8 +310,9 @@ func _look() -> void:
 			elif n.alarm == "" and n.act != "sleep": _add("Talk to %s" % (n.first_name() if n.knows_player or n.trust > 0.0 else "them"), at + Vector3(0, 1.2, 0), talk.bind(id))
 		if player.car.to_local(here).length() < 2.7:
 			var l := player.car.to_local(here)
+			if p.seat >= 0 and l.x > .4: _add("Take them out of the seat", player.car.global_transform * Vector3(1.0, .9, 0), func() -> void: Sound.at("car_door", player.car.position, -2.0); sim.unseat(), -4.0)
 			if l.z > 2.2 and not p.trunk.is_empty(): _add("Open the trunk", player.car.global_transform * Vector3(0, .8, 2.3), unload)
-			if p.seats > .05 and p.items.get("bleach", 0) > 0 and p.trunk.is_empty(): _add("Wash out the car", player.car.global_transform * Vector3(0, .9, 1.6), func() -> void: p.items["bleach"] -= 1; p.seats = 0.0; pass_time(40.0, "Bleach and the windows down. It will smell like a swimming pool until March."))
+			if p.seats > .05 and p.items.get("bleach", 0) > 0 and p.trunk.is_empty() and p.seat < 0: _add("Wash out the car", player.car.global_transform * Vector3(0, .9, 1.6), func() -> void: p.items["bleach"] -= 1; p.seats = 0.0; pass_time(40.0, "Bleach and the windows down. It will smell like a swimming pool until March."))
 			_add("Drive", player.car.position + Vector3(0, .8, 0), player.enter_car)
 		for c: Dictionary in sim.map.payphones: if c.pos.distance_to(p.pos) < 1.5: _add("Use the phone", c.pos + Vector3(0, 1.4, 0), phone)
 		var st := sim.buses.near(p.pos)
@@ -341,6 +342,8 @@ func _look() -> void:
 		if s < best: best = s; used = a
 	hud.prompt.text = "" if used.is_empty() else "%s   %s" % [Settings.key_name("use"), used.text]
 	chance = {}
+	if player.driving and absf(player.car_v) < .3 and sim.lure.in_car and (p.at_hand() != "hands" or p.kills > 0 or p.sneaking):
+		var k := CarDeed.offer_car(sim); if k != "": chance = {"id": sim.lure.who, "kind": k}; hud.prompt.text += "\n%s   %s%s" % [Settings.key_name("deed"), "Reach across", "  (hold)" if k == "car_hands" else ""]
 	if not player.driving and p.dragging < 0 and player.swing_t < 0.0 and p.stamina > .25 and (p.at_hand() != "hands" or p.sneaking or p.kills > 0):  # someone within reach who has not noticed
 		var near := 1e9
 		for id: int in actors.people:
@@ -674,7 +677,7 @@ func unfinished() -> String:
 	var p := sim.player
 	if p.evicted: return "There is no wall to hang it on."
 	if sim.police.pursuing or p.wanted: return "They're looking for me now."
-	if p.dragging >= 0 or not p.trunk.is_empty(): return "Not with somebody in the car."
+	if p.dragging >= 0 or p.seat >= 0 or not p.trunk.is_empty(): return "Not with somebody in the car."
 	if p.blood > .12: return "There's blood on me. Wash first."
 	if p.pain() > .35: return "I'm bleeding. That first."
 	if not visit.is_empty(): return "A man wants to talk to me. He'll be back."

@@ -65,6 +65,10 @@ func get_out(sim: CitySim) -> void:
 	var n := sim.people[who]; in_car = false; n.hidden = false; n.place = -1
 	n.pos = sim.map.off_path(CityMap.ground(sim.player.car_pos + Vector3(cos(sim.player.car_heading), 0, -sin(sim.player.car_heading)) * 1.7)); n.path.clear(); n.path_i = 0
 
+## The door is open and they are out of it, whatever happens next.
+func let_out(sim: CitySim) -> void:
+	get_out(sim); who = -1
+
 ## They go back to their own evening. well: glad they met him.
 func part(sim: CitySim, well: bool) -> void:
 	if idle(): return
@@ -97,7 +101,7 @@ func walk(sim: CitySim, n: Npc, dt: float) -> void:
 ## Once a second: how it feels from the other seat, and who is looking.
 func beat(sim: CitySim, dt: float) -> void:
 	if noise >= 0 and sim.clock.seconds > noise_until: _lose(sim, sim.people[noise]); noise = -1
-	if idle(): return
+	if idle() or in_car and sim.gripped == who: return
 	var n := sim.people[who]; var p := sim.player
 	if n.down() or not n.alive or n.gone: if in_car: get_out(sim)
 	if n.down() or not n.alive or n.gone or n.alarm != "" or sim.gripped == who: who = -1; return

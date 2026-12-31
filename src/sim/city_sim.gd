@@ -149,7 +149,7 @@ func tick() -> void:
 			if (i / 3 + ticks / 3) % 8 == 0: _person(n, TICK * 24.0)
 		else: _person(n, TICK * 3.0)
 	if ticks % 15 == 0: _reach()
-	if ticks % 30 == 0: unease.beat(self, TICK * 30.0); lure.beat(self, TICK * 30.0)
+	if ticks % 30 == 0: unease.beat(self, TICK * 30.0); lure.beat(self, TICK * 30.0); if player.seat >= 0: _seated()
 	if shadow.on: shadow.step(self, TICK)
 	if ticks % 30 == 15: manners.beat(self)
 	if ticks % 30 == 7: passers.beat(self)
@@ -858,7 +858,7 @@ func attack(victim: int, weapon: String, power := 1.0, region := "") -> Dictiona
 	return {"hit": true, "severity": sev, "region": region, "trauma": n.trauma, "hurt_back": hurt_back, "type": w.type}
 
 ## --- the deliberate ones ---
-const DEEDS := {"behind_knife": .80, "behind_hammer": .86, "behind_hands": .62, "asleep_knife": .88, "asleep_hammer": .93, "asleep_hands": .74, "sit_knife": .68, "sit_hammer": .78, "sit_hands": .50, "front_knife": .54, "front_hammer": .62, "front_hands": .36, "down_knife": 1.0, "down_hammer": 1.0, "down_hands": .97, "down_pistol": 1.0, "behind_pistol": .98, "front_pistol": .93, "sit_pistol": .97, "asleep_pistol": .99}
+const DEEDS := {"behind_knife": .80, "behind_hammer": .86, "behind_hands": .62, "asleep_knife": .88, "asleep_hammer": .93, "asleep_hands": .74, "sit_knife": .68, "sit_hammer": .78, "sit_hands": .50, "car_knife": .74, "car_hammer": .68, "car_hands": .47, "car_pistol": .97, "front_knife": .54, "front_hammer": .62, "front_hands": .36, "down_knife": 1.0, "down_hammer": 1.0, "down_hands": .97, "down_pistol": 1.0, "behind_pistol": .98, "front_pistol": .93, "sit_pistol": .97, "asleep_pistol": .99}
 
 ## How likely it is to go the way he sees it going.
 func deed_odds(n: Npc, kind: String) -> float:
@@ -881,7 +881,7 @@ func _open(n: Npc, weapon: String) -> int:
 	return n.incident
 
 func _seen_by(n: Npc, kind: String) -> void:
-	var q: float = {"behind": .22, "asleep": .38, "sit": .82, "front": .9, "down": .6}[kind.get_slice("_", 0)]
+	var q: float = {"behind": .22, "asleep": .38, "sit": .82, "car": .92, "front": .9, "down": .6}[kind.get_slice("_", 0)]
 	remember(n, "attack", n.pos, Senses.observe(rng.witness, player.attrs(), q, .9, not kind.ends_with("hands"), light(n.pos)), q, .9, n.incident)
 	if n.knows_player and q > .3: n.memories[-1].named = true
 
@@ -897,8 +897,9 @@ func deed_strike(victim: int, kind: String, k: int, all: int) -> Dictionary:
 		n.shock = maxf(n.shock, .50 + .42 * sure); n._grade()
 		if w == "pistol" and region == "head" and r.randf() < .8 or pos == "down" and k == all: n.blood = minf(n.blood, .43)
 		if n.pose not in ["lie", "sit", "eat"]: _release(n)
-	player.blood = minf(1.0, player.blood + ({"behind": .16, "asleep": .14, "sit": .20, "front": .24, "down": .18}[pos] if w == "knife" else .09 if w == "hammer" else .05)); player.stamina = maxf(0.0, player.stamina - .10)
-	disturb("gunshot" if w == "pistol" else "struggle", n.pos, 155.0 if w == "pistol" else {"behind": 48.0, "asleep": 50.0, "sit": 58.0, "front": 62.0, "down": 50.0}[pos] + (8.0 if w == "hammer" else 0.0), inc, true, victim)
+	player.blood = minf(1.0, player.blood + ({"behind": .16, "asleep": .14, "sit": .20, "car": .30, "front": .24, "down": .18}[pos] if w == "knife" else .09 if w == "hammer" else .05)); player.stamina = maxf(0.0, player.stamina - .10)
+	disturb("gunshot" if w == "pistol" else "struggle", n.pos, 155.0 if w == "pistol" else {"behind": 48.0, "asleep": 50.0, "sit": 58.0, "car": 43.0, "front": 62.0, "down": 50.0}[pos] + (8.0 if w == "hammer" else 0.0), inc, true, victim)
+	if pos == "car": player.seats = minf(1.0, player.seats + {"knife": .4, "hammer": .3, "pistol": .6}.get(w, 0.0)); return {"hit": true, "dead": not n.alive}  # it is all in the car
 	if w == "pistol": trace("casing", player.pos, inc, .7, {"owner": -1, "gun": player.gun})
 	elif r.randf() < .05: _dropped(n.pos, inc, r)
 	if map.building_at(n.pos) >= 0 and r.randf() < .07 and not player.gloves: trace("print", n.pos, inc, .55, {"owner": -1})
@@ -919,11 +920,13 @@ func deed_press(victim: int, kind: String, dt: float) -> void:
 	if n.air <= 0.0 and n.alive: n.alive = false; n.died = clock.seconds; n.trauma = "dead"; n.remove_meta("grip"); n.choked = false; _died(n)
 
 func deed_released(victim: int, kind: String) -> void:
+	if kind.begins_with("car"): lure.let_out(self)
 	var n := people[victim]; n.choked = false; n.remove_meta("grip"); n.trauma = "steady" if n.wounds.is_empty() else n.trauma; n.act = "home" if n.act == "sleep" else n.act; n.pose = ""
 	scream(n) if rng.world.randf() < .6 else null; _bolt(n, kind)
 
 ## They twist out of it. Usually hurt, always loud.
 func deed_failed(victim: int, kind: String) -> Dictionary:
+	if kind.begins_with("car"): lure.let_out(self)
 	var n := people[victim]; var r: RandomNumberGenerator = rng.world; var w := kind.get_slice("_", 1); var inc := _open(n, w); var o := {"hit": true, "cut": false}
 	n.choked = false; if n.has_meta("grip"): n.remove_meta("grip")
 	if n.act == "sleep": n.act = "home"
@@ -936,6 +939,29 @@ func deed_failed(victim: int, kind: String) -> Dictionary:
 	if r.randf() < .18: trace("blood", n.pos, inc, .5, {"abo": player.blood_type, "owner": -1})
 	player.stress = minf(1.0, player.stress + .25); if not n.down(): scream(n); _bolt(n, kind)
 	disturb("struggle", n.pos, 68.0, inc, true, victim); return o
+
+## They stay in the passenger seat until he does something about it.
+func seat(victim: int) -> void:
+	var n := people[victim]; lure.who = -1; lure.in_car = false; n.stash = "seat"; n.hidden = true; n.place = -1; n.path.clear(); n.speed = 0.0; n.alarm = ""; player.seat = victim
+
+func unseat() -> void:
+	if player.seat < 0: return
+	var n := people[player.seat]; player.seat = -1; n.stash = ""; n.hidden = false; n.place = -1
+	n.pos = map.off_path(CityMap.ground(player.car_pos + Vector3(cos(player.car_heading), 0, -sin(player.car_heading)) * 1.7))
+
+## Once a second: whoever looks in through the glass.
+func _seated() -> void:
+	var v := people[player.seat]; v.pos = CityMap.ground(player.car_pos)
+	if v.gone: player.seat = -1; return
+	if v.alive and not v.down(): unseat(); scream(v); _bolt(v, "car"); return
+	if player.inside_car and player.speed > 4.0: return
+	var bloody: bool = not v.wounds.is_empty(); var lum := light(v.pos); if lum < .06: return
+	for u: Dictionary in police.units:
+		if u.pos.distance_to(v.pos) < 9.0 and rng.police.randf() < (.10 if bloody else .02) * (.4 + .6 * lum) and not police.pursuing: police.begin_pursuit(self, "blood"); return
+	for m in people:
+		if m.far or m.hidden or m.down() or m.alarm != "" or m.act == "sleep" or m.pos.distance_squared_to(v.pos) > 20.0 or not sees(m, v.pos) or rng.witness.randf() > (.05 if bloody else .010) * (.3 + .7 * lum): continue
+		var at := Senses.observe(rng.witness, player.attrs(), .5, .5, false, lum) if player.inside_car else {}; at["car"] = [player.car_color, .85]
+		remember(m, "odd", v.pos, at, .75, .5, v.incident); m.fear = minf(1.0, m.fear + .4); emit("NOTICED", m.pos, {"who": m.id, "seat": true}); _start_call(m, "assault", v.pos); return
 
 ## Something of his, on somebody else's floor.
 func _dropped(at: Vector3, inc: int, r: RandomNumberGenerator) -> void:
@@ -1029,6 +1055,7 @@ func _bodies_age() -> void:
 			"": odds = clampf(smell * .006, 0.0, .5)
 			"dumpster": odds = .02 + clampf(smell * .004, 0.0, .3) + (.35 if int(clock.hour()) == 7 and clock.weekday() in [1, 4] else 0.0)
 			"trunk": odds = clampf((smell - 24.0) * .006, 0.0, .4) * (0.0 if player.inside_car else 1.0)
+			"seat": odds = 0.0 if player.inside_car else (.16 if clock.daylight() > .3 else .04) + clampf(smell * .01, 0.0, .5)
 			"ocean": odds = 0.0 if hours < 20.0 else .02 if v.pos.x > 60.0 else .03  # nothing carries it out of the bay
 		if hours > 2400.0: odds *= .02  # by now there is not much to find
 		if hours > 9000.0: _bodies.erase(i); v.gone = true; v.hidden = true; continue
@@ -1042,8 +1069,9 @@ func _bodies_age() -> void:
 			else: for n in people:
 				if n.alive and not n.gone and not n.in_custody and n.alarm == "" and n.act != "sleep" and n.pos.distance_to(v.pos) < bd: bd = n.pos.distance_to(v.pos); near = n
 			if v.stash == "ocean": v.pos = CityMap.ashore(v.pos, r.randf_range(-60, 60))
-			if v.stash == "trunk":
-				cases.add_evidence("named", .95, clock.seconds, v.pos, v.incident, "the trunk of the player's car", {"who": -1})
+			if v.stash in ["trunk", "seat"]:
+				if v.stash == "seat": unseat()
+				cases.add_evidence("named", .95, clock.seconds, v.pos, v.incident, "the player's car", {"who": -1})
 				player.trunk.erase(i)
 			v.stash = ""
 			if near: find_body(near, v)
