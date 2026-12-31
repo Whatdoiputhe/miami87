@@ -54,6 +54,8 @@ func look() -> void:
 	g.player.first = true;  await snap("people", 14); g.player.first = false; g.player.yaw = 0; g.player.human.rotation.y = PI; g.player.pose = ""; await get_tree().process_frame; g.sim.player.blood = .6; g.player.human.rotation.y = PI; await snap("blood", 1); g.sim.player.blood = 0.0
 func cab() -> void:
 	await at(23.0, g.sim.player.car_pos + Vector3(-2.5, 0, 3.5), -.6); g.player.enter_car(); g.player.car.position = Vector3(CityMap.AVENUES[1].x + 2.2, 0, 210); g.player.car.rotation.y = 0; g.player.yaw = 0; g.player.pitch = -.2; g.player.first = true; await snap("cab", 40)
+func streetmap() -> void:
+	await at(15.0, Vector3(-15, 0, 110), 0.0); g.hud.map_sheet(g.sim); await snap("map", 8); g.hud.close()
 func traffic() -> void:
 	await at(16.0, Vector3(-15, 0, 120), 0.0); var c: Dictionary = g.sim.traffic.cars[0]; for x: Dictionary in g.sim.traffic.cars: if x.pos.distance_to(Vector3(-20, 0, 120)) < c.pos.distance_to(Vector3(-20, 0, 120)): c = x
 	g.player.place(c.pos + Vector3(4, 0, -3), 0); var d: Vector3 = c.pos - g.player.position; g.player.yaw = atan2(-d.x, -d.z); g.player.first = true; await snap("traffic", 3)

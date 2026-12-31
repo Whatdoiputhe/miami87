@@ -151,7 +151,7 @@ func notebook(title: String, sections: Array) -> void:
 		text(v, s[1], 17, INK)
 
 func map_sheet(sim: CitySim) -> void:
-	var v := sheet(700, 640, Color("d8cfae")); text(v, "South Beach  ·  street map", 24, INK)
+	var v := sheet(1220, 676, Color("ddd4b4")); v.add_theme_constant_override("separation", 4)
 	var m := StreetMap.new(); m.sim = sim; m.size_flags_vertical = Control.SIZE_EXPAND_FILL; v.add_child(m)
 
 func notice(sketch: Dictionary) -> void:
@@ -235,22 +235,58 @@ class Almanac extends Control:
 class StreetMap extends Control:
 	## The folding map from the glove box: the whole city, and what he has pencilled on it.
 	var sim: CitySim
-	func _p(x: float, z: float) -> Vector2: return Vector2((x - CityMap.WEST) / (175.0 - CityMap.WEST) * size.x, (z - CityMap.NORTH) / (CityMap.SOUTH - CityMap.NORTH) * size.y)
+	var k := 1.0; var off := Vector2.ZERO
+	const TOP := 40.0; const FOOT := 34.0
+	func _p(x: float, z: float) -> Vector2: return off + Vector2(x - CityMap.WEST, z - CityMap.NORTH) * k
 	func _r(x0: float, z0: float, x1: float, z1: float, c: Color) -> void: draw_rect(Rect2(_p(x0, z0), _p(x1, z1) - _p(x0, z0)), c)
+	func _word(f: Font, at: Vector2, t: String, px: int, c: Color, halo := true) -> void:
+		var w := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x; at.x = clampf(at.x - w * .5, 2.0, size.x - w - 2.0)
+		if halo: draw_string_outline(f, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, px, 4, Color("ece4c8"))
+		draw_string(f, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, px, c)
+	func _pencil(at: Vector2, r: float, c: Color) -> void:  # nobody draws a round circle in a car
+		var o := PackedVector2Array(); var s := hash(at) % 100 * .1
+		for i in 26: var a := TAU * 1.12 * i / 25.0 + s; o.append(at + Vector2(cos(a), sin(a) * .86) * (r + sin(a * 2.0 + s) * 1.6 + i * .06))
+		draw_polyline(o, c, 1.8, true)
 	func _draw() -> void:
-		var f := get_theme_default_font(); var ink := Color("4a4034"); var sea := Color("8fb4bc"); var road := Color("f2ecd6"); var N := CityMap.NORTH; var S := CityMap.SOUTH
-		_r(-640, N, -396, S, sea); _r(CityMap.WEST, 241, -640, 281, sea); _r(158, N, 175, S, sea); _r(-396, N, 158, -40, sea); _r(-396, 372, 158, S, sea)
-		_r(106, -40, 158, 372, Color("e6d8a4")); _r(89, -40, 106, 372, Color("a9bd8a")); _r(-682, N, -640, 236, Color("a9bd8a")); _r(CityData.RAIL_X - 9, N, CityData.RAIL_X + 9, S, Color("b8b0a0"))
-		for a in CityMap.AVENUES: draw_line(_p(a.x, a.z0 - 14), _p(a.x, a.z1 + 14), road, 9 if a.lanes > 1 else 6)
-		for s in CityMap.STREETS: draw_line(_p(s.x0, s.z), _p(s.x1, s.z), road, 5)
+		var f := get_theme_default_font(); var ink := Color("4a4034"); var sea := Color("9dbfc4"); var road := Color("fbf6e4"); var land := Color("e4d9b6"); var green := Color("b4c594"); var edge := Color("b9ab84"); var N := CityMap.NORTH; var S := CityMap.SOUTH; var W := CityMap.WEST
+		k = minf(size.x / (175.0 - W), (size.y - TOP - FOOT) / (S - N)); off = Vector2((size.x - (175.0 - W) * k) * .5, TOP + (size.y - TOP - FOOT - (S - N) * k) * .5)
+		_r(W, N, 175, S, land)
+		_r(-640, N, -396, S, sea); _r(W, 241, -640, 281, sea); _r(158, N, 175, S, sea); _r(-396, N, 158, -40, sea); _r(-396, 372, 158, S, sea)
+		for i in 70: var y := lerpf(N, S, hash(i * 7) % 997 / 997.0); var x := lerpf(-632, -418, hash(i * 31 + 5) % 991 / 991.0); draw_line(_p(x, y), _p(x + 14, y), Color("86acb2"), 1.0)
+		_r(106, -40, 158, 372, Color("efe2b4")); _r(89, -40, 106, 372, green); _r(-682, N, -640, 236, green)
+		var known := {"police": "Beach Police", "hotel": "", "depot": "Bus Depot", "church": "", "bank": "", "clinic": "Clinic", "gas": "Gas", "gym": "", "office": ""}
 		for b in sim.map.buildings:
-			var home: bool = b.id == sim.player.home; var job: bool = b.id == sim.player.job_b; var known: bool = b.kind in ["police", "hotel", "depot", "church"]
-			var q := _p(b.rect.position.x, b.rect.position.y); draw_rect(Rect2(q, _p(b.rect.end.x, b.rect.end.y) - q), Color("b0563a") if home else Color("3f6f8a") if job else Color("a89a70") if known else Color("c8bc98") if b.kind != "apts" else Color("d4caac"))
-			if home or job or b.kind in ["police", "depot"]: var t: String = "HOME" if home else "WORK" if job else b.name; draw_string(f, q + Vector2(-2, -3), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("8a2a1c") if home else Color("24506a") if job else ink)
-		for a in CityMap.AVENUES: draw_set_transform(_p(a.x, a.z0 + (24 if a.x > -640 else 60)) + Vector2(4, 0), PI * .5); draw_string(f, Vector2.ZERO, a.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, ink)
-		draw_set_transform(Vector2.ZERO)
-		for s in CityMap.STREETS: draw_string(f, _p(s.x0 + (6 if s.x0 < -1000 else 118), s.z) + Vector2(0, 3), s.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, ink)
-		for a: Array in CityData.AREAS: if a[0] not in ["Alton Road", "the Causeway", "the River"]: draw_string(f, _p((a[1] + a[2]) * .5 - 40, clampf((a[3] + a[4]) * .5, N + 20, S - 20) + 24), (a[0] as String).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(ink, .55))
-		draw_string(f, _p(-560, 60), "BISCAYNE BAY", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("4a7078")); draw_string(f, _p(-1010, 268), "MIAMI RIVER", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("4a7078"))
-		var c := _p(sim.player.car_pos.x, sim.player.car_pos.z); draw_circle(c, 4, Color("2a2a2a")); draw_string(f, c + Vector2(6, 4), "car", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, ink)
-		draw_string(f, Vector2(4, size.y - 4), "You know roughly where you are: %s, %s." % [sim.map.street_name_at(sim.player.pos), CityMap.area_at(sim.player.pos)], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, ink)
+			var q := _p(b.rect.position.x, b.rect.position.y); draw_rect(Rect2(q, _p(b.rect.end.x, b.rect.end.y) - q), Color("a88a6a") if b.kind in ["police", "church", "depot", "clinic"] else Color("c9b893") if known.has(b.kind) else Color("d3c69f") if b.kind != "apts" else Color("dccfa9"))
+		for pass_ in 2:
+			for s in CityMap.STREETS: draw_line(_p(s.x0, s.z), _p(s.x1, s.z), edge if pass_ == 0 else road, 7.5 if pass_ == 0 else 5.5)
+			for a in CityMap.AVENUES: draw_line(_p(a.x, a.z0 - 12), _p(a.x, a.z1 + 12), edge if pass_ == 0 else Color("f3dc9a") if a.lanes > 1 else road, (12.0 if a.lanes > 1 else 7.5) - pass_ * 2.0)
+		var rx := CityData.RAIL_X; draw_line(_p(rx, N), _p(rx, S), Color("8f8672"), 9.0); draw_line(_p(rx, N), _p(rx, S), Color("e9a45e"), 6.0); draw_line(_p(rx, N), _p(rx, S), Color("8f8672"), 1.0)
+		var last := -1e9; var row := 0
+		for s: Array in _sorted(CityMap.AVENUES): 
+			var a: Dictionary = s[1]; var x := _p(a.x, 0).x; row = (row + 1) % 3 if x - last < 70.0 else 0; last = x
+			draw_set_transform(Vector2(x + 3.5, _p(0, a.z0 + 20.0 + row * 74.0).y), PI * .5); draw_string(f, Vector2.ZERO, a.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, ink); draw_set_transform(Vector2.ZERO)
+		var used := []
+		for s in CityMap.STREETS:
+			var at := _p(36.0 if s.x1 > 60.0 else -520.0 if s.name == "the Causeway" else -735.0, s.z) + Vector2(0, 3.5)
+			_word(f, at, s.name, 10, ink, false)
+			if s.x1 > 60.0: _word(f, _p(-235, s.z) + Vector2(0, 3.5), s.name, 10, ink, false)
+			elif s.x0 < -900.0: _word(f, _p(-985, s.z) + Vector2(0, 3.5), s.name, 10, ink, false)
+		for a: Array in CityData.AREAS:
+			if a[0] in ["Alton Road", "the Causeway", "the River"]: continue
+			var c: Vector2 = {"South Beach": Vector2(22, 285), "Flamingo": Vector2(-235, 168), "Overtown": Vector2(-1000, -52), "Downtown": Vector2(-735, 78), "Little Havana": Vector2(-1000, 365), "Brickell": Vector2(-745, 380)}.get(a[0], Vector2(clampf((maxf(a[1], W) + a[2]) * .5, W + 60, 90), clampf((maxf(a[3], N) + minf(a[4], S)) * .5, N + 30, S - 20))); _word(f, _p(c.x, c.y), (a[0] as String).to_upper(), 17, Color("7a4a3a"))
+		_word(f, _p(-520, 190), "BISCAYNE BAY", 17, Color("4a7078"), false); _word(f, _p(-960, 264), "MIAMI RIVER", 11, Color("4a7078"), false)
+		for b in sim.map.buildings: if b.kind in ["police", "depot", "clinic"]: _word(f, _p(b.rect.get_center().x, b.rect.position.y) - Vector2(0, 3), b.name, 10, Color("5a2a20")); used.append(b.id)
+		# What the printer did not put there.
+		var pen := Color(.16, .15, .19, .82); var blue := Color(.12, .19, .42, .85); var p := sim.player
+		for w: Array in [[p.home, "home"], [p.job_b, "work"]]:
+			if w[0] >= 0: var c := _p(sim.map.buildings[w[0]].rect.get_center().x, sim.map.buildings[w[0]].rect.get_center().y); _pencil(c, 15.0, blue); _word(f, c + Vector2(30, -12), w[1], 14, blue)
+		var car := _p(p.car_pos.x, p.car_pos.z); draw_line(car + Vector2(-5, -4), car + Vector2(5, 4), pen, 1.8); draw_line(car + Vector2(5, -4), car + Vector2(-5, 4), pen, 1.8); _word(f, car + Vector2(16, 12), "car", 12, pen)
+		for i: Dictionary in sim.cases.incidents:
+			if i.get("found", -1.0) >= 0.0 or i.reported >= 0.0:
+				if i.victim >= 0 and not sim.people[i.victim].alive: var c := _p(i.pos.x, i.pos.z); draw_circle(c, 3.0, Color(.55, .1, .08, .8))  # as printed in the paper
+		for x in range(1, 6): var at := size.x * x / 6.0; draw_line(Vector2(at, 0), Vector2(at, size.y), Color(.25, .2, .1, .13), 2.0); draw_line(Vector2(at + 2, 0), Vector2(at + 2, size.y), Color(1, 1, .9, .22), 2.0)
+		draw_line(Vector2(0, size.y * .5), Vector2(size.x, size.y * .5), Color(.25, .2, .1, .13), 2.0); draw_line(Vector2(0, size.y * .5 + 2), Vector2(size.x, size.y * .5 + 2), Color(1, 1, .9, .22), 2.0)
+		draw_string(f, Vector2(2, 24), "GREATER MIAMI & THE BEACHES", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, ink); draw_string(f, Vector2(size.x - 250, 22), "Compliments of Biscay Gas  ·  1986", HORIZONTAL_ALIGNMENT_RIGHT, 248, 14, Color(ink, .8))
+		var n := Vector2(size.x - 24, _p(0, N).y + 34); draw_line(n, n - Vector2(0, 22), ink, 2.0); draw_line(n - Vector2(0, 22), n + Vector2(-5, -13), ink, 2.0); draw_line(n - Vector2(0, 22), n + Vector2(5, -13), ink, 2.0); draw_string(f, n + Vector2(-5, 14), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, ink)
+		draw_string(f, Vector2(4, size.y - 8), "By the street signs: %s, %s." % [sim.map.street_name_at(p.pos), CityMap.area_at(p.pos)], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, ink)
+	func _sorted(l: Array) -> Array: var o := l.map(func(a: Dictionary) -> Array: return [a.x, a]); o.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0]); return o

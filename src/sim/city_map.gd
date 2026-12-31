@@ -19,6 +19,7 @@ var lamps: Array[Vector3] = []
 var props: Array = []      ## [kind, position, yaw]
 var payphones: Array[Dictionary] = []
 var benches: Array[Dictionary] = []
+var leans: Array[Dictionary] = []   ## stretches of shop wall with nothing in the way, and which way is out
 var beach_spots: Array[Vector3] = []
 var dumpsters: Array[Vector3] = []
 var domino: Array[Dictionary] = []   ## tables in the park on Calle Ocho
@@ -523,6 +524,12 @@ func _make_furniture() -> void:
 	for b in buildings:
 		for i: Dictionary in b.plan.items:
 			if i.k == "phone": payphones.append({"pos": local(b, i.u - .7, i.v), "b": b.id})
+	for b: Dictionary in buildings:
+		if b.setback > .1 or b.kind not in ["diner", "laundry", "barber", "pawn", "cafe", "pharmacy", "hardware", "bar", "thrift", "mart", "records", "electronics", "books", "club"]: continue
+		var u := .6
+		while u < b.room - .5:
+			if b.doors.all(func(d: Dictionary) -> bool: return absf(d.u - u) > 1.5): leans.append({"pos": local(b, u, -.33), "f": CityMap.heading(b, 0.0), "b": b.id})
+			u += 1.15
 	for i in 14: benches.append({"pos": Vector3(93.4, 0, 14.0 + i * 24.0), "f": PI * -.5})
 	for i in 9: benches.append({"pos": Vector3(-658.4, 0, -110.0 + i * 38.0), "f": PI * -.5})
 	for s: Array in [["Washington Ave", 60, 1.0], ["Collins Ave", 170, -1.0], ["Alton Road", 64, 1.0], ["Biscayne Blvd", 60, -1.0], ["Biscayne Blvd", 170, -1.0], ["Miami Ave", -50, -1.0], ["7th Ave", 50, 1.0], ["7th Ave", -60, -1.0], ["12th Ave", 160, 1.0], ["7th Ave", 400, 1.0], ["Miami Ave", 380, 1.0]]:

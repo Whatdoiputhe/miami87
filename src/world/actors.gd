@@ -249,6 +249,8 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 	h.drunk = .6 if n.act in ["bar", "club"] and id % 3 == 0 and sim.clock.hour() < 5.0 else 0.0
 	var a: String = "talk" if id == talking and n.pose not in ["sit", "eat"] else {"phone": "phone", "sit": "sit", "eat": "eat", "work": "work", "smoke": "smoke", "lie": "lie", "freeze": "hands_up", "dead": "dead"}.get(n.pose, "")
 	a = _habit_of(n, v, a, far)
+	h.against = 1.0 if n.has_meta("against") and v.speed == 0.0 and n.alarm == "" and not n.down() and n.path_i >= n.path.size() and id != talking and not n.has_meta("chat") and not gripped else 0.0
+	if h.against > 0.0: v.off = v.off.lerp(Vector3.ZERO, 1.0 - exp(-4.0 * dt))
 	h.grieving = clampf(n.grief * 1.4, 0.0, 1.0) if n.alarm == "" else 0.0
 	if v.speed > .4 and a in ["sit", "eat", "lie", "work", "smoke"]: a = ""
 	if n.act == "club" and n.spot >= 0 and a == "" and v.speed == 0.0 and n.place >= 0 and map.buildings[n.place].plan.spots[n.spot].t == "dance":

@@ -29,6 +29,7 @@ var hurt_leg := 0.0
 var hurt_arm := 0.0
 var scared := 0.0
 var elderly := 0.0
+var against := 0.0         ## a wall a third of a metre behind, and his weight on it
 var sneaking := 0.0
 ## Current action: "", sit, sit_car, talk, phone, carry, drag, aim, swing, hands_up, scrub, smoke, lean, lie, eat, work, dead.
 var action := ""
@@ -60,6 +61,7 @@ var anchored := false      ## seen through these eyes: the neck stays under the 
 var deed := {}             ## two bodies at once, set every frame by deed.gd: hips, lean, twist, roll, nod, and where the hands are (world)
 var _deed := {}; var _dw := 0.0
 var _shift := Vector3.ZERO
+var _wall := 0.0
 var _run := 0.0; var _running := false; var _rest: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var _real := 0.0           ## how much of the pose is recorded rather than worked out
 var _phase := 0.0
@@ -282,6 +284,10 @@ func animate(delta: float, velocity: float) -> void:
 		_pose(SPINE, _global[SPINE].slerp(Quaternion.IDENTITY.slerp(add, .6) * motion.bones[SPINE], real))
 		_pose(CHEST, _global[CHEST].slerp(add * Quaternion(Vector3.RIGHT, -breath) * motion.bones[CHEST], real))
 
+	_wall = _weight("wall", against > .5 and velocity < .1 and _flinch <= 0.0, delta, 3.5) if _time > delta * 1.5 else against
+	if _wall > 0.0:
+		hips_pos = hips_pos.lerp(Vector3(.015 * _side, .905, .165), _wall)
+		for i in 3: _pose(i, _global[i].slerp(Quaternion(Vector3.UP, .06 * _side) * Quaternion(Vector3.RIGHT, [-.10, .02, .10][i] - breath * float(i == 2)), _wall))
 	if not deed.is_empty(): _deed = deed
 	_dw = _weight("deed", not deed.is_empty(), delta, 5.0) * (_deed.get("w", 0.0) as float)
 	if _dw > 0.0:
@@ -405,7 +411,7 @@ func _arms(delta: float, hips_pos: Vector3, moving: float, run: float, crouch: f
 	var armed := weapon != "hands"
 	var chest := _chest(hips_pos); var c := _global[CHEST]; var level := Quaternion(Vector3.UP, c.get_euler().y)
 	var head := chest + c * (JOINT[NECK] - JOINT[CHEST]) + _global[NECK] * (JOINT[HEAD] - JOINT[NECK]); var hq := _global[HEAD]
-	var idle := _weight("idle", _still > 2.5 and not armed and scared < .4 and fmod(_time * .045 + habit * .37, 1.0) < .62, delta, 1.4) * (1.0 - moving)
+	var idle := _weight("idle", _still > 2.5 and not armed and scared < .4 and (against > .5 or fmod(_time * .045 + habit * .37, 1.0) < .62), delta, 1.4) * (1.0 - moving)
 	var curl := [.35 + .5 * run, .35 + .5 * run]
 	for side in 2:
 		var s := -1.0 if side == 0 else 1.0
@@ -421,7 +427,7 @@ func _arms(delta: float, hips_pos: Vector3, moving: float, run: float, crouch: f
 		var down := Quaternion(Vector3.BACK, -s * PI * .25)  # the mesh is sculpted with arms 45 degrees out
 		var fore := q * Quaternion(Vector3.UP, s * .25) * Quaternion(Vector3.RIGHT, bend)
 		_pose(arm, q * down); _pose(arm + 1, fore * down); _pose(arm + 2, fore * Quaternion(Vector3.RIGHT, .06 + .08 * sin(_phase * TAU + (0.0 if side == 0 else PI) - 1.1) * moving) * down)
-		var real := _real * (1.0 - hurt_arm * .9 if side == 0 else 1.0 - .5 * moving if hold else 1.0) * (1.0 - .28 * talk)
+		var real := _real * (1.0 - hurt_arm * .9 if side == 0 else 1.0 - .5 * moving if hold else 1.0) * (1.0 - .28 * talk) * (1.0 - _wall)
 		if real > 0.0:
 			var turn_ := c * (motion.bones[CHEST] as Quaternion).inverse()
 			for i in 3: _pose(arm + i, _global[arm + i].slerp(turn_ * motion.bones[arm + i], real))
@@ -429,7 +435,7 @@ func _arms(delta: float, hips_pos: Vector3, moving: float, run: float, crouch: f
 		if idle > 0.0:
 			match habit % 4:
 				1: _reach(side, hips_pos, chest + c * (Vector3(.115, .00, -.185) if side == 0 else Vector3(-.12, .035, -.215)), idle, Vector3(s * .8, -1, .1), c * Vector3(-s, .12, .1), c * Vector3(0, 0, 1))  # folded arms
-				2: if side == 1 and _real < .5: _reach(side, hips_pos, hips_pos + _global[HIPS] * Vector3(.20, .075, .02), idle, Vector3(1, 0, .7), Vector3(-.5, -.5, -.8), Vector3(-1, 0, .3))  # hand on hip
+				2: if side == 1 and (_real < .5 or _wall > .5): _reach(side, hips_pos, hips_pos + _global[HIPS] * Vector3(.20, .075, .02), idle, Vector3(1, 0, .7), Vector3(-.5, -.5, -.8), Vector3(-1, 0, .3))  # hand on hip
 				3: _reach(side, hips_pos, hips_pos + _global[HIPS] * Vector3(s * .185, -.01, -.05), idle, Vector3(s * .7, 0, 1), Vector3(-s * .25, -1, -.25), Vector3(-s, 0, 0))  # pockets
 		if talk * (1.0 - _real) > 0.0:
 			var a := maxf(0.0, sin(_time * 1.9 + s * .8) * sin(_time * .7 + habit)) * (1.0 if side == 1 else .75)
@@ -523,6 +529,10 @@ func _leg(side: int, hips_pos: Vector3, v: float, stride: float, duty: float, ru
 	planted = planted or moving < .5
 	var real := _real * _real * (3.0 - 2.0 * _real)
 	target = target.lerp(motion.feet[side].lerp(Vector3(rest.x * 1.45, rest.y, rest.z + s * .17), _stance * .8), real)
+	if _wall > 0.0:
+		var up := side == habit % 2 and habit % 3 != 1  # one sole flat on the wall, or ankles crossed
+		target = target.lerp(Vector3(rest.x * 1.05, .40, .225) if up else Vector3(rest.x * (1.1 if habit % 3 != 1 else 1.0 if side == 0 else -.35), rest.y, -.12 if habit % 3 != 1 or side == 0 else -.22), _wall)
+		pitch = lerpf(pitch, 1.25 if up else 0.0, _wall)
 	foot_planted[side] = planted
 	if sit > 0.0:
 		target = target.lerp(Vector3(rest.x * 1.1, rest.y, -.42 if action != "sit_car" else -.62), sit * (1.0 - real)); pitch *= 1.0 - sit
@@ -544,7 +554,7 @@ func _leg(side: int, hips_pos: Vector3, v: float, stride: float, duty: float, ru
 	_pose(leg, _aim_bone(JOINT[leg + 1] - JOINT[leg], knee - hip, side_axis))
 	_pose(leg + 1, _aim_bone(JOINT[leg + 2] - JOINT[leg + 1], ankle - knee, side_axis))
 	_pose(leg + 2, Quaternion(Vector3.UP, -s * (.12 + .15 * _stance)) * Quaternion(Vector3.RIGHT, -pitch))
-	if real > 0.0: _pose(leg + 2, _global[leg + 2].slerp(motion.bones[leg + 2], real * (1.0 - _stance * .6)))
+	if real > 0.0: _pose(leg + 2, _global[leg + 2].slerp(motion.bones[leg + 2], real * (1.0 - _stance * .6) * (1.0 - _wall)))
 	foot_world[side] = ankle
 
 

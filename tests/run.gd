@@ -138,6 +138,7 @@ func t_day() -> void:
 	print("     a day for %s, %s: %s" % [who.name, who.job, "; ".join(who.log.slice(-10))])
 	var lost := 0; var stuck := 0
 	for n in s.people:
+		if n.act == "away" and n.hidden: continue  # out of town
 		if not is_finite(n.pos.x) or n.pos.x < -1115 or n.pos.x > 175 or n.pos.z < -170 or n.pos.z > 490 or n.place < 0 and not n.hidden and n.ride.is_empty() and CityMap.kind_at(n.pos.x, n.pos.z) == "water": lost += 1
 		if n.alarm != "" and n.alarm_t > 200: stuck += 1
 	ok("nobody left the map", lost == 0, lost); ok("nobody is stuck in alarm", stuck == 0, stuck)

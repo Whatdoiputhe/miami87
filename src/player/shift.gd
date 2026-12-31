@@ -163,7 +163,9 @@ func _chores(dt: float) -> void:
 
 func _robot(dt: float) -> void:
 	if g.hud.busy(): g.hud._take(served % 2); return
-	if _chore != "" and not _h: g.player.place(Vector3(_chore_at.x, 0, _chore_at.z) if not _carry else at(1.35, 4.2), 0.0); if _chore == "mop": _spill.transparency += dt * .42; if _spill.transparency >= 1.0: _finish("Clean.")
+	if _chore != "" and not _h:
+		g.player.place(Vector3(_chore_at.x, 0, _chore_at.z) if not _carry else at(1.35, 4.2), 0.0)
+		if _chore == "mop": _spill.transparency += dt * .42; if _spill.transparency >= 1.0: _finish("Clean.")
 	elif _step == "pay": g.player.place(at(1.35, 4.2), 0.0)
 	if _do_last.is_valid(): var f := _do_last; _do_last = Callable(); f.call()
 

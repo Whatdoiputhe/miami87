@@ -58,7 +58,7 @@ func _gawk(sim: CitySim) -> void:
 			if n.far or n == v or not _free(n) or n.place >= 0 or absf(n.pos.x - v.pos.x) > 11.0 or absf(n.pos.z - v.pos.z) > 11.0: continue
 			if n.has_meta("gawk"):
 				var g: Array = n.get_meta("gawk"); crowd += 1
-				if now < g[0] and g[1] == i: n.speed = 0.0; var d := v.pos - n.pos; n.heading = atan2(-d.x, -d.z); if n.until < now: n.until = now + 60.0
+				if now < g[0] and g[1] == i: n.speed = 0.0; var d := v.pos - n.pos; n.heading = atan2(-d.x, -d.z); n.until = maxf(n.until, now + 20.0)
 				elif n.speed == 0.0 and n.path_i < n.path.size(): n.speed = sim.gait_speed(n) * 1.25
 				continue
 			var l := n.pos.distance_to(v.pos); if l > (3.4 + 5.5 * Unease.mark(n.id, 9) if v.found else 4.5) or CityMap.kind_at(n.pos.x, n.pos.z) == "road": continue

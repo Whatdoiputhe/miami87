@@ -337,7 +337,7 @@ func _release(n: Npc) -> void:
 	n.spot = -1
 
 func _target(n: Npc, c: Dictionary) -> Vector3:
-	var r: RandomNumberGenerator = rng.people
+	var r: RandomNumberGenerator = rng.people; n.remove_meta("lean")
 	n.act = c.act
 	n.until = clock.seconds + c.hours * 3600.0
 	if c.act in ["gone", "away"]:
@@ -362,6 +362,11 @@ func _target(n: Npc, c: Dictionary) -> Vector3:
 		"vigil": return unease.stand(self, n)
 		"pass": n.until = clock.seconds + 60.0; return n.get_meta("way", _on_walk(r, n.pos))
 	n.until = clock.seconds + 1200.0
+	if n.id % 5 < 3 and n.age < 66 and r.randf() < .6:  # nobody stands in the middle of a pavement for twenty minutes
+		var near := map.leans.filter(func(q: Dictionary) -> bool: return absf(q.pos.x - n.pos.x) < 130.0 and absf(q.pos.z - n.pos.z) < 130.0)
+		if not near.is_empty():
+			var q: Dictionary = near[r.randi() % near.size()]
+			if people.all(func(m: Npc) -> bool: return m.pos.distance_squared_to(q.pos) > 1.2 and (m.path.is_empty() or (m.path[-1] as Vector3).distance_squared_to(q.pos) > 1.2)): n.set_meta("lean", q.f); return q.pos
 	return _on_walk(r, n.pos)
 
 func _bench(n: Npc, r: RandomNumberGenerator) -> Dictionary:
@@ -391,7 +396,7 @@ func _settle(n: Npc) -> void:
 	_arrive(n)
 
 func _arrive(n: Npc) -> void:
-	var aim: Array = n.get_meta("aim", [-1, -1])
+	var aim: Array = n.get_meta("aim", [-1, -1]); n.remove_meta("against")
 	n.place = aim[0]; n.spot = aim[1]
 	n.speed = 0.0
 	n.hidden = n.act in ["gone", "away"]
@@ -413,6 +418,7 @@ func _arrive(n: Npc) -> void:
 		elif n.act == "alley": n.pose = "sit"
 		elif n.act == "vigil" and not unease.gathering.is_empty(): var d: Vector3 = unease.gathering.pos - n.pos; n.heading = atan2(-d.x, -d.z)
 		elif n.act == "beach": n.pose = "lie" if (n.id * 5 / 3) % 5 < 3 and clock.daylight() > .4 else ""; n.heading = -PI * .5
+		elif n.has_meta("lean"): n.heading = n.get_meta("lean"); n.pose = "smoke" if n.id % 3 == 0 else ""; n.set_meta("against", true); n.remove_meta("lean"); n.until = maxf(n.until, clock.seconds + 900.0 + 90.0 * (n.id % 23))
 		elif n.id % 3 == 0: n.pose = "smoke"
 
 func _bench_heading(p: Vector3) -> float:
@@ -421,7 +427,7 @@ func _bench_heading(p: Vector3) -> float:
 
 ## Beyond a few blocks nobody walks: out to the curb, into a car or a bus, and out again at the other end.
 func _go(n: Npc, to: Vector3, speed: float) -> void:
-	n.ride = {}
+	n.ride = {}; n.remove_meta("against")
 	if n.alarm == "" and (n.pos.distance_to(to) > 300.0 or CityMap.mainland(n.pos) != CityMap.mainland(to)):
 		var b := map.building_at(n.pos); var curb: Vector3 = n.pos if b < 0 else map.way_in(map.buildings[b], n.pos).outside
 		n.ride = {"to": to, "until": 0.0, "speed": speed}
@@ -458,7 +464,7 @@ func _person(n: Npc, dt: float) -> void:
 	n.stagger = maxf(0.0, n.stagger - dt)
 	if n.alarm != "": _alarmed(n, dt)
 	elif n.in_custody: return
-	elif n.has_meta("chat"): n.speed = 0.0; if n.until < clock.seconds: n.until = clock.seconds + 30.0
+	elif n.has_meta("chat"): n.speed = 0.0; n.until = maxf(n.until, clock.seconds + 1.0)
 	elif not n.ride.is_empty() and n.path_i >= n.path.size(): _ride(n)
 	elif n.path_i >= n.path.size() and clock.seconds > n.until:
 		_release(n)

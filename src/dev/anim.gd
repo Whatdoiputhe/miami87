@@ -12,7 +12,7 @@ func go() -> void:
 		var q := rows[r].split(":")
 		for c in cols:
 			var h := Human.new(); h.dress({"body": (OS.get_environment("BODY") if OS.has_environment("BODY") else "m_tee") if r % 2 == 0 else "f_tee", "head": "m_short" if r % 2 == 0 else "f_bob", "skin": "cf9b78", "hair": "2a1a10", "top": "3a6a9a", "top2": "ffffff", "bottom": "3a4660", "shoe": "2a211b", "pattern": 0, "height": 1.8})
-			add_child(h); h.position = Vector3(c * 1.45, 0, 0); h.rotation.y = face; h.habit = r + (c * 2 if OS.has_environment("VARY") else 0)
+			add_child(h); h.position = Vector3(c * 1.45, 0, 0); h.rotation.y = face; h.against = float(OS.get_environment("WALL")) if OS.has_environment("WALL") else 0.0; h.habit = r + (c * 2 if OS.has_environment("VARY") else 0)
 			var sp := float(q[1]); var act := q[0]
 			if act != "swing": h.act(act)
 			for i in int(q[3]) if q.size() > 3 else 45: h.animate(1.0 / 30.0, sp)
