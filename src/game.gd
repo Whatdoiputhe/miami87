@@ -414,9 +414,9 @@ func _inside(b: Dictionary) -> void:
 func talk(id: int) -> void:
 	var n := sim.people[id]; var p := sim.player
 	_hold(); actors.talking = id; sim.held = id; player.pose = "" if player.first else "talk"
-	var first := not p.talked.has(str(id))
+	var first := not p.talked.has(str(id)); var last: float = p.talked.get(str(id), -1.0)
 	p.talked[str(id)] = sim.clock.seconds
-	var l := Talk.hello(n, sim, talk_r)
+	var l := Talk.hello(n, sim, talk_r, last)
 	Sound.voice(n.sex, n.pos + Vector3(0, 1.6, 0), 0.0)
 	hud.hush(); hud.say(n.first_name(), l[0], 0.0, l[1])
 	n.trust = minf(1.0, n.trust + (.10 if first else .02)); n.knows_player = n.knows_player or not first or n.trust > .15
@@ -429,7 +429,7 @@ func _talk_menu(id: int) -> void:
 		hud.hush(); hud.say(n.first_name(), line); if actors.people.has(id): Sound.voice(n.sex, actors.people[id].h.position + Vector3(0, 1.6, 0), 0.0)
 		player.pose = "" if player.first else "talk"; actors.talking = id; sim.held = id; _talk_menu(id)
 	hud.choose(n.name if n.trust > 0.0 else "Stranger", [{"text": "\"What's the news?\"", "fn": again.call(Talk.news(n, sim, talk_r))}, {"text": "\"See anything strange lately?\"", "fn": again.call(Talk.saw(n, sim))},
-		{"text": "\"What do you do?\"", "fn": again.call({"retiree": "I'm retired. That means I work here now, on this bench.", "homeless": "I keep an eye on the alley.", "tourist": "I sell insurance. In Ohio. It's raining there.", "nightlife": "Depends who's asking and what time it is.", "student": "I study. In theory."}.get(n.job, "%s." % ["I work at " + sim.map.buildings[n.work].name if n.work >= 0 else "Whatever the hall gives me that morning"][0]))},
+		{"text": "\"How have you been?\"" if n.trust > .2 else "\"What do you do?\"", "fn": again.call(Talk.how(n, sim, talk_r) if n.trust > .2 else Talk.does(n, sim, talk_r))}, {"text": "\"You live around here?\"", "fn": func() -> void: again.call(Talk.home(n, sim, talk_r)).call(); if n.fear > .3: n.suspicion = minf(1.0, n.suspicion + .04)},
 		{"text": "Give a dollar", "off": n.job != "homeless" or sim.player.money < 1.0, "fn": func() -> void: sim.player.pay(1.0); n.trust = minf(1.0, n.trust + .2); sim.player.stability = minf(1.0, sim.player.stability + .02); hud.say(n.first_name(), "God bless you. I mean it.")}, {"text": "Leave them be"}])
 
 ## --- places ---

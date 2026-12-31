@@ -4,7 +4,7 @@ class_name Voices
 
 ## nobody has put it together
 const CALM := ["News? The hotel people want to knock down half of Ocean Drive. That's the news.", "They fixed the light at Lincoln. It took them two years and a petition.", "My cousin's on the television. In the background. You can see his hat.",
-	"The Cubans beat the Haitians four to two on Sunday and then they all got drunk together.", "They're raising the causeway toll a nickel. Watch. It'll never go back down.", "There's a new place on Washington with sushi. Raw fish. On purpose."]
+	"The bus drivers beat the firemen four to two on Sunday and then they all sat in the same bar and argued about it.", "Somebody stole the propeller off the marina sign. Not off a boat. Off the sign.", "They're digging up Alton again. I think they lost something the first time.", "The pelican's back at the bait shop. They've stopped charging him.", "The man who reads the weather got married. To the woman who reads the traffic. So now you know why it's always clear on the causeway.", "Some lady won eleven thousand dollars at the dog track and tipped the bus driver fifty. It's all anyone wants to talk about.", "They're raising the causeway toll a nickel. Watch. It'll never go back down.", "There's a new place on Washington with sushi. Raw fish. On purpose."]
 const ONE := ["You read about {late}? Right here. I walked past that corner the same night.", "They say it was somebody {late} knew. It's always somebody you know. Isn't it?", "It was in the paper, page six. Page six, a whole person.", "I didn't know {late}. I keep thinking I must have held a door for them once."]
 ## rumour: a pattern with the wrong edges
 const TWO := ["My sister says it's the same man. The police say it isn't. My sister's usually right.", "That's how many now? And they keep telling us it's nothing to do with each other.", "I don't say anything. I just notice nobody sits out front any more.", "You hear people talk at the bus stop. I used to not hear people talk."]
@@ -47,9 +47,9 @@ static func news(n: Npc, sim: CitySim, r: RandomNumberGenerator) -> String:
 	var m := sim.media; var k := level(n, sim)
 	if k in [2, 3, 4] and not m.rumors.is_empty() and r.randf() < .34: return ["You know what I heard? ", "Don't repeat this. ", "This is from someone who'd know. "][r.randi() % 3] + str(m.rumors[r.randi() % m.rumors.size()].text)
 	if k >= 2 and k < 5 and m.whispered >= 0 and m.whispered != n.id and r.randf() < .22:
-		var w := sim.people[m.whispered]; return "I'm not saying anything. But %s, over on %s? Lives alone. Never says hello. I'm just not saying anything." % [w.name, sim.map.street_name_at(sim.map.buildings[w.home].door) if w.home >= 0 else "the next block"]
+		var w := sim.people[m.whispered]; return "I'm not saying anything. But %s, over by %s? Lives alone. Never says hello. I'm just not saying anything." % [w.name, sim.map.street_name_at(sim.map.buildings[w.home].door) if w.home >= 0 else "the next block"]
 	var l: Array = [CALM, ONE, TWO, THREE, FOUR, FADED][k]
-	return fill(l[r.randi() % l.size()], sim)
+	return fill(Talk.fresh(l, r), sim)
 
 static func pair(sim: CitySim, n: Npc, r: RandomNumberGenerator) -> Array:
 	var k := level(n, sim); var l: Array = PAIRS[{0: 0, 1: 0, 2: 1, 3: 2, 4: 3, 5: 0}[k]]

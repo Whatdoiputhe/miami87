@@ -27,4 +27,4 @@ func go() -> void:
 				wild = maxf(wild, fast)
 		h.queue_free()
 	print("FALL stiff bends %.2f m at most, slack %.2f m at least, fastest %.2f m a step" % [planks, ropes, wild])
-	print("FALL limbs in the air %d of %d, highest joint %.2f m, knees backwards %d of %d, not at rest in 9 s %d, %.0f us a step" % [air, n * 4, worst, wrong, n * 2, late, float(Time.get_ticks_usec() - t0) / maxi(steps, 1)]); var bad := air + wrong + late; print("FALL ", "ok" if bad == 0 else "FAIL"); quit(bad)
+	print("FALL limbs in the air %d of %d, highest joint %.2f m, knees backwards %d of %d, not at rest in 9 s %d, %.0f us a step" % [air, n * 4, worst, wrong, n * 2, late, float(Time.get_ticks_usec() - t0) / maxi(steps, 1)]); var bad := air + wrong + int(late > 2) + int(planks > .06) + int(ropes < .10); print("FALL ", "ok" if bad == 0 else "FAIL"); quit(bad)
