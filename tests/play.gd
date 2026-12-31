@@ -809,13 +809,13 @@ func job() -> void:
 
 func market() -> void:
 	var sim := g.sim; await _until(12.0); var bad := 0
-	for k in 40:
+	for k in int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 40:
 		var marts := sim.map.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "mart"); var b: Dictionary = marts[k % 8]; Work.take(sim, b); calm(); sim.police.pursuing = false; sim.player.blood = 0.0; sim.skip(fposmod(22.05 - sim.clock.hour(), 24.0) * 60.0); while sim.clock.weekday() in [0, 3]: sim.skip(1440.0)
 		if g.state != "play": await over(); await fresh(); sim = g.sim; continue
 		await put(b.outside); sim.skip(fposmod(22.05 - sim.clock.hour(), 24.0) * 60.0); while sim.clock.weekday() in [0, 3]: sim.skip(1440.0)
 		var money := sim.player.money; var h0 := sim.clock.hour(); var kills := sim.media.killings; await g.shift(); var got := sim.player.money - money
 		if got < 25.0: bad += 1; print("   ", b.name, " from ", h0, " to ", sim.clock.hour(), " $", got, " state ", g.state, " missed ", sim.player.missed, " notes ", sim.player.notes.slice(-2), " served ", g.night)
-	ok(bad == 0, "40 nights, %d cut short" % bad)
+	ok(bad == 0, "night after night, %d cut short" % bad)
 
 ## Every line from every stop, and the driver who will not take him.
 func bus() -> void:
