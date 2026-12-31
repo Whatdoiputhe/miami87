@@ -57,8 +57,8 @@ func _park() -> void:
 			if r.randf() < .5: parked.append([Vector3(l.x + (6.3 if l.x == 30.5 else 5.6), 0, z), PI * .5, ["sedan", "van", "pickup", "coupe"][r.randi() % 4], r.randi() % 8])
 			z += 34.0
 	for b in map.buildings:
-		if b.style == "motel":  # one car to a room, for about half of them
-			for k in int((b.width - 6.0) / 2.9): if r.randf() < .45: parked.append([CityMap.local(b, 7.8 + k * 2.9, -4.6), CityMap.heading(b, 0) + (PI if r.randf() < .3 else 0.0), types[r.randi() % 7], r.randi() % 8])
+		if b.style == "motel":  # beside each door, for about half the rooms
+			for q: Dictionary in b.doors: if q.unit >= 0 and r.randf() < .5: parked.append([CityMap.local(b, q.u + (1.75 if q.unit % 2 == 0 else -1.75), -4.6), CityMap.heading(b, 0) + (PI if r.randf() < .3 else 0.0), types[r.randi() % 7], r.randi() % 8])
 		elif b.style in ["bungalow", "spanish", "duplex", "block", "shotgun"] and r.randf() < .5:
 			var m: float = (b.lot.y - b.lot.x - b.width) * .5; if m > 1.4: parked.append([CityMap.local(b, b.width + m * .5 + .3, -b.setback * .5 + .6), CityMap.heading(b, 0), types[r.randi() % 7], r.randi() % 8])
 		elif b.kind == "garage": for k in 2: parked.append([CityMap.local(b, 3.0 + k * (b.width - 7.0), -3.2), CityMap.heading(b, 0) + PI * r.randi_range(0, 1), types[r.randi() % 7], r.randi() % 8])

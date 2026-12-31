@@ -41,9 +41,9 @@ func build(sim_: CitySim) -> void:
 	await get_tree().process_frame
 	var marks := StreetArt.markings(); var flat := StreetArt.distance().node(); flat.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(flat)
 	var squares := StreetArt.squares(); var got := []; got.resize(squares.size())
-	var g := WorkerThreadPool.add_group_task(func(i: int) -> void: got[i] = StreetArt.ground_square(squares[i]).bake(), squares.size())
-	while not WorkerThreadPool.is_group_task_completed(g): await get_tree().process_frame
-	WorkerThreadPool.wait_for_group_task_completion(g)
+	_group = WorkerThreadPool.add_group_task(func(i: int) -> void: got[i] = StreetArt.ground_square(squares[i]).bake(), squares.size())
+	while not WorkerThreadPool.is_group_task_completed(_group): await get_tree().process_frame
+	WorkerThreadPool.wait_for_group_task_completion(_group); _group = -1
 	for i in squares.size():
 		var q := squares[i]; var key := Vector2i(roundi((q.position.x + 1112.0) / StreetArt.SQ), roundi((q.position.y + 178.0) / StreetArt.SQ))
 		if not got[i].parts.is_empty(): _put(got[i], q.get_center(), 340.0)
@@ -53,10 +53,10 @@ func build(sim_: CitySim) -> void:
 	_ground_body()
 	progress.emit(.2, "Raising the city")
 	await get_tree().process_frame
-	var fars := []; fars.resize(map.buildings.size())
-	g = WorkerThreadPool.add_group_task(func(i: int) -> void: fars[i] = BuildingArt.far(map.buildings[i]).bake(), fars.size())
-	while not WorkerThreadPool.is_group_task_completed(g): await get_tree().process_frame
-	WorkerThreadPool.wait_for_group_task_completion(g)
+	var all := map.buildings; var fars := []; fars.resize(all.size())
+	_group = WorkerThreadPool.add_group_task(func(i: int) -> void: fars[i] = BuildingArt.far(all[i]).bake(), fars.size())
+	while not WorkerThreadPool.is_group_task_completed(_group): await get_tree().process_frame
+	WorkerThreadPool.wait_for_group_task_completion(_group); _group = -1
 	for b in map.buildings:
 		var n: MeshInstance3D = fars[b.id].node(); n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(n)
 		rooms.append({"id": b.id, "far": n, "front": null, "inside": null, "busy": "", "near": false, "lights": [], "parts": [], "doors": [], "fresh": true}); _occlude(b)
@@ -140,7 +140,9 @@ func _collect(most: int) -> void:
 		else: _inside(map.buildings[j.room.id], j.room, j.out)
 		j.room.fresh = true
 
+var _group := -1
 func _exit_tree() -> void:
+	if _group >= 0: WorkerThreadPool.wait_for_group_task_completion(_group); _group = -1
 	for j: Dictionary in _jobs: WorkerThreadPool.wait_for_task_completion(j.task)
 	_jobs = []
 
@@ -271,7 +273,7 @@ func _outdoors() -> void:
 	var spots: Array = [[], [], [], [], []]; var shade: Array = [[], [], [], [], []]
 	var clear := func(p: Vector3, gap: float) -> bool:
 		for s in CityMap.STREETS: if p.x > s.x0 - 4.0 and p.x < s.x1 + 4.0 and absf(p.z - s.z) < gap: return false
-		return CityMap.kind_at(p.x, p.z) not in ["road", "bridge", "span", "water", "alley"] and map.building_at(p) < 0
+		return CityMap.kind_at(p.x, p.z) not in ["road", "bridge", "span", "water", "alley"] and map.building_at(p) < 0 and not map.blocks_door(p, 1.3)
 	var z := -18.0
 	while z < 352.0:
 		var here := z

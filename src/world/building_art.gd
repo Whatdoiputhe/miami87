@@ -150,6 +150,10 @@ static func facade(b: Dictionary) -> Shape:
 			s.quad("fabric", Vector3(x, 2.45, 1.15), Vector3(x2, 2.45, 1.15), Vector3(x2, 2.95, .02), Vector3(x, 2.95, .02), col)
 			s.quad("fabric", Vector3(x, 2.25, 1.15), Vector3(x2, 2.25, 1.15), Vector3(x2, 2.45, 1.15), Vector3(x, 2.45, 1.15), col)
 			s.quad("fabric", Vector3(x2, 2.44, 1.15), Vector3(x, 2.44, 1.15), Vector3(x, 2.94, .02), Vector3(x2, 2.94, .02), Color(col.r * .5, col.g * .5, col.b * .5, 1))
+	# The shell is solid even while nothing inside has been built yet.
+	var deep: float = b.plan.depth
+	s.solid(Vector3(b.off * .5 - .05, 1.7, -d * .5), Vector3(b.off + .1, 3.4, d)); s.solid(Vector3((b.off + b.room + w) * .5 + .05, 1.7, -d * .5), Vector3(w - b.off - b.room + .1, 3.4, d))
+	s.solid(Vector3(w * .5, 1.7, -(deep + d) * .5 - .05), Vector3(w, 3.4, maxf(.12, d - deep) + .1))
 	if b.kind not in ["warehouse", "depot"]: sign_(s, b, w, top, r)
 	_sides(s, b, w, d, top, m, trim)
 	_extras(s, b, w, top, trim, r)
@@ -158,9 +162,8 @@ static func facade(b: Dictionary) -> Shape:
 	if b.setback > 0.0 and b.kind in ["gas", "garage"]: s.box("asphalt" if b.kind == "garage" else "concrete", Vector3(w * .5, .004, b.setback * .5), Vector3(w, .01, b.setback), Shape.tint("76747a" if b.kind == "garage" else "a8a296"), "Y")
 	elif b.setback > 0.0:
 		s.box("concrete", Vector3(w * .5, .004, b.setback * .5), Vector3(w, .01, b.setback), Shape.tint("b7aea0"), "Y")
-		for side: float in [-1.0, 1.0]:
-			var x := w * .5 + side * (w * .25 + 1.3)
-			var len := w * .5 - 3.2
+		for side: Vector2 in [Vector2(.4, door - 1.5), Vector2(door + 1.5, w - .4)]:
+			var x := (side.x + side.y) * .5; var len := side.y - side.x; if len < 1.0: continue
 			s.box("plaster", Vector3(x, .22, b.setback - .5), Vector3(len, .44, .8), trim, "xXYZz", true, .7)
 			hedge(s, Vector3(x, .44, b.setback - .5), len - .15, .62, r)
 	return s

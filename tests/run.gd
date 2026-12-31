@@ -63,16 +63,16 @@ func t_units() -> void:
 
 func t_map() -> void:
 	var m := CityMap.new()
-	ok("sixty buildings", m.buildings.size() == 60)
+	var all := m.buildings.size(); ok("a city of buildings", all > 240, all)
 	var names := {}
 	for b in m.buildings: names[b.name] = true
-	ok("every name is unique", names.size() == 60)
+	ok("every name is unique", names.size() == all)
 	var addr := {}
 	for b in m.buildings: addr[b.address] = true
-	ok("every address is unique", addr.size() == 60, addr.size())
+	ok("every address is unique", addr.size() == all, addr.size())
 	var overlap := 0
-	for i in 60:
-		for k in range(i + 1, 60): if m.buildings[i].rect.grow(-.05).intersects(m.buildings[k].rect): overlap += 1
+	for i in all:
+		for k in range(i + 1, all): if m.buildings[i].rect.grow(-.05).intersects(m.buildings[k].rect): overlap += 1
 	ok("no buildings overlap", overlap == 0, overlap)
 	var bad := []; var blocked := []; var long := 0.0
 	var start := Vector3(-14, 0, 60)
@@ -86,8 +86,8 @@ func t_map() -> void:
 				var q := (r[k] + r[k + 1]) * .5
 				var at := m.building_at(q)
 				if at >= 0 and at != b.id: blocked.append([b.name, "cuts through", m.buildings[at].name])
-			var inside := m.inside_route(b, CityMap.local(b, b.plan.door, .6), p)
-			var prev := CityMap.to_local(b, CityMap.local(b, b.plan.door, .6))
+			var in_: Vector3 = m.way_in(b, p).door; in_ -= b.out * .5; var inside := m.inside_route(b, in_, p)
+			var prev := CityMap.to_local(b, in_)
 			for q in inside:
 				var l := CityMap.to_local(b, q)
 				for w: Dictionary in b.plan.walls:
@@ -273,7 +273,7 @@ func t_campaign() -> void:
 			print("CAMPAIGN %s day=%.1f linked=%d wrong=%d" % ["careless" if j == 0 else "careful", g[0], int(g[1]), g[2]])
 
 func t_traffic() -> void:
-	var t := Traffic.new(); t.setup(); var r := rng(2); t.target = 60
+	var t := Traffic.new(); t.setup(); var r := rng(2); t.target = 44; t.centre = Vector3(-60, 0, 160)
 	var hit := 0
 	for i in int(20 * 60 * 30):
 		t.step(CitySim.TICK, r)

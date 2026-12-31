@@ -291,7 +291,7 @@ func _target(n: Npc, c: Dictionary) -> Vector3:
 		if s < 0:
 			n.act = "stroll"; n.until = clock.seconds + 1500.0
 			n.set_meta("aim", [-1, -1])
-			return map.buildings[c.place].outside
+			return _on_walk(r, map.buildings[c.place].outside)  # full: they look in and walk on
 		_occupied[c.place * 1000 + s] = n.id
 		n.set_meta("aim", [c.place, s])
 		return map.spot_pos(map.buildings[c.place], s)

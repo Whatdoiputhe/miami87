@@ -181,6 +181,8 @@ func step(dt: float, rng: RandomNumberGenerator) -> void:
 		c.v = maxf(0.0, c.v + acc * dt)
 		c.wait = c.wait + dt if c.v < .3 else 0.0
 		worst_wait = maxf(worst_wait, c.wait)
+		if c.wait > 32.0 and c.link < 0 and c.choice >= 0 and links[c.choice].kind == "left" and fmod(c.wait, 8.0) < dt:  # nobody lets him across: he goes round the block
+			for k: int in seg.next: if links[k].kind != "left": c.choice = k; c.blink = 0 if links[k].kind == "straight" else 1; break
 		c.s += c.v * dt
 		c.shift = maxf(0.0, c.shift - dt * .7); c.shift_s += c.v * dt
 		if c.link < 0 and seg.sib >= 0 and seg.len - c.s > 30.0 and c.shift <= 0.0 and rng.randf() < dt * .8: _mobil(c, acc, gap)

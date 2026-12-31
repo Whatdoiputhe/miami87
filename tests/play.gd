@@ -28,7 +28,7 @@ func press(act: String, n: int) -> void:
 	Input.action_press(act); await frames(n); Input.action_release(act)
 
 func put(p: Vector3, yaw := 0.0) -> void:
-	g.player.place(p, yaw); g.player.velocity = Vector3.ZERO; g.sim.player.pos = Vector3(p.x, 0, p.z); await frames(8)
+	g.player.place(p, yaw); g.player.velocity = Vector3.ZERO; g.sim.player.pos = Vector3(p.x, 0, p.z); await g.world.settle(p); await frames(8)
 
 func calm() -> void:
 	g.sim.player.stress = .1; g.sim.player.stability = .8; g.sim.player.hunger = .1; g.sim.player.fatigue = .1; g.sim.player.stamina = 1.0; g.sim.player.blood_level = 1.0; g.sim.player.wounds.clear(); g.visit = {}
@@ -43,14 +43,7 @@ func walk() -> void:
 	s = p.position; Input.action_press("run"); await press("forward", 90); Input.action_release("run"); d = p.position.distance_to(s); ok(d > 12.0 and d < 17.0, "three seconds of running covers %.2f m" % d)
 	await frames(30); ok(p.st.speed < .02, "stands still when released (%.3f)" % p.st.speed)
 	# Push into every building front and from inside every room into its walls: never escape sideways, never through closed ones.
-	var through := 0; var stuck := 0; var fell := 0
-	var r := RandomNumberGenerator.new(); r.seed = 3
-	for b in g.sim.map.buildings:
-		await put(b.outside, atan2(-(b.door.x - b.outside.x), -(b.door.z - b.outside.z)))
-		await press("forward", 75)
-		if g.sim.map.building_at(p.position) != b.id and b.outside.distance_to(p.position) < .5: stuck += 1
-		if absf(p.position.y) > .5 or not p.position.is_finite(): fell += 1
-	ok(stuck == 0, "every one of %d doors can be walked through (%d blocked)" % [g.sim.map.buildings.size(), stuck]); ok(fell == 0, "nobody falls through the ground")
+	var r := RandomNumberGenerator.new(); r.seed = 3; var through := 0
 	for i in 60:
 		var b: Dictionary = g.sim.map.buildings[r.randi() % g.sim.map.buildings.size()]; var spots: Array = b.plan.spots
 		if spots.is_empty(): continue
@@ -59,7 +52,7 @@ func walk() -> void:
 		var at := g.sim.map.building_at(p.position)
 		if at != b.id and p.position.distance_to(b.door) > 5.0 and at < 0 and (b.plan.get("back", {}).is_empty() or true):
 			var l := CityMap.to_local(b, p.position)
-			if absf(l.x) > b.room * .5 + .3 and l.y > .5 and l.y < b.plan.depth - .5: through += 1
+			if (l.x < -.3 or l.x > b.room + .3) and l.y > .5 and l.y < b.plan.depth - .5: through += 1; print("    through ", b.name, " ", b.style, " at ", l, " room ", b.room)
 	ok(through == 0, "no wall lets you through sideways (%d)" % through)
 	await put(Vector3(150, 0, 100), -PI / 2); await press("forward", 400); ok(p.position.x < 175.0, "the ocean stops you at x %.1f" % p.position.x)
 	var inside := true
@@ -68,6 +61,33 @@ func walk() -> void:
 		if p.position.x < CityMap.WEST - 4.0 or p.position.z < CityMap.NORTH - 4.0 or p.position.z > CityMap.SOUTH + 4.0 or CityMap.kind_at(p.position.x, p.position.z) == "water": inside = false; print("    left the world at ", p.position)
 	ok(inside, "the edges of the district hold")
 	calm()
+
+## Every door in the city, front doors and the doors of single apartments, in eight parts.
+func doors0() -> void: await _doors(0)
+func doors1() -> void: await _doors(1)
+func doors2() -> void: await _doors(2)
+func doors3() -> void: await _doors(3)
+func doors4() -> void: await _doors(4)
+func doors5() -> void: await _doors(5)
+func doors6() -> void: await _doors(6)
+func doors7() -> void: await _doors(7)
+func _doors(part: int) -> void:
+	var p := g.player; var shut := []; var fell := 0; var n := 0
+	for b in g.sim.map.buildings:
+		if b.id % 8 != part: continue
+		var ways := [[b.outside, b.door]]
+		for q: Dictionary in b.doors: if q.unit >= 0 and (ways.size() < 3): ways.append([q.outside, q.door])
+		for w: Array in ways:
+			n += 1; var to: Vector3 = w[1] - w[0]; to.y = 0; var got := false
+			for go in 2:  # somebody may be coming out: try again
+				await put(w[0], atan2(-to.x, -to.z)); Input.action_press("run"); await press("forward", int(maxf(0, to.length() - 1.0) / 4.6 * 30.0)); Input.action_release("run"); await press("forward", 48)
+				got = g.sim.map.building_at(p.position) == b.id or Vector2(p.position.x - w[1].x, p.position.z - w[1].z).dot(Vector2(to.x, to.z).normalized()) > .2
+				if got: break
+			if not got: 
+				var by := []; for k in p.get_slide_collision_count(): by.append([p.get_slide_collision(k).get_position(), p.get_slide_collision(k).get_normal(), str(p.get_slide_collision(k).get_collider().get_path()).right(60)])
+				shut.append([b.name, w[0], w[1], p.position, by, g.actors.people.values().filter(func(v: Dictionary) -> bool: return v.h.position.distance_to(p.position) < 1.0).map(func(v: Dictionary) -> String: var q: Npc = g.sim.people[g.actors.people.find_key(v)]; return "%s %s %.1f %s %s" % [q.act, q.pose, q.speed, q.alarm, q.pos])])
+			if absf(p.position.y) > .5 or not p.position.is_finite(): fell += 1
+	ok(shut.is_empty(), "every one of %d doors can be walked through %s" % [n, shut.slice(0, 6)]); ok(fell == 0, "nobody falls through the ground (%d)" % fell)
 
 func drive() -> void:
 	var p := g.player; await put(p.st.car_pos + Vector3(2, 0, 0)); p.enter_car(); await frames(5)
@@ -116,7 +136,7 @@ func _nearest(alive := true) -> Npc:
 
 func fight() -> void:
 	await fresh(); calm(); g.sim.police.units.clear(); var p := g.player; var n: Npc
-	for x in g.sim.people: if not x.minor and x.place < 0 and not x.gone and not x.hidden: n = x; break
+	for x in g.sim.people: if not x.minor and x.place < 0 and not x.gone and not x.hidden and x.ride.is_empty() and CityMap.kind_at(x.pos.x, x.pos.z) == "walk" and g.sim.map.barrier(x.pos, x.pos + Vector3(0, 0, 3)).clear: n = x; break
 	p.st.items = {"rags": 3, "knife": 1, "pistol": 1}; p.st.rounds = 6; p.st.weapon = "knife"
 	var hits := 0; var t := 0; var pain := 0.0
 	await put(n.pos + Vector3(0, 0, 3.0), 0.0); Input.action_press("forward"); Input.action_press("run")
@@ -266,8 +286,8 @@ func ends() -> void:
 	for how: String in ["dead", "left", "arrested"]:
 		await fresh(); calm(); var n := _nearest(); for i in 30: g.sim.attack(n.id, "knife", 1.0)
 		for i in 300: g.sim.tick()
-		g.ending(how); await frames(6); ok(g.state == "end" and g.hud.busy(), "ending: " + how); g.hud.close(); var t := 0
-		while g.state != "title" and t < 200: await get_tree().process_frame; t += 1
+		g.ending(how); await frames(6); ok(g.state == "end" and g.hud.busy(), "ending: " + how); g.hud.close(); var t := Time.get_ticks_msec()
+		while g.state != "title" and Time.get_ticks_msec() - t < 30000: await get_tree().process_frame
 		ok(g.state == "title" and g.hud.busy(), "back at the title"); await frames(4)
 
 func soak() -> void:

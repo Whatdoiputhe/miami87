@@ -422,7 +422,7 @@ func warm() -> void:
 
 static func in_gap(w: Dictionary, p: Vector2) -> bool:
 	if w.gap < 0.0: return false
-	return absf((p.y if w.a.x == w.b.x else p.x) - w.gap) < .5
+	return absf((p.y if w.a.x == w.b.x else p.x) - w.gap) < .501
 
 func inside_route(b: Dictionary, from: Vector3, to: Vector3) -> PackedVector3Array:
 	var g := _grid(b)
@@ -434,6 +434,8 @@ func inside_route(b: Dictionary, from: Vector3, to: Vector3) -> PackedVector3Arr
 		var dir := ids[i] - ids[i - 1]
 		if dir != last and i > 1: out.append(local(b, (ids[i - 1].x + .5) * CELL, (ids[i - 1].y + .5) * CELL))
 		last = dir
+	if ids.size() > 1:  # square up to the last step, so nobody cuts the corner of a doorway
+		var end := local(b, (ids[-1].x + .5) * CELL, (ids[-1].y + .5) * CELL); if end.distance_to(to) > .12: out.append(end)
 	out.append(to)
 	return out
 
@@ -452,6 +454,14 @@ func _free(g: AStarGrid2D, p: Vector2, walls: Array) -> Vector2i:
 	return c
 
 ## Nudge a street object until nobody's walking line runs through it.
+## Would something standing here be in the way of a front door?
+func blocks_door(p: Vector3, gap := 1.0) -> bool:
+	var q := Vector2(p.x, p.z)
+	for b in buildings:
+		if not b.rect.grow(14.0).has_point(q): continue
+		for w: Dictionary in b.doors: if Geometry2D.get_closest_point_to_segment(q, Vector2(w.door.x, w.door.z), Vector2(w.outside.x, w.outside.z)).distance_to(q) < gap: return true
+	return false
+
 func off_path(p: Vector3, gap := .62) -> Vector3:
 	var q := Vector2(p.x, p.z)
 	for pass_ in 3:
@@ -500,7 +510,12 @@ func _make_furniture() -> void:
 	for i in 9: benches.append({"pos": Vector3(-658.4, 0, -110.0 + i * 38.0), "f": PI * -.5})
 	for s: Array in [["Washington Ave", 60, 1.0], ["Collins Ave", 170, -1.0], ["Alton Road", 64, 1.0], ["Biscayne Blvd", 60, -1.0], ["Biscayne Blvd", 170, -1.0], ["Miami Ave", -50, -1.0], ["7th Ave", 50, 1.0], ["7th Ave", -60, -1.0], ["12th Ave", 160, 1.0], ["7th Ave", 400, 1.0], ["Miami Ave", 380, 1.0]]:
 		var av := ave(s[0]); benches.append({"pos": Vector3(av.x + s[2] * (av.w * .5 + 2.9), 0, s[1]), "f": (.5 if s[2] > 0.0 else -.5) * PI, "bus": true})
-	for b in benches: b.pos = off_path(b.pos, .8)
+	for i in range(benches.size() - 1, -1, -1):
+		var q: Dictionary = benches[i]
+		for go in 6:  # a bus stop is moved along rather than blocking somebody's door
+			if blocks_door(q.pos, 1.9): q.pos.z += 2.4
+			else: break
+		q.pos = off_path(q.pos, .8)
 	for i in 40: beach_spots.append(Vector3(122.0 + fmod(i * 7.3, 24.0), 0, 8.0 + i * 8.4))
 	for a in CityData.ALLEYS.size():
 		var l: Dictionary = CityData.ALLEYS[a]; var n := int((l.z1 - l.z0) / 110.0)

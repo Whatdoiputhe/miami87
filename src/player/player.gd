@@ -117,6 +117,7 @@ func _walk(dt: float) -> void:
 		if v.doll or id == st.dragging: continue
 		var d: Vector3 = position - v.h.position; d.y = 0
 		if d.length() < .52 and d.length() > .001: velocity += d.normalized() * (.52 - d.length()) * 9.0
+		if d.length() < .62 and want.length() > .3 and want.normalized().dot(-d.normalized()) > .3: _excuse(sim.people[id], want.normalized(), dt)
 	move_and_slide()
 	position.y = StreetArt.ground(position)
 	st.speed = Vector2(get_real_velocity().x, get_real_velocity().z).length()
@@ -128,6 +129,13 @@ func _walk(dt: float) -> void:
 	st.heading = human.rotation.y
 	if control: _fight(dt, aiming)
 	_drag()
+
+## Somebody standing in the way shuffles aside, as people do.
+func _excuse(n: Npc, way: Vector3, dt: float) -> void:
+	if n.down() or n.speed > .2 or n.pose in ["sit", "lie", "eat"] or n.id == sim.held or n.alarm != "": return
+	var side := Vector3(-way.z, 0, way.x); if side.dot(n.pos - position) < 0.0: side = -side
+	for s: Vector3 in [side, -side, way]:
+		if sim.map.barrier(n.pos, n.pos + s * .7).walls == 0 and sim.map.building_at(n.pos + s * .5) == sim.map.building_at(n.pos): n.pos += s * dt * 1.1; return
 
 func _fight(dt: float, aiming: bool) -> void:
 	var w: Dictionary = PlayerState.WEAPONS[st.weapon]
