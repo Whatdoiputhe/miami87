@@ -310,6 +310,7 @@ func _look() -> void:
 		if player.car.to_local(here).length() < 2.7:
 			var l := player.car.to_local(here)
 			if l.z > 2.2 and not p.trunk.is_empty(): _add("Open the trunk", player.car.global_transform * Vector3(0, .8, 2.3), unload)
+			if p.seats > .05 and p.items.get("bleach", 0) > 0 and p.trunk.is_empty(): _add("Wash out the car", player.car.global_transform * Vector3(0, .9, 1.6), func() -> void: p.items["bleach"] -= 1; p.seats = 0.0; pass_time(40.0, "Bleach and the windows down. It will smell like a swimming pool until March."))
 			_add("Drive", player.car.position + Vector3(0, .8, 0), player.enter_car)
 		for c: Dictionary in sim.map.payphones: if c.pos.distance_to(p.pos) < 1.5: _add("Use the phone", c.pos + Vector3(0, 1.4, 0), phone)
 		var st := sim.buses.near(p.pos)
@@ -911,7 +912,7 @@ func stash(where: String, at: Vector3) -> void:
 	player.drop(); var n := sim.people[id]
 	n.stash = where; n.pos = Vector3(at.x, 0, at.z); n.path.clear()
 	if n.alive: n.wound("torso", "blunt", .2, sim.clock.seconds)
-	if where == "trunk": sim.player.trunk.append(id)
+	if where == "trunk": sim.player.trunk.append(id); sim.player.seats = maxf(sim.player.seats, .7)
 	if where == "ocean": fx.burst("water", Vector3(at.x, .1, at.z), Vector3.UP)
 	Sound.at({"dumpster": "thud", "trunk": "car_door", "ocean": "splash"}[where], player.position); sim.player.stamina = .1
 
@@ -1017,7 +1018,7 @@ func again(c: Dictionary, times: int) -> void:
 			if p.stability < .4 and p.kills > 0 and sim.rng.police.randf() < .5: add.call("field", .6, "what his face did"); bye.call("...There it is.", "a look", "He showed me %s. I don't know what my face did. He knows." % victim)
 			else: bye.call("Most people say something. When I show them. Good or bad, they say something.", "said nothing", "He showed me %s. I looked at the cake." % victim)})
 	o.append({"text": "\"You can look around, if you want.\"", "fn": func() -> void:
-		var bad: String = "a grocery bag with a shirt in it" if p.items.get("bag", 0) > 0 else "a shirt in the bottom of the closet" if not p.dirty.is_empty() else "shoes, with something in the stitching" if p.soaked.values().any(func(x: float) -> bool: return x > .05) else "a pistol in a drawer" if p.items.get("pistol", 0) > 0 else "a hammer, washed" if p.items.get("hammer", 0) > 0 and inc.weapon == "hammer" else "a knife that does not match the others" if p.items.get("knife", 0) > 0 and inc.weapon == "knife" else ""
+		var bad: String = "a grocery bag with a shirt in it" if p.items.get("bag", 0) > 0 else "a shirt in the bottom of the closet" if not p.dirty.is_empty() else "a dark place in the carpet of the car" if p.seats > .1 else "a place on the floor that has been washed more than the rest of the floor" if sim.cases.incidents.any(func(q: Dictionary) -> bool: return q.pos.distance_to(sim.home_pos(-1)) < 6.0 and q.get("wiped", 0.0) < 1.0) else "shoes, with something in the stitching" if p.soaked.values().any(func(x: float) -> bool: return x > .05) else "a pistol in a drawer" if p.items.get("pistol", 0) > 0 else "a hammer, washed" if p.items.get("hammer", 0) > 0 and inc.weapon == "hammer" else "a knife that does not match the others" if p.items.get("knife", 0) > 0 and inc.weapon == "knife" else ""
 		if bad != "" and p.kills > 0 and sim.rng.police.randf() < .62: add.call("record", .95, bad); bye.call("Huh. ...Mind if I borrow this?", "a search", "I let him look around. He found %s. He was very polite about it." % bad); _sees_shoes(true); sim.cases.guns.append(p.gun if "pistol" in bad else -9)
 		elif sim.rng.police.randf() < .75: sim.cases.watched_clean += 1; bye.call("It's a clean room. My mother kept a room like this.", "a search, nothing", "I let him look around. He opened the icebox. He looked at the calendar for a while.")
 		else: bye.call("No. No, that's all right. If you're asking me, I don't need to.", "an offer", "I offered. He didn't look. I can't tell which of us won that.")})

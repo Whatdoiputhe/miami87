@@ -32,7 +32,7 @@ func odds(sim: CitySim, n: Npc, k: String) -> float:
 
 func may(sim: CitySim, n: Npc, k: String) -> bool:
 	if not idle() or n.minor or n.down() or n.alarm != "" or n.act in ["sleep", "door"] or n.hidden or n.in_custody: return false
-	var p := sim.player; var car := p.pos.distance_to(p.car_pos)
+	var p := sim.player; var car := p.pos.distance_to(p.car_pos); if k == "ride" and n.home >= 0 and CityMap.ground(n.pos).distance_to(CityMap.ground(sim.home_pos(n.id))) < 130.0: return false
 	match k:
 		"ride": return car < 60.0 and p.gas > .02 and not CityMap.aloft(n.pos) and sim.map.building_at(n.pos) != n.home
 		"carry": return car < 90.0 and car > 4.0 and not CityMap.aloft(n.pos)

@@ -221,7 +221,7 @@ func _wet_pool() -> bool:
 	return false
 
 func enter_car() -> void:
-	drop(); driving = true; st.inside_car = true; car_v = 0.0; _shape.disabled = true; torch.visible = false
+	drop(); driving = true; st.inside_car = true; st.seats = maxf(st.seats, .5 * st.blood); car_v = 0.0; _shape.disabled = true; torch.visible = false
 	(car.get_node("Hull") as StaticBody3D).collision_layer = 0
 	yaw = car.rotation.y; pitch = -.05
 	Sound.at("car_door", car.position, -2.0); Sound.at("car_start", car.position, -3.0)
