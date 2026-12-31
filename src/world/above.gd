@@ -33,7 +33,7 @@ func setup(sim_: CitySim) -> void:
 			var t := Shape.new(); var c := Shape.tint(["d8d4c8", "8a3a2e", "c8ccd0", "3a5a7a", "b8a070", "6a7a6a"][i % 6]); t.box("i.label", Vector3(0, 2.45, 2.6), Vector3(2.4, 2.7, 11.0), c); t.box("i.label", Vector3(0, .75, 2.6), Vector3(1.6, .6, 11.0), Shape.tint("26282a")); t.box("i.label", Vector3(0, 1.7, -4.8), Vector3(2.3, 2.6, 2.4), Shape.tint(["7a2a24", "34506a", "d0ccc0"][i % 3])); t.box("glass", Vector3(0, 2.35, -6.02), Vector3(2.0, .8, .05), Color.WHITE)
 			b.mesh = t.mesh(); m = {"len": 12.6}
 		var head := _light(Color(1.6, 1.45, 1.1), .42); head.position = Vector3(0, .7, -m.len * .5 - .1); var tail := _light(Color(1.3, .08, .05), .3); tail.position = Vector3(0, .8, m.len * .5 + .1); n.add_child(head); n.add_child(tail)
-		road.append({"n": n, "z": _r.randf_range(-190, 500), "v": _r.randf_range(21, 28), "lane": i % 4, "lamps": [head, tail], "was": 1e9})
+		road.append({"n": n, "z": _r.randf_range(-480, 740), "v": _r.randf_range(21, 28), "lane": i % 4, "lamps": [head, tail], "was": 1e9})
 	var white := Shape.tint("dcdcd6"); var grey := Shape.tint("9a9ea2")
 	for i in 14:  # a body and two wings that hinge
 		var n := Node3D.new(); var s := Shape.new(); s.rod("i.label", Vector3(0, 0, .20), Vector3(0, .01, -.16), .02, .055, 5, white); s.rod("i.label", Vector3(0, .01, -.16), Vector3(0, .02, -.25), .055, .012, 5, white); n.add_child(_far(s, 170.0)); var wings := []
@@ -42,7 +42,7 @@ func setup(sim_: CitySim) -> void:
 			w.quad("i.label", Vector3(e * .34, .05, .03), Vector3(e * .34, .05, -.13), Vector3(e * .62, .0, .04), Vector3(e * .60, .0, .07), Shape.tint("3a3c3e")); w.quad("i.label", Vector3(e * .34, .05, -.13), Vector3(e * .34, .05, .03), Vector3(e * .60, .0, .07), Vector3(e * .62, .0, .04), grey); var q := _far(w, 170.0); n.add_child(q); wings.append(q)
 		add_child(n); var home: Vector3 = [Vector3(128, 0, 90), Vector3(135, 0, 240), Vector3(-412, 0, 160), Vector3(-820, 0, 262), Vector3(-645, 0, 90)][i % 5]
 		birds.append({"n": n, "l": wings[0], "r": wings[1], "c": home + Vector3(_r.randf_range(-14, 14), 0, _r.randf_range(-22, 22)), "rad": _r.randf_range(7, 19), "h": _r.randf_range(7, 17), "t": _r.randf() * TAU, "w": _r.randf_range(.22, .42) * (1 if i % 3 else -1), "f": _r.randf() * 9.0})
-	for q: Array in [[0, Vector3(214, -.95, -150), Vector3(222, -.95, 520), 6.5], [1, Vector3(268, -.95, 500), Vector3(262, -.95, -160), 3.2], [2, Vector3(-560, -.95, 150), Vector3(-560, -.95, 236), 2.4], [2, Vector3(-642, -.95, 262), Vector3(-795, -.95, 262), 1.7]]:
+	for q: Array in [[0, Vector3(214, -.95, -150), Vector3(222, -.95, 520), 6.5], [1, Vector3(268, -.95, 500), Vector3(262, -.95, -160), 3.2], [2, Vector3(-560, -.95, 150), Vector3(-560, -.95, 236), 2.4], [2, Vector3(-642, -.95, 262), Vector3(-795, -.95, 262), 1.7], [1, Vector3(150, -.95, 520), Vector3(-390, -.95, 516), 3.4], [2, Vector3(-380, -.95, 500), Vector3(130, -.95, 498), 4.1], [2, Vector3(-385, -.95, -134), Vector3(-30, -.95, -134), 1.5]]:
 		var n := _far(StreetArt.boat(q[0], _r), 330.0); add_child(n); var l := _light(Color(1.3, 1.2, 1.0), .3); l.position = Vector3(0, 3.2, 0); var g := _light(Color(.1, 1.2, .3), .22); g.position = Vector3(1.0, 1.3, -2.5); n.add_child(l); n.add_child(g); craft.append({"n": n, "a": q[1], "b": q[2], "t": _r.randf(), "v": q[3], "lights": [l, g], "d": 1.0})
 	var ship := Shape.new(); ship.box("i.label", Vector3(0, 6, 0), Vector3(16, 12, 118), Shape.tint("2c3440")); ship.box("i.label", Vector3(0, 17, 42), Vector3(14, 12, 16), Shape.tint("c8c4b8")); ship.box("i.label", Vector3(0, 26, 45), Vector3(5, 7, 6), Shape.tint("8a3a2e"))
 	for k in 5: ship.box("i.label", Vector3(0, 14, -46 + k * 17), Vector3(13, 5, 13), Shape.tint(["8a4a34", "3a5a6a", "7a7a6a", "5a6a4a", "9a7a4a"][k]))
@@ -71,7 +71,7 @@ func step(dt: float, eye_: Vector3, inside: bool) -> void:
 		var c: Dictionary = road[i]; c.n.visible = near and i < many
 		if not c.n.visible: continue
 		var south: bool = c.lane < 2; c.z += c.v * dt * (1.0 if south else -1.0)
-		if c.z > 500.0 or c.z < -188.0: c.z = -188.0 if south else 500.0; c.v = _r.randf_range(20, 28); c.lane = (0 if south else 2) + _r.randi() % 2
+		if c.z > 740.0 or c.z < -480.0: c.z = -480.0 if south else 740.0; c.v = _r.randf_range(20, 28); c.lane = (0 if south else 2) + _r.randi() % 2
 		c.n.position = Vector3(CityData.RAIL_X + [-6.0, -2.4, 2.4, 6.0][c.lane], 7.68, c.z); c.n.rotation.y = PI if south else 0.0
 		for l: MeshInstance3D in c.lamps: l.visible = night
 	var sky: bool = not night and w.rain < .3

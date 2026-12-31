@@ -419,7 +419,7 @@ func _on_walk(r: RandomNumberGenerator, near: Vector3) -> Vector3:
 		var s: Dictionary = on.span; var e := 1.0 if r.randf() < .5 else -1.0; var half: float = CityMap.STREET_W * .5
 		if s.axis == 0: half = CityMap.ave(s.name).w * .5
 		var q: Vector3 = on.pos + (Vector3(e, 0, 0) if s.axis == 0 else Vector3(0, 0, e)) * (half + CityMap.WALK * .5 + r.randf_range(-.8, .8))
-		if q.x > CityMap.WEST + 6.0 and q.z > (CityMap.NORTH + 8.0 if q.x < -600.0 else -14.0) and q.z < (CityMap.SOUTH - 8.0 if q.x < -600.0 else 344.0) and CityMap.kind_at(q.x, q.z) in ["walk", "span"]: return q
+		if q.x > CityMap.WEST + 6.0 and q.z > (CityMap.NORTH + 4.0 if q.x < -600.0 else CityMap.BEACH_N + 4.0) and q.z < (CityMap.SOUTH - 4.0 if q.x < -600.0 else CityMap.BEACH_S - 6.0) and CityMap.kind_at(q.x, q.z) in ["walk", "span"]: return q
 	var g := map.graph.get_point_position(map.graph.get_closest_point(Vector2(near.x, near.z))); return Vector3(g.x, 0, g.y)
 
 ## Put someone where their schedule says they are, without a journey.

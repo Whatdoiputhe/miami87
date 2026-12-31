@@ -42,7 +42,7 @@ const BEATS := ["South Beach", "South Beach", "South Beach", "Flamingo", "Alton 
 static func force_at(p: Vector3) -> String: return "city" if CityMap.mainland(p) else "beach"
 
 func _beat(u: Dictionary, rng: RandomNumberGenerator) -> Vector3:
-	for a: Array in CityData.AREAS: if a[0] == u.beat: return Vector3(rng.randf_range(maxf(a[1], CityMap.WEST), minf(a[2], 85.0)), 0, rng.randf_range(maxf(a[3], -120.0), minf(a[4], 440.0)) if u.force == "city" else rng.randf_range(0.0, 330.0))
+	for a: Array in CityData.AREAS: if a[0] == u.beat: return Vector3(rng.randf_range(maxf(a[1], CityMap.WEST), minf(a[2], 85.0)), 0, rng.randf_range(maxf(a[3], -220.0), minf(a[4], 540.0)) if u.force == "city" else rng.randf_range(-110.0, 440.0))
 	return u.pos
 
 func _drive(u: Dictionary, dt: float, v: float) -> bool:

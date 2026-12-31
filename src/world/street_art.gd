@@ -10,15 +10,15 @@ static func ground(p: Vector3) -> float:
 	var road := 0.0; var ramp := false
 	for a in CityMap.AVENUES:
 		var d: float = absf(p.x - a.x) - a.w * .5
-		if d < .16 and p.z > a.z0 - 320.0 and p.z < a.z1 + 320.0: road = maxf(road, 1.0 - smoothstep(0.0, .16, d))
+		if d < .16 and p.z > a.z0 and p.z < a.z1: road = maxf(road, 1.0 - smoothstep(0.0, .16, d))
 	for s in CityMap.STREETS:
-		if p.x > s.x1 or p.x < s.x0 - (320.0 if s.x0 < -1080.0 else 30.0): continue
+		if p.x > s.x1 or p.x < s.x0: continue
 		var d := absf(p.z - s.z)
 		if d < CityMap.STREET_W * .5 + .16: road = maxf(road, 1.0 - smoothstep(0.0, .16, d - CityMap.STREET_W * .5))
 		if absf(d - CityMap.STREET_W * .5 - CityMap.WALK * .5) < 1.3: ramp = true  # curb cuts at crossings
 	if road > 0.0: return -CURB * road * (.6 if ramp else 1.0)
+	if p.x < 106.0 and CityMap.in_water(p.x, p.z) and CityMap.kind_at(p.x, p.z) == "water": return -1.7
 	if p.x > 106.0: return -.05 - 1.25 * smoothstep(126.0, 166.0, p.x) + sin(p.x * .7 + p.z * .13) * .035 * smoothstep(106, 112, p.x)
-	if p.x < -390.0 and CityMap.in_water(p.x, p.z) and CityMap.kind_at(p.x, p.z) == "water": return -1.7
 	return 0.0
 
 ## What it sounds and stains like underfoot.
@@ -28,7 +28,7 @@ static func surface(map: CityMap, p: Vector3) -> String:
 	match CityMap.kind_at(p.x, p.z):
 		"road", "bridge", "alley": return "asphalt"
 		"sand": return "sand"
-		"grass", "dirt": return "grass"
+		"grass", "dirt", "yard", "verge": return "grass"
 		"lot": return "grass" if green(p) else "concrete"
 	return "concrete"
 
@@ -37,15 +37,17 @@ static func green(p: Vector3) -> bool:
 	return p.x < -858.0 or p.x > -292.0 and p.x < -188.0 or p.x < -640.0 and p.z > 286.0
 
 const SQ := 36.0
+const X0 := -1184.0
+const Z0 := -250.0
 ## The ground in squares, so only what is near is drawn and each piece stays under the light limit.
 static func squares() -> Array[Rect2]:
 	var out: Array[Rect2] = []
-	var x := -1112.0
+	var x := X0
 	while x < 90.0:
-		var z := -178.0
-		while z < 498.0:
+		var z := Z0
+		while z < 580.0:
 			var q := Rect2(x, z, SQ, SQ); var land := false
-			for l: Rect2 in CityData.LAND: if l.grow(38.0).intersects(q): land = true
+			for l: Rect2 in CityData.LAND: if l.grow(20.0).intersects(q): land = true
 			for s in CityMap.STREETS: if s.has("bridge") and absf(s.z - q.get_center().y) < 26.0 and x > -680.0 and x < -340.0: land = true
 			if land: out.append(q)
 			z += SQ
@@ -57,19 +59,23 @@ static func ground_square(q: Rect2) -> Shape:
 	var cut := func(list: Array, a: float, b: float, v: float) -> void: if v > a + .05 and v < b - .05 and not list.any(func(o: float) -> bool: return absf(o - v) < .05): list.append(v)
 	for a in CityMap.AVENUES:
 		for v: float in [a.x - a.w * .5 - CityMap.WALK, a.x - a.w * .5, a.x, a.x + a.w * .5, a.x + a.w * .5 + CityMap.WALK]: cut.call(xs, q.position.x, q.end.x, v)
-		if absf(a.x - q.get_center().x) < 40.0: for v: float in [a.z0 - 40.0, a.z1 + 40.0]: cut.call(zs, q.position.y, q.end.y, v)
+		if absf(a.x - q.get_center().x) < 40.0: for v: float in [a.z0 - CityMap.WALK, a.z0, a.z1, a.z1 + CityMap.WALK]: cut.call(zs, q.position.y, q.end.y, v)
 	for t in CityMap.STREETS:
 		if t.x1 < q.position.x - 12.0 or t.x0 > q.end.x + 40.0: continue
 		for v: float in [t.z - 8.0, t.z - 4.5, t.z + 4.5, t.z + 8.0]: cut.call(zs, q.position.y, q.end.y, v)
-		for v: float in [t.x0, t.x1, t.x1 + 6.0]: cut.call(xs, q.position.x, q.end.x, v)
+		for v: float in [t.x0 - 10.5, t.x0, t.x1, t.x1 + 6.0]: cut.call(xs, q.position.x, q.end.x, v)
 	for k in CityData.ALLEYS.size():
 		var l: Dictionary = CityData.ALLEYS[k]; var h := CityMap.LANE
 		if l.z1 > q.position.y and l.z0 < q.end.y: for v: float in [l.x - h, l.x + h]: cut.call(xs, q.position.x, q.end.x, v)
+	for l: Dictionary in CityData.CROSS: if l.x1 > q.position.x and l.x0 < q.end.x: for v: float in [l.z - CityMap.LANE, l.z + CityMap.LANE]: cut.call(zs, q.position.y, q.end.y, v)
+	for v: float in [CityMap.WEST]: cut.call(xs, q.position.x, q.end.x, v)
+	for v: float in ([CityMap.NORTH, CityMap.SOUTH] if q.position.x < -640.0 else [-146.0, -121.5, 448.0, 469.0, 473.0, 474.0]): cut.call(zs, q.position.y, q.end.y, v)
+	if q.end.y > 448.0: for v: float in [-76.6, -73.4]: cut.call(xs, q.position.x, q.end.x, v)
 	for v: float in [89.0, 94.4, 97.6, 106.0, -879.0, -857.0, -678.5, -662.6, -659.4, -646.0, -640.0, -396.0, -292.0, -188.0]: cut.call(xs, q.position.x, q.end.x, v)
 	for v: float in [228.0, 236.0, 241.0, 281.0, 286.0]: if q.position.x < -640.0: cut.call(zs, q.position.y, q.end.y, v)
 	xs.sort(); zs.sort()
 	var tone := 1.0 + .05 * sin(q.position.x * 1.7 + q.position.y * .9)
-	var looks := {"road": ["asphalt", Shape.tint("888680", tone)], "bridge": ["asphalt", Shape.tint("8c8a86")], "span": ["concrete", Shape.tint("b0a89a")], "walk": ["concrete", Shape.tint("a39c90", tone)], "grass": ["grass", Shape.tint("4f7a38")], "alley": ["asphalt", Shape.tint("8a8480")], "dirt": ["sand", Shape.tint("7a6e58", .8)], "quay": ["concrete", Shape.tint("8e887c")]}
+	var looks := {"road": ["asphalt", Shape.tint("888680", tone)], "bridge": ["asphalt", Shape.tint("8c8a86")], "span": ["concrete", Shape.tint("b0a89a")], "walk": ["concrete", Shape.tint("a39c90", tone)], "grass": ["grass", Shape.tint("4f7a38")], "alley": ["asphalt", Shape.tint("8a8480")], "dirt": ["sand", Shape.tint("7a6e58", .8)], "quay": ["concrete", Shape.tint("8e887c")], "yard": ["sand", Shape.tint("6e665c", .8)], "verge": ["grass", Shape.tint("7a8450")]}
 	for i in xs.size() - 1:
 		for j in zs.size() - 1:
 			var x0: float = xs[i]; var x1: float = xs[i + 1]; var z0: float = zs[j]; var z1: float = zs[j + 1]; var c := Vector2((x0 + x1) * .5, (z0 + z1) * .5); var k := CityMap.kind_at(c.x, c.y)
@@ -87,8 +93,8 @@ static func ground_square(q: Rect2) -> Shape:
 	return s
 
 static func sand() -> Array[Shape]:
-	var out: Array[Shape] = []; var z := CityMap.NORTH
-	while z < CityMap.SOUTH + 20.0:
+	var out: Array[Shape] = []; var z := -220.0
+	while z < CityMap.BEACH_S - 1.0:
 		var s := Shape.new()
 		for i in 14:
 			for k in 3:
@@ -109,9 +115,9 @@ static func _road(x: float, z: float) -> bool:
 ## Land, roads and shore past the squares: a crude sheet a hand's width lower.
 static func distance() -> Shape:
 	var s := Shape.new()
-	for q: Array in [[-396.0, 90.0, -900.0, 1300.0, "8a867c"], [-1900.0, -640.0, -900.0, 241.0, "7c8068"], [-1900.0, -640.0, 281.0, 1300.0, "76805c"], [90.0, 106.0, -900.0, 1300.0, "66804a"]]: s.quad("concrete", Vector3(q[0], -.5, q[3]), Vector3(q[1], -.5, q[3]), Vector3(q[1], -.5, q[2]), Vector3(q[0], -.5, q[2]), Shape.tint(q[4], .8))
-	for a in CityMap.AVENUES: s.quad("asphalt", Vector3(a.x - a.w * .5, -.44, 1200), Vector3(a.x + a.w * .5, -.44, 1200), Vector3(a.x + a.w * .5, -.44, -800), Vector3(a.x - a.w * .5, -.44, -800), Shape.tint("5c5a60"))
-	for t in CityMap.STREETS: var x0: float = t.x0 if t.x0 > -1080.0 else -1800.0; s.quad("asphalt", Vector3(x0, -.43, t.z + 4.5), Vector3(t.x1, -.43, t.z + 4.5), Vector3(t.x1, -.43, t.z - 4.5), Vector3(x0, -.43, t.z - 4.5), Shape.tint("5c5a60"))
+	for q: Array in [[-396.0, 90.0, -900.0, -146.0, "8a867c"], [-396.0, 90.0, -121.0, 474.0, "8a867c"], [-396.0, 90.0, 558.0, 1300.0, "8a867c"], [90.0, 106.0, 558.0, 1300.0, "66804a"], [-1900.0, -640.0, -900.0, 241.0, "7c8068"], [-1900.0, -640.0, 281.0, 1300.0, "76805c"], [90.0, 106.0, -900.0, 474.0, "66804a"]]: s.quad("concrete", Vector3(q[0], -.5, q[3]), Vector3(q[1], -.5, q[3]), Vector3(q[1], -.5, q[2]), Vector3(q[0], -.5, q[2]), Shape.tint(q[4], .8))
+	for a in CityMap.AVENUES: s.quad("asphalt", Vector3(a.x - a.w * .5, -.44, a.z1), Vector3(a.x + a.w * .5, -.44, a.z1), Vector3(a.x + a.w * .5, -.44, a.z0), Vector3(a.x - a.w * .5, -.44, a.z0), Shape.tint("5c5a60"))
+	for t in CityMap.STREETS: var x0: float = t.x0; s.quad("asphalt", Vector3(x0, -.43, t.z + 4.5), Vector3(t.x1, -.43, t.z + 4.5), Vector3(t.x1, -.43, t.z - 4.5), Vector3(x0, -.43, t.z - 4.5), Shape.tint("5c5a60"))
 	return s
 
 ## Paint on the road, filed under the ground square it lies in.
@@ -119,12 +125,12 @@ static func markings() -> Dictionary:
 	var out := {}
 	var white := Shape.tint("c9c6bb", .8); var yellow := Shape.tint("c89a2c", .85); var y := -CURB + .006
 	var strip := func(x: float, z: float, w: float, l: float, c: Color) -> void:
-		var key := Vector2i(floori((x + 1112.0) / SQ), floori((z + 178.0) / SQ)); if not out.has(key): out[key] = Shape.new()
+		var key := Vector2i(floori((x - X0) / SQ), floori((z - Z0) / SQ)); if not out.has(key): out[key] = Shape.new()
 		out[key].quad("concrete", Vector3(x - w * .5, y, z + l * .5), Vector3(x + w * .5, y, z + l * .5), Vector3(x + w * .5, y, z - l * .5), Vector3(x - w * .5, y, z - l * .5), c)
 	var nodes: Array = CityMap.roads().nodes
 	for a in CityMap.AVENUES:
-		var z: float = a.z0 - 38.0
-		while z < a.z1 + 38.0:
+		var z: float = a.z0 + 1.0
+		while z < a.z1 - 1.0:
 			if not nodes.any(func(n: Dictionary) -> bool: return absf(n.x - a.x) < 1.0 and absf(n.z - z) < 10.5):
 				for e: float in [-.13, .13]: strip.call(a.x + e, z, .1, 2.0, yellow)
 				if a.lanes == 2 and fposmod(z, 8.0) < 3.0: for e: float in [-3.55, 3.55]: strip.call(a.x + e, z, .11, 2.0, white)
@@ -133,12 +139,13 @@ static func markings() -> Dictionary:
 		var a: Dictionary = CityMap.AVENUES[n.ave]
 		for e: float in [-1.0, 1.0]:
 			var cz: float = n.z + e * (CityMap.STREET_W * .5 + CityMap.WALK * .5)
+			if not _road(a.x, cz + e * 3.0): continue  # it stops here
 			for k in int(a.w): strip.call(a.x - a.w * .5 + (k + .5) * a.w / int(a.w), cz, .5, 2.4, white)
 			strip.call(a.x - e * a.w * .25, cz + e * 2.0, a.w * .46, .35, white)
 			var cx: float = a.x + e * (a.w * .5 + CityMap.WALK * .5)
 			if _road(cx + e * 3.0, n.z): for k in 9: strip.call(cx, n.z - 4.0 + k, 2.4, .5, white)
 	for q in CityMap.STREETS:
-		var x: float = q.x0 - (20.0 if q.x0 < -1080.0 else 0.0)
+		var x: float = q.x0 + 6.0
 		while x < q.x1 - 6.0:
 			if not nodes.any(func(n: Dictionary) -> bool: return absf(n.z - q.z) < 1.0 and absf(n.x - x) < n.w * .5 + 5.0): strip.call(x, q.z, 1.8, .11, yellow)
 			x += 3.2
@@ -147,7 +154,7 @@ static func markings() -> Dictionary:
 	var blot := func(x: float, z: float, rad: float, c: Color, lift: float) -> void:  # nothing that leaks is square
 		var n := 9; var turn := r.randf() * TAU; var ring := []; var long := r.randf_range(.6, 1.7)
 		for k in n: var a := turn + TAU * k / n; var q := rad * r.randf_range(.72, 1.15); ring.append(Vector3(x + cos(a) * q, y + lift, z + sin(a) * q * long))
-		var key := Vector2i(floori((x + 1112.0) / SQ), floori((z + 178.0) / SQ)); if not out.has(key): out[key] = Shape.new()
+		var key := Vector2i(floori((x - X0) / SQ), floori((z - Z0) / SQ)); if not out.has(key): out[key] = Shape.new()
 		for k in range(1, n - 1, 2): var p0: Vector3 = ring[0]; var p1: Vector3 = ring[k]; var p2: Vector3 = ring[k + 1]; var p3: Vector3 = ring[mini(k + 2, n - 1)]; out[key].quad("asphalt", p0, p3, p2, p1, c)
 	for k in 420:
 		var a: Dictionary = CityMap.AVENUES[r.randi() % CityMap.AVENUES.size()]; var t: Dictionary = CityMap.STREETS[r.randi() % CityMap.STREETS.size()]
@@ -170,15 +177,17 @@ static func shores() -> Array[Shape]:
 				var e := a + d * (t + u + .25) + n * 1.5; if CityMap.kind_at(e.x, e.z) != "water": break
 				u += .5
 			if u == 0.0: t += .5; continue
-			var m := a + d * (t + u * .5); t += u; var kind := CityMap.kind_at(m.x - n.x * .6, m.z - n.z * .6)
+			var m := a + d * (t + u * .5); t += u; var kind := CityMap.kind_at(m.x - n.x * .6, m.z - n.z * .6); if kind == "water": continue
 			var s := Shape.new(); var size := Vector3(absf(d.x) * u + absf(n.x) * .5, 0, absf(d.z) * u + absf(n.z) * .5)
 			s.box("concrete", m + n * .1 + Vector3(0, -.75, 0), size + Vector3(0, 2.3, 0), stone, "xXzZY", false, .5); s.solid(m + Vector3(0, .8, 0), size + Vector3(0, 1.6, 0))
 			if kind == "quay": for k in 3: var p := m + d * (k - 1) * u * .33 + n * .5; s.rod("bark", p + Vector3(0, -2.0, 0), p + Vector3(0, 1.0, 0), .16, .15, 8, Shape.tint("5a4a3c"))
 			out.append(s)
 	for q: Rect2 in CityData.WATER:
-		var c0 := q.position; var c1 := q.end
-		if q.size.x > q.size.y or q.position.x < -1000.0: edge.call(Vector3(-1112, 0, c0.y), Vector3(-640, 0, c0.y), Vector3(0, 0, 1)); edge.call(Vector3(-1112, 0, c1.y), Vector3(-640, 0, c1.y), Vector3(0, 0, -1))
-		else: edge.call(Vector3(c1.x, 0, -60), Vector3(c1.x, 0, 396), Vector3(-1, 0, 0)); edge.call(Vector3(c0.x, 0, -178), Vector3(c0.x, 0, CityData.RIVER.x), Vector3(1, 0, 0)); edge.call(Vector3(c0.x, 0, CityData.RIVER.y), Vector3(c0.x, 0, 498), Vector3(1, 0, 0))
+		var lo := q.position.max(Vector2(CityMap.WEST - 12.0, CityMap.NORTH - 30.0)); var hi := q.end.min(Vector2(107.0, CityMap.SOUTH + 60.0))
+		if q.position.y > lo.y - .1: edge.call(Vector3(lo.x, 0, q.position.y), Vector3(hi.x, 0, q.position.y), Vector3(0, 0, 1))
+		if q.end.y < hi.y + .1: edge.call(Vector3(lo.x, 0, q.end.y), Vector3(hi.x, 0, q.end.y), Vector3(0, 0, -1))
+		if q.position.x > lo.x - .1: edge.call(Vector3(q.position.x, 0, lo.y), Vector3(q.position.x, 0, hi.y), Vector3(1, 0, 0))
+		if q.end.x < hi.x + .1: edge.call(Vector3(q.end.x, 0, lo.y), Vector3(q.end.x, 0, hi.y), Vector3(-1, 0, 0))
 	# Bridges: the causeway, and four over the river.
 	var deck := func(a: Vector3, b: Vector3, half: float, name: String) -> void:
 		var len := a.distance_to(b); var d := (b - a) / len; var side := Vector3(-d.z, 0, d.x); var t := 0.0
@@ -207,13 +216,14 @@ static func _at(s: Shape, p: Vector3) -> Shape:
 
 ## The highway on stilts: deck, parapets, columns, and the dark strip under it.
 static func highway() -> Array[Shape]:
-	var out: Array[Shape] = []; var con := Shape.tint("a49c8e"); var x := CityData.RAIL_X; var z := -190.0; var y := 7.2
-	while z < 510.0:
+	var out: Array[Shape] = []; var con := Shape.tint("a49c8e"); var x := CityData.RAIL_X; var z := -490.0; var y := 7.2
+	while z < 770.0:
 		var s := Shape.new(); var m := z + 15.0
 		s.box("concrete", Vector3(x, y, m), Vector3(17.0, .9, 30.0), con, "xXyY", false, .5); s.quad("asphalt", Vector3(x - 8.0, y + .47, m + 15), Vector3(x + 8.0, y + .47, m + 15), Vector3(x + 8.0, y + .47, m - 15), Vector3(x - 8.0, y + .47, m - 15), Shape.tint("6a686e"))
 		for e: float in [-1.0, 1.0]: s.box("concrete", Vector3(x + e * 8.3, y + .9, m), Vector3(.3, 1.0, 30.0), con, "xXY"); s.box("concrete", Vector3(x + e * 5.0, y - .8, m), Vector3(.9, .8, 30.0), con, "xXy", false, .5)
 		var at := z + 2.0; var clear := true
 		for t in CityMap.STREETS: if t.x0 < x and t.x1 > x and absf(t.z - at) < 10.0: clear = false
+		for l: Dictionary in CityData.CROSS: if l.x0 < x and l.x1 > x and absf(l.z - at) < 5.0: at += 9.0
 		if not clear: at += 11.5
 		if not CityMap.in_water(x, at):
 			s.box("concrete", Vector3(x, y - 1.35, at), Vector3(15.0, 1.1, 1.4), con, "xXyzZ", false, .7)

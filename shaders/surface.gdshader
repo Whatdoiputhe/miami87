@@ -12,8 +12,8 @@ uniform float glow_gain = 2.6;
 uniform float raw = 0.0;          // 1: the texture carries its own colours
 uniform float mirror = 0.0;       // how much sky a polished surface shows
 uniform float moves = 0.0;        // 1: rides on something, so no world-anchored dirt
-instance uniform float power = 1.0;  // room lighting: tubes and lamps go dark with it
-instance uniform float dent = 0.0;     // bent bodywork, worst at the nose
+uniform float power = 1.0;  // room lighting: tubes and lamps go dark with it
+uniform float dent = 0.0;     // bent bodywork, worst at the nose
 global uniform float wetness;
 global uniform float day;
 global uniform vec4 sky_tint : source_color;

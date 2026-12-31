@@ -1,7 +1,7 @@
 shader_type spatial;
 // All four wheels in one mesh. UV2 = hub (z, y), UV.x = hub x. They roll, and the front pair steers.
-instance uniform float roll = 0.0;
-instance uniform float steer = 0.0;
+uniform float roll = 0.0;
+uniform float steer = 0.0;
 void vertex() {
 	vec3 hub = vec3(UV.x, UV2.y, UV2.x);
 	vec3 p = VERTEX - hub; float c = cos(roll); float s = sin(roll);

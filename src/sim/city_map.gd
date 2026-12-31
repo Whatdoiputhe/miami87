@@ -6,13 +6,14 @@ const AVENUES := CityData.AVENUES
 const STREETS := CityData.STREETS
 const STREET_W := 9.0
 const WALK := 3.5
-const NORTH := -142.0
-const SOUTH := 462.0
-const WEST := -1092.0
+const NORTH := -228.0   ## the mainland: the rail yard fence, the foot of the expressway, the airport fence
+const SOUTH := 548.0
+const WEST := -1171.0
+const BEACH_N := -121.0  ## the Beach: the canal, and the harbour cut
+const BEACH_S := 474.0
 const EAST := 164.0
 const BEACH_X := 106.0
 const WATER_X := 158.0
-const RUN := 280.0        ## how far cars go on past the last corner before they are somebody else's
 const DOOR := 1.0        ## width of an inner door
 
 var buildings: Array[Dictionary] = []
@@ -71,17 +72,16 @@ static func roads() -> Dictionary:
 	for a in AVENUES.size():
 		var on := []; for i in nodes.size(): if nodes[i].ave == a: on.append(i)
 		on.sort_custom(func(x: int, y: int) -> bool: return nodes[x].z < nodes[y].z)
-		for i in range(-1, on.size()):
-			var from: int = on[i] if i >= 0 else -1; var to: int = on[i + 1] if i + 1 < on.size() else -1
-			spans.append({"axis": 0, "line": AVENUES[a].x, "from": from, "to": to, "p": nodes[from].z if from >= 0 else AVENUES[a].z0 - RUN, "q": nodes[to].z if to >= 0 else AVENUES[a].z1 + RUN, "lanes": AVENUES[a].lanes, "speed": AVENUES[a].speed, "name": AVENUES[a].name})
-			if from >= 0 and to >= 0: star.connect_points(from, to)
+		for i in on.size() - 1:
+			var from: int = on[i]; var to: int = on[i + 1]
+			spans.append({"axis": 0, "line": AVENUES[a].x, "from": from, "to": to, "p": nodes[from].z, "q": nodes[to].z, "lanes": AVENUES[a].lanes, "speed": AVENUES[a].speed, "name": AVENUES[a].name})
+			star.connect_points(from, to)
 	for s in STREETS:
 		var on := crossed(s)
-		for i in range(-1, on.size() - 1):
-			if i < 0 and s.x0 > -1080.0: continue
-			var from: int = node.call(on[i], s.z) if i >= 0 else -1; var to: int = node.call(on[i + 1], s.z)
-			spans.append({"axis": 1, "line": s.z, "from": from, "to": to, "p": nodes[from].x if from >= 0 else s.x0 - RUN, "q": nodes[to].x, "lanes": 1, "speed": 15.0 if s.has("bridge") else 9.0, "name": s.name})
-			if from >= 0: star.connect_points(from, to)
+		for i in on.size() - 1:
+			var from: int = node.call(on[i], s.z); var to: int = node.call(on[i + 1], s.z)
+			spans.append({"axis": 1, "line": s.z, "from": from, "to": to, "p": nodes[from].x, "q": nodes[to].x, "lanes": 1, "speed": 15.0 if s.has("bridge") else 9.0, "name": s.name})
+			star.connect_points(from, to)
 	_roads = {"nodes": nodes, "spans": spans, "star": star}
 	return _roads
 
@@ -142,7 +142,7 @@ static func water_by(p: Vector3, reach := 3.4) -> Vector3:
 
 ## Where the current leaves something: along the same shore, a little way up or down.
 static func ashore(p: Vector3, along: float) -> Vector3:
-	if p.x > 60.0: return Vector3(WATER_X - 3.0, 0, clampf(p.z + along, 0, 330))
+	if p.x > 60.0: return Vector3(WATER_X - 3.0, 0, clampf(p.z + along, BEACH_N + 20.0, BEACH_S - 20.0))
 	var river := p.x < CityData.SHORE_W + 6.0
 	for tries in 6:
 		var o := (Vector3(p.x + along, 0, p.z) if river else Vector3(p.x, 0, p.z + along)) if tries < 5 else p; along *= .5
@@ -155,23 +155,26 @@ static func ashore(p: Vector3, along: float) -> Vector3:
 static func kind_at(x: float, z: float) -> String:
 	if x > 2000.0: return "lot"
 	for a in AVENUES:
-		if absf(x - a.x) < a.w * .5 and z > a.z0 - 40.0 and z < a.z1 + 40.0: return "bridge" if in_water(x, z) else "road"
-		if absf(x - a.x) < a.w * .5 + WALK and z > a.z0 - 40.0 and z < a.z1 + 40.0 and in_water(x, z): return "span"
+		if absf(x - a.x) < a.w * .5 and z > a.z0 and z < a.z1: return "bridge" if in_water(x, z) else "road"
+		if absf(x - a.x) < a.w * .5 + WALK and z > a.z0 and z < a.z1 and in_water(x, z): return "span"
 	for s in STREETS:
-		if x > s.x0 - (30.0 if s.x0 < -1080.0 else 0.0) and x < s.x1:
+		if x > s.x0 and x < s.x1:
 			if absf(z - s.z) < STREET_W * .5: return "bridge" if in_water(x, z) else "road"
 			if absf(z - s.z) < STREET_W * .5 + WALK and in_water(x, z): return "span"
 	if in_water(x, z): return "water"
+	if x < -520.0 and (z < NORTH or z > SOUTH or x < WEST): return "yard" if z < NORTH else "verge"
+	if x > -396.0 and z > 448.0 and x < 106.0: return "walk" if absf(z - 471.0) < 2.0 or absf(x - 96.0) < 1.6 or absf(x + 75.0) < 1.6 else "grass"  # the park at the point
 	if x > 106.0: return "sand"
 	if x > 89.0: return "walk" if absf(x - 96.0) < 1.6 else "grass"
 	for i in CityData.ALLEYS.size():
 		var l: Dictionary = CityData.ALLEYS[i]
 		if absf(x - l.x) < LANE and z > l.z0 and z < l.z1: return "alley"
+	for l: Dictionary in CityData.CROSS: if absf(z - l.z) < LANE and x > l.x0 and x < l.x1: return "alley"
 	if absf(x - CityData.RAIL_X) < 11.0: return "dirt"
 	if x > -682.0 + 3.5 and x < -640.0 and z < 236.0: return "walk" if absf(x + 661.0) < 1.6 or x > -646.0 else "grass"
 	if z > 228.0 and z < 241.0 and x < -640.0: return "quay"
-	for a in AVENUES: if absf(x - a.x) < a.w * .5 + WALK: return "walk"
-	for s in STREETS: if absf(z - s.z) < STREET_W * .5 + WALK and x > s.x0 - 30.0 and x < s.x1 + 6.0: return "walk"
+	for a in AVENUES: if absf(x - a.x) < a.w * .5 + WALK and z > a.z0 - WALK and z < a.z1 + WALK: return "walk"
+	for s in STREETS: if absf(z - s.z) < STREET_W * .5 + WALK and x > s.x0 - 10.5 and x < s.x1 + 6.0: return "walk"
 	return "lot"
 
 ## --- buildings ---
@@ -301,6 +304,7 @@ func _lot(road: Dictionary, along: bool, side: float, a: float, z: float, lot: A
 	var mid := (a + z) * .5; var line: float = (road.x + side * (road.w * .5 + WALK)) if along else (road.z + side * (STREET_W * .5 + WALK))
 	var width: float = minf(z - a, home.w) if home else z - a; var lane := false
 	if along: for l: Dictionary in CityData.ALLEYS: if mid > l.z0 and mid < l.z1 and (l.x - line) * side > 0.0 and absf(l.x - line) < 60.0: deep = absf(l.x - line) - LANE; lane = true  # back to the alley
+	if not along: for l: Dictionary in CityData.CROSS: if mid > l.x0 and mid < l.x1 and (l.z - line) * side > 0.0 and absf(l.z - line) < 60.0: deep = absf(l.z - line) - LANE; lane = true
 	var setback: float = home.set if home else 2.6 if ocean else 5.0 if lot[1] in ["church"] else 13.0 if lot[1] == "gas" else 6.0 if lot[1] in ["garage", "bank"] and lot[2] < 12 else 0.0
 	if ocean and home: setback = 2.6
 	var depth: float = minf(deep - setback, home.d) if home else minf(deep - setback, 15.4 if lot[1] == "gas" else 27.0 if lot[1] == "church" or not lane else deep - setback - [.05, 3.8, .05, .05, 5.2][id % 5])
@@ -427,6 +431,7 @@ func _make_graph() -> void:
 				for e: float in [-1.0, 1.0]:
 					zs.append(s.z + e * half)
 					_join(Vector2(av.x - av.w * .5 - WALK * .5, s.z + e * half), Vector2(av.x + av.w * .5 + WALK * .5, s.z + e * half))
+			for l: Dictionary in CityData.CROSS: if av.x > l.x0 - .5 and av.x < l.x1 + .5: zs.append(l.z)
 			for p: Vector3 in fronts.get(av.name, []): if absf(p.x - x) < .3: zs.append(p.z)
 			zs.sort()
 			for i in zs.size() - 1: _join(Vector2(x, zs[i]), Vector2(x, zs[i + 1]))
@@ -437,7 +442,7 @@ func _make_graph() -> void:
 			for k in range(-1, on.size()):
 				var l: float = AVENUES[on[k]].x + AVENUES[on[k]].w * .5 + WALK * .5 if k >= 0 else s.x0 + 5.0
 				var r: float = AVENUES[on[k + 1]].x - AVENUES[on[k + 1]].w * .5 - WALK * .5 if k + 1 < on.size() else s.x1
-				if k < 0 and s.x0 > -1080.0 or k + 1 >= on.size(): continue
+				if k < 0 or k + 1 >= on.size(): continue
 				var xs := [l, r]
 				for a: Dictionary in CityData.ALLEYS: if a.x > l and a.x < r and s.z >= a.z0 and s.z <= a.z1: xs.append(a.x)
 				for p: Vector3 in fronts.get(s.name, []): if absf(p.z - z) < .3 and p.x > l and p.x < r: xs.append(p.x)
@@ -451,21 +456,24 @@ func _make_graph() -> void:
 		for i in zs.size() - 1:
 			var z0: float = zs[i] + half; var z1: float = zs[i + 1] - half
 			_chain([Vector2(a.x, z0), Vector2(a.x, (z0 + z1) * .5), Vector2(a.x, z1)])
-	for i in 12:  # park path and beach
-		var z := i * 30.0; var n := minf(z + 30.0, 350.0)
+	for l: Dictionary in CityData.CROSS:
+		var on := crossed(l)
+		for i in on.size() - 1: var a: Dictionary = AVENUES[on[i]]; var z: Dictionary = AVENUES[on[i + 1]]; var l0: float = a.x + a.w * .5 + WALK * .5; var r0: float = z.x - z.w * .5 - WALK * .5; _chain([Vector2(l0, l.z), Vector2((l0 + r0) * .5, l.z), Vector2(r0, l.z)])
+	for i in range(-4, 16):  # park path and beach
+		var z := i * 30.0; var n := minf(z + 30.0, 471.0)
 		_join(Vector2(96, z), Vector2(96, n)); _join(Vector2(96, z), Vector2(118, z)); _join(Vector2(118, z), Vector2(118, n))
-	for s in STREETS.slice(0, 4):
+	for s in STREETS: if s.x1 > 60.0:
 		for e: float in [-1.0, 1.0]: _join(Vector2(80 + 5 + WALK * .5, s.z + e * half), Vector2(96, roundf((s.z + e * half) / 30.0) * 30.0))
 	# Bayfront Park, and the quay along the river.
-	var path := []; for i in 8: path.append(Vector2(-661, -120.0 + i * 50.0))
+	var path := [Vector2(-661, -215.0), Vector2(-661, -170.0)]; for i in 8: path.append(Vector2(-661, -120.0 + i * 50.0))
 	_chain(path); var bx := -690.0 + 7.0 + WALK * .5
-	for i in [1, 4, 6]: _join(path[i], Vector2(-644, path[i].y))
-	for i: int in [0, 2, 3, 5, 7]:
+	for i in [3, 6, 8]: _join(path[i], Vector2(-644, path[i].y))
+	for i: int in [0, 2, 4, 5, 7, 9]:
 		var best := Vector2.ZERO; for p in graph.get_point_ids(): var q := graph.get_point_position(p); if absf(q.x - bx) < .3 and absf(q.y - path[i].y) < absf(best.y - path[i].y) + (1e6 if best == Vector2.ZERO else 0.0): best = q
 		_join(path[i], best)
-	var quay := []; for x: float in [-1056.0 - 1.3, -1000.0, -941.0 - 1.75, -927.25, -868.0, -806.0 - 1.75, -792.25, -745.0, -697.0 - 1.75]: quay.append(Vector2(x, 234.0))
+	var quay := []; for x: float in [-1154.75, -1106.0, -1056.0 - 1.3, -1000.0, -941.0 - 1.75, -927.25, -868.0, -806.0 - 1.75, -792.25, -745.0, -697.0 - 1.75]: quay.append(Vector2(x, 234.0))
 	_chain(quay)
-	for i: int in [2, 3, 5, 6, 8]: _join(quay[i], Vector2(quay[i].x, 226.25))
+	for i: int in [0, 4, 5, 7, 8, 10]: _join(quay[i], Vector2(quay[i].x, 226.25))
 	for id: int in graph.get_point_ids():
 		for o: int in graph.get_point_connections(id):
 			if o < id: continue
@@ -640,14 +648,14 @@ func _lamp(p: Vector3) -> void:
 
 func _make_furniture() -> void:
 	for k in AVENUES.size():
-		var a: Dictionary = AVENUES[k]; var n := int((a.z1 - a.z0) / 28.6) if k > 2 else 12
+		var a: Dictionary = AVENUES[k]; var n := int((a.z1 - a.z0) / 28.6)
 		for i in n:
-			var side := 1.0 if i % 2 == 0 else -1.0; var z: float = (16.0 if k < 5 else a.z0 + 16.0) + i * 28.6
+			var side := 1.0 if i % 2 == 0 else -1.0; var z: float = a.z0 + (17.9 if k < 5 else 16.0) + i * 28.6
 			if in_water(a.x, z, 4.0) or z > a.z1 - 8.0: continue
 			for go in 14: if kind_at(a.x + side * (a.w * .5 + .55), z) == "road": z += 1.0  # not in the middle of the cross street
-			props.append([["trash", "news", "hydrant", "trash"][i % 4] if k not in [3, 7, 8] else ["mailbox", "hydrant", "trash", "news"][i % 4], off_path(Vector3(a.x + side * (a.w * .5 + .55), 0, z)), -side * PI * .5])
+			props.append([["trash", "news", "hydrant", "trash"][i % 4] if k not in [3, 7, 8, 9] else ["mailbox", "hydrant", "trash", "news"][i % 4], off_path(Vector3(a.x + side * (a.w * .5 + .55), 0, z)), -side * PI * .5])
 	for av in AVENUES:
-		var z: float = av.z0 + 12.0; var k := 0; var every := 19.0 if av.name not in ["Euclid Ave", "7th Ave", "12th Ave"] else 27.0  # some streets are lit better than others
+		var z: float = av.z0 + 12.0; var k := 0; var every := 19.0 if av.name not in ["Euclid Ave", "7th Ave", "12th Ave", "17th Ave"] else 27.0  # some streets are lit better than others
 		while z < av.z1 - 6.0:
 			var near := false
 			for s in STREETS: if absf(s.z - z) < 5.5 and av.x > s.x0 - 1.0 and av.x < s.x1 + 1.0: near = true
@@ -657,15 +665,15 @@ func _make_furniture() -> void:
 		var on := crossed(s)
 		for i in on.size() - 1:
 			var l: float = AVENUES[on[i]].x; var r: float = AVENUES[on[i + 1]].x; var n := int((r - l) / (34.0 if s.has("bridge") else 48.0))
-			if s.z < 340.0 and l > -140.0: _lamp(Vector3(alley_x(0 if l < -100.0 else 1) + 14.0, 7.2, s.z - STREET_W * .5 - .7)); continue
+			if s.z > -10.0 and s.z < 340.0 and l > -140.0: _lamp(Vector3(alley_x(0 if l < -100.0 else 1) + 14.0, 7.2, s.z - STREET_W * .5 - .7)); continue
 			for q in n: _lamp(Vector3(lerpf(l, r, (q + 1.0) / (n + 1.0)), 7.2, s.z + (-1.0 if q % 2 == 0 else 1.0) * (STREET_W * .5 + .7)))
-	for i in 6: if kind_at(-657.0, -100.0 + i * 52.0) != "road": _lamp(Vector3(-657.0, 7.2, -100.0 + i * 52.0))
+	for i in range(-2, 6): if kind_at(-657.0, -100.0 + i * 52.0) != "road": _lamp(Vector3(-657.0, 7.2, -100.0 + i * 52.0))
 	for k in roads().nodes.size():  # a junction with signals has a light over it, though not always one that works
 		var j: Dictionary = roads().nodes[k]; if lamps.any(func(l: Vector3) -> bool: return Vector2(l.x - j.x, l.z - j.z).length() < 15.0): continue
 		if area_at(Vector3(j.x, 0, j.z)) == "Overtown" and k % 3 == 0: continue
 		_lamp(Vector3(j.x - j.w * .5 - .7, 7.2, j.z - STREET_W * .5 - 1.9))
 	for c: Array in [["Washington Ave", 0, 1.0], ["Washington Ave", 220, -1.0], ["Collins Ave", 0, 1.0], ["Collins Ave", 220, 1.0], ["Collins Ave", 330, -1.0], ["Ocean Drive", 110, -1.0], ["Ocean Drive", 220, -1.0], ["Euclid Ave", 110, 1.0], ["Alton Road", 0, 1.0], ["Alton Road", 220, 1.0],
-		["Biscayne Blvd", 0, -1.0], ["Biscayne Blvd", 110, -1.0], ["Miami Ave", 0, 1.0], ["Miami Ave", 110, -1.0], ["7th Ave", 0, 1.0], ["7th Ave", -110, -1.0], ["7th Ave", 330, 1.0], ["12th Ave", 0, 1.0], ["12th Ave", 330, 1.0], ["Miami Ave", 330, 1.0], ["12th Ave", 430, 1.0]]:
+		["Biscayne Blvd", 0, -1.0], ["Biscayne Blvd", 110, -1.0], ["Miami Ave", 0, 1.0], ["Miami Ave", 110, -1.0], ["7th Ave", 0, 1.0], ["7th Ave", -110, -1.0], ["7th Ave", 330, 1.0], ["12th Ave", 0, 1.0], ["12th Ave", 330, 1.0], ["Miami Ave", 330, 1.0], ["12th Ave", 430, 1.0], ["Collins Ave", -110, 1.0], ["Washington Ave", 440, 1.0], ["Alton Road", -110, 1.0], ["17th Ave", 0, 1.0], ["17th Ave", 330, 1.0], ["7th Ave", -220, 1.0], ["Miami Ave", 540, -1.0]]:
 		var av := ave(c[0]); payphones.append({"pos": off_path(Vector3(av.x + c[2] * (av.w * .5 + .9), 0, c[1] + 9.6)), "b": -1})
 	for b in buildings:
 		for i: Dictionary in b.plan.items:
@@ -676,9 +684,9 @@ func _make_furniture() -> void:
 		while u < b.room - .5:
 			if b.doors.all(func(d: Dictionary) -> bool: return absf(d.u - u) > 1.5): leans.append({"pos": local(b, u, -.33), "f": CityMap.heading(b, 0.0), "b": b.id})
 			u += 1.15
-	for i in 14: benches.append({"pos": Vector3(93.4, 0, 14.0 + i * 24.0), "f": PI * -.5})
+	for i in 23: benches.append({"pos": Vector3(93.4, 0, -100.0 + i * 24.0), "f": PI * -.5})
 	for i in 9: benches.append({"pos": Vector3(-658.4, 0, -110.0 + i * 38.0 + (3.4 if i == 5 else 0.0)), "f": PI * -.5})
-	for s: Array in [["Washington Ave", 60, 1.0], ["Collins Ave", 170, -1.0], ["Alton Road", 64, 1.0], ["Biscayne Blvd", 60, -1.0], ["Biscayne Blvd", 170, -1.0], ["Miami Ave", -50, -1.0], ["7th Ave", 50, 1.0], ["7th Ave", -60, -1.0], ["12th Ave", 160, 1.0], ["7th Ave", 400, 1.0], ["Miami Ave", 380, 1.0]]:
+	for s: Array in [["Washington Ave", 60, 1.0], ["Collins Ave", 170, -1.0], ["Alton Road", 64, 1.0], ["Biscayne Blvd", 60, -1.0], ["Biscayne Blvd", 170, -1.0], ["Miami Ave", -50, -1.0], ["7th Ave", 50, 1.0], ["7th Ave", -60, -1.0], ["12th Ave", 160, 1.0], ["7th Ave", 400, 1.0], ["Miami Ave", 380, 1.0], ["Collins Ave", -60, 1.0], ["Washington Ave", 400, 1.0], ["Alton Road", 410, 1.0], ["7th Ave", -160, 1.0], ["12th Ave", 490, 1.0]]:
 		var av := ave(s[0]); benches.append({"pos": Vector3(av.x + s[2] * (av.w * .5 + 2.9), 0, s[1]), "f": (.5 if s[2] > 0.0 else -.5) * PI, "bus": true})
 	for i in range(benches.size() - 1, -1, -1):
 		var q: Dictionary = benches[i]
@@ -687,9 +695,13 @@ func _make_furniture() -> void:
 			else: break
 		q.pos = off_path(q.pos, .8)
 	for i in 40: beach_spots.append(Vector3(122.0 + fmod(i * 7.3, 24.0), 0, 8.0 + i * 8.4))
+	for i in 16: beach_spots.append(Vector3(122.0 + fmod(i * 7.9, 24.0), 0, -100.0 + i * 8.0 if i < 12 else 360.0 + (i - 12) * 20.0))
 	for a in CityData.ALLEYS.size():
 		var l: Dictionary = CityData.ALLEYS[a]; var n := int((l.z1 - l.z0) / 110.0)
 		for s in n: for e in 2: dumpsters.append(Vector3(l.x + (2.2 if e == 0 else -2.2), 0, l.z0 + s * 110.0 + 30.0 + e * 46.0))
+	for l: Dictionary in CityData.CROSS:
+		var on := crossed(l)
+		for k in on.size() - 1: for e in 2: var x := lerpf(AVENUES[on[k]].x, AVENUES[on[k + 1]].x, .33 + e * .36); if absf(x - CityData.RAIL_X) > 13.0: dumpsters.append(Vector3(x, 0, l.z + (2.2 if e == 0 else -2.2)))
 	for i in 5: domino.append({"pos": Vector3(-914.0 + i * 5.2, 0, 300.0)})
 
 ## --- sight, light, walls ---

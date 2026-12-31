@@ -45,7 +45,7 @@ func _park() -> void:
 	for a in CityMap.AVENUES.size():
 		var av: Dictionary = CityMap.AVENUES[a]; if av.lanes > 1: continue
 		for e: float in [-1.0, 1.0]:
-			var z: float = maxf(av.z0 + 4.0, -20.0 if a < 5 else -200.0)
+			var z: float = av.z0 + 8.0
 			while z < av.z1 - 14.0:
 				z += 6.4
 				var bad: bool = r.randf() > .34 or a == 1 and e > 0 and absf(z - 72.0) < 9.0 or CityMap.in_water(av.x, z, 6.0)
@@ -57,7 +57,7 @@ func _park() -> void:
 			var av: Dictionary = CityMap.AVENUES[a]; if av.lanes > 1: continue
 			for row in 2: for k in 13:
 				var z: float = Beyond.PATCHES[p].rows[row][0] + 5.0 + k * 6.6
-				for e: float in [-1.0, 1.0]: if z < Beyond.PATCHES[p].rows[row][1] - 3.0 and absf(z - av.z0) > 6.0 and r.randf() < .36: parked.append([Vector3(av.x + e * (av.w * .5 - 1.1), 0, z), PI if e < 0 else 0.0, types[r.randi() % 7], r.randi() % 8])
+				for e: float in [-1.0, 1.0]: if z < Beyond.PATCHES[p].rows[row][1] - 3.0 and r.randf() < .36: parked.append([Vector3(av.x + e * (av.w * .5 - 1.1), 0, z), PI if e < 0 else 0.0, types[r.randi() % 7], r.randi() % 8])
 	for l: Dictionary in CityData.ALLEYS:
 		var z: float = l.z0 + 20.0
 		while z < l.z1 - 8.0:
@@ -87,8 +87,8 @@ func car(key: String, type: String, color: int, pos: Vector3, yaw: float, dt: fl
 	if not cars.has(key):
 		var m := CarArt.meshes(type, color)
 		var n := Node3D.new(); add_child(n)
-		var sprung := Node3D.new(); n.add_child(sprung); var wh := MeshInstance3D.new(); wh.mesh = m.wheels; wh.visibility_range_end = 120.0; n.add_child(wh)
-		var b := MeshInstance3D.new(); b.mesh = m.body; sprung.add_child(b); b.set_instance_shader_parameter("power", 0.0 if key[0] == "p" else 1.0); b.visibility_range_end = 230.0
+		var sprung := Node3D.new(); n.add_child(sprung); var wh := MeshInstance3D.new(); wh.mesh = m.wheels; Mats.own(wh); wh.visibility_range_end = 120.0; n.add_child(wh)
+		var b := MeshInstance3D.new(); b.mesh = m.body; sprung.add_child(b); Mats.power(b, 0.0 if key[0] == "p" else 1.0); b.visibility_range_end = 230.0
 		var k := MeshInstance3D.new(); k.mesh = m.brake; k.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; sprung.add_child(k)
 		var bl := []; for q: ArrayMesh in m.blink: var i := MeshInstance3D.new(); i.mesh = q; i.visible = false; i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; sprung.add_child(i); bl.append(i)
 		if key[0] in ["t", "u"]: var dr := MeshInstance3D.new(); dr.mesh = CarArt.driver(type, key.hash()); dr.visibility_range_end = 45.0; dr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; sprung.add_child(dr)
@@ -113,7 +113,7 @@ func car(key: String, type: String, color: int, pos: Vector3, yaw: float, dt: fl
 static func ride(c: Dictionary, dt: float, v: float, steer: float, side: float) -> void:
 	c.roll = fmod(c.roll - v * dt / .32, TAU); var acc := clampf((v - c.v) / dt, -9.0, 9.0); c.v = lerpf(c.v, v, 1.0 - exp(-10.0 * dt))
 	c.tilt = (c.tilt as Vector2).lerp(Vector2(acc * .0045, clampf(-side * .0055, -.05, .05)), 1.0 - exp(-5.0 * dt))
-	c.sprung.rotation = Vector3(c.tilt.x, 0, c.tilt.y); c.wheels.set_instance_shader_parameter("roll", c.roll); c.wheels.set_instance_shader_parameter("steer", steer)
+	c.sprung.rotation = Vector3(c.tilt.x, 0, c.tilt.y); Mats.put(c.wheels, "roll", c.roll); Mats.put(c.wheels, "steer", steer)
 
 func human(id: int) -> Human:
 	return people[id].h if people.has(id) else null

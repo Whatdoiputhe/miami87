@@ -4,6 +4,22 @@ class_name Mats
 const SCALE := {"rooftile": .45, "shingle": .55, "block": .62, "wallpaper": 1.3, "stripes": 1.0, "lino": .8, "plank": .75, "asphalt": .22, "concrete": .33, "plaster": .30, "tile": .55, "wood": .55, "carpet": .8, "grass": .35, "sand": .25, "brick": .8, "metal": .8, "ceiling": .5, "terrazzo": .7, "siding": .5, "bark": .9, "fabric": 1.2, "goods": 1.0, "label": .4}
 static var _made := {}
 
+## The same material with one thing set differently, shared by everything that wants it so. (Never "instance uniform":
+## many graphics cards only have room for 256 objects using one, and past that they read each other's.)
+static var _twins := {}
+static func twin(m: Material, what: String, v: float) -> Material:
+	if not (m is ShaderMaterial) or m.shader.resource_path.get_file() not in ["surface.gdshader", "lamp.gdshader"]: return m
+	var key := [m, what, v]; if not _twins.has(key): var t: ShaderMaterial = m.duplicate(); t.set_shader_parameter(what, v); _twins[key] = t
+	return _twins[key]
+static func power(n: MeshInstance3D, v: float) -> void:
+	for i in n.mesh.get_surface_count(): n.set_surface_override_material(i, null if v == 1.0 else twin(n.mesh.surface_get_material(i), "power", v))
+## Its own copies, for the few things that change all the time.
+static func own(n: MeshInstance3D) -> MeshInstance3D:
+	for i in n.mesh.get_surface_count(): var m := n.mesh.surface_get_material(i); if m: n.set_surface_override_material(i, m.duplicate())
+	return n
+static func put(n: MeshInstance3D, what: String, v: float) -> void:
+	for i in n.mesh.get_surface_count(): var m := n.get_surface_override_material(i) as ShaderMaterial; if m: m.set_shader_parameter(what, v)
+
 static func get_mat(key: String) -> Material:
 	if _made.has(key): return _made[key]
 	var m := ShaderMaterial.new()

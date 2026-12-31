@@ -148,7 +148,7 @@ func t_day() -> void:
 		if n.act == "away" and n.hidden: continue  # out of town
 		var at := CityMap.ground(n.pos)  # a floor of a tower counts as the sidewalk under it
 		if CityMap.aloft(n.pos) and s.map.building_at(n.pos) < 0: lost += 1
-		if not is_finite(at.x) or at.x < -1115 or at.x > 175 or at.z < -170 or at.z > 490 or n.place < 0 and not n.hidden and n.ride.is_empty() and CityMap.kind_at(n.pos.x, n.pos.z) == "water": lost += 1
+		if not is_finite(at.x) or at.x < CityMap.WEST - 2.0 or at.x > 175 or at.z < CityMap.NORTH - 2.0 or at.z > CityMap.SOUTH + 2.0 or n.place < 0 and not n.hidden and n.ride.is_empty() and CityMap.kind_at(n.pos.x, n.pos.z) == "water": lost += 1
 		if n.alarm != "" and n.alarm_t > 200: stuck += 1
 	ok("nobody left the map", lost == 0, lost); ok("nobody is stuck in alarm", stuck == 0, stuck)
 	ok("nobody phoned the police on a quiet day", s.stats.calls == 0, s.stats.calls)
@@ -348,6 +348,16 @@ func t_campaign() -> void:
 			var g := _campaign(500 + (part * 2 + k) * 7 + j, j == 0, 30)
 			print("CAMPAIGN %s day=%.1f linked=%d wrong=%d" % ["careless" if j == 0 else "careful", g[0], int(g[1]), g[2]])
 
+## Two cars overlapping on the ground, by a hand's width or more.
+static func touch(a: Dictionary, b: Dictionary) -> bool:
+	if a.pos.distance_squared_to(b.pos) > (a.len + b.len) * (a.len + b.len) * .3: return false
+	for q: Array in [[a, b], [b, a]]:
+		for ax in 2:
+			var h: float = q[0].heading; var u := Vector3(-sin(h), 0, -cos(h)) if ax == 0 else Vector3(cos(h), 0, -sin(h)); var reach := 0.0
+			for o: Dictionary in q: var f := Vector3(-sin(o.heading), 0, -cos(o.heading)); var s := Vector3(-f.z, 0, f.x); reach += absf(f.dot(u)) * o.len * .5 + absf(s.dot(u)) * .9
+			if absf((a.pos - b.pos).dot(u)) > reach - .12: return false
+	return true
+
 func t_traffic() -> void:
 	var t := Traffic.new(); t.setup(); var r := rng(2); t.target = 44; t.centre = Vector3(-60, 0, 160)
 	var hit := 0
@@ -358,6 +368,16 @@ func t_traffic() -> void:
 				for k in l.cars.size() - 1: if l.cars[k].s - l.cars[k + 1].s < 4.2 and l.cars[k].shift <= 0.0 and l.cars[k + 1].shift <= 0.0: hit += 1
 	ok("no car stuck at a junction", t.worst_wait < 90.0, "longest wait %.0f s, %d cars, %d spawned" % [t.worst_wait, t.cars.size(), t.next_id])
 	ok("cars do not overlap in lane", hit == 0, hit)
+	ok("every lane leads somewhere", t.lanes.all(func(l: Dictionary) -> bool: return not l.next.is_empty()))
+	var where := {}; var long := 0.0
+	for c: Vector3 in [Vector3(-20, 0, -60), Vector3(-300, 0, 400), Vector3(-700, 0, -190), Vector3(-1150, 0, 190), Vector3(-1040, 0, 500)]:  # the edges of the map
+		var e := Traffic.new(); e.setup(); e.target = 34; e.centre = c
+		for i in 5 * 60 * 30:
+			e.step(CitySim.TICK, r)
+			if i % 15 == 0:
+				for x in e.cars.size(): for y in x: if touch(e.cars[x], e.cars[y]): where[Vector3i(e.cars[x].pos)] = [e.cars[x].lane, e.cars[x].link, e.cars[y].lane, e.cars[y].link]
+		long = maxf(long, e.worst_wait)
+	ok("no two cars in one place at the edges", where.is_empty(), [where.size(), where.keys().slice(0, 6), where.values().slice(0, 6)]); ok("nobody stuck at the edges", long < 90.0, long)
 	# Ring road: a jam should appear on its own when crowded and not when sparse.
 	for n: int in [12, 46]:
 		var x := []; var v := []; var ring := 420.0; var q := rng(5)

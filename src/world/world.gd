@@ -13,8 +13,8 @@ var sun := DirectionalLight3D.new()
 var rooms: Array[Dictionary] = []    ## per building: {id, far, front, inside, doors, lights...}; most of it only exists near the player
 var doors: Array[Dictionary] = []    ## every door leaf standing right now
 var lamps: Array[OmniLight3D] = []
-var posts: Array[GeometryInstance3D] = []
 var _posts_on := true
+var _post_mesh: ArrayMesh; var _post_mats: Array[Material] = []
 var halos: Array[MeshInstance3D] = []
 var signals: Array = []
 var rain: GPUParticles3D
@@ -50,13 +50,18 @@ func build(sim_: CitySim) -> void:
 		while not WorkerThreadPool.is_group_task_completed(_group): await get_tree().process_frame
 		WorkerThreadPool.wait_for_group_task_completion(_group); _group = -1
 		for i in squares.size():
-			var q := squares[i]; var key := Vector2i(roundi((q.position.x + 1112.0) / StreetArt.SQ), roundi((q.position.y + 178.0) / StreetArt.SQ))
+			var q := squares[i]; var key := Vector2i(roundi((q.position.x - StreetArt.X0) / StreetArt.SQ), roundi((q.position.y - StreetArt.Z0) / StreetArt.SQ))
 			if not got[i].parts.is_empty(): _city.put.append([got[i].keep(), q.get_center(), 340.0, true])
 			if marks.has(key): _city.put.append([marks[key].keep(), q.get_center(), 150.0, false])
 		for s: Shape in StreetArt.sand() + StreetArt.shores() + StreetArt.highway(): _city.plain.append(s.keep())
+		_city.ends = []; for e: Array in Ends.all(): _city.ends.append([e[0].keep(), e[1]])
 	var flat: MeshInstance3D = _city.flat.node(); flat.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(flat)
 	for q: Array in _city.put: var n := _put(q[0], q[1], q[2]); if not q[3]: n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for s: Shape in _city.plain: add_child(s.node()); if not s.solids.is_empty(): add_child(s.body())
+	for s: Shape in _city.plain:
+		add_child(s.node()); if not s.solids.is_empty(): add_child(s.body())
+	for e: Array in _city.ends:
+		var n: MeshInstance3D = e[0].node(); n.visibility_range_end = e[1]; add_child(n)
+		if not e[0].solids.is_empty(): add_child(e[0].body())
 	_ground_body()
 	progress.emit(.2, "Raising the city")
 	await get_tree().process_frame
@@ -98,15 +103,15 @@ func _put(s: Shape, _c: Vector2, far: float) -> MeshInstance3D:
 
 func _ground_body() -> void:
 	var s := Shape.new()
-	s.solid(Vector3(-470, -1.0 - StreetArt.CURB * .5, 165), Vector3(1700, 2.0, 1000))
+	s.solid(Vector3(-470, -1.0 - StreetArt.CURB * .5, 165), Vector3(1700, 2.0, 1400))
 	add_child(s.body(8))  # only loose things (bodies, casings) use this; walkers use StreetArt.ground()
 	var w := Shape.new()
-	for q: Array in [[Vector3(CityMap.WEST - 1, 3, 160), Vector3(1, 8, 660)], [Vector3(164.5, 2, 165), Vector3(1, 8, 460)], [Vector3(-116, 3, BEACH_N - .5), Vector3(562, 8, 1)], [Vector3(-116, 3, BEACH_S + .5), Vector3(562, 8, 1)],
-		[Vector3(-868, 3, CityMap.NORTH - 1), Vector3(460, 8, 1)], [Vector3(-868, 3, CityMap.SOUTH + 1), Vector3(460, 8, 1)]]: w.solid(q[0], q[1])
+	for q: Array in [[Vector3(CityMap.WEST - 1, 3, 160), Vector3(1, 8, 790)], [Vector3(164.5, 2, 176), Vector3(1, 8, 600)], [Vector3(127, 3, BEACH_N - .5), Vector3(76, 8, 1)], [Vector3(127, 3, BEACH_S + .5), Vector3(76, 8, 1)],
+		[Vector3(-905, 3, CityMap.NORTH - 1), Vector3(534, 8, 1)], [Vector3(-905, 3, CityMap.SOUTH + 1), Vector3(534, 8, 1)]]: w.solid(q[0], q[1])
 	add_child(w.body())
 
-const BEACH_N := -46.0
-const BEACH_S := 376.0
+const BEACH_N := CityMap.BEACH_N
+const BEACH_S := CityMap.BEACH_S
 
 ## --- streaming: a building's front and rooms are made on worker threads as somebody comes near, and dropped behind them ---
 func settle(at: Vector3, tell := Callable()) -> void:
@@ -299,11 +304,12 @@ func _outdoors() -> void:
 	var r := RandomNumberGenerator.new(); r.seed = 87
 	var halo := ShaderMaterial.new(); halo.shader = preload("res://shaders/halo.gdshader")
 	var quad := QuadMesh.new(); quad.size = Vector2(3.4, 3.4); quad.material = halo
-	var lamp_mesh := StreetArt.lamp().mesh(); var solids := Shape.new()
+	var lamp_mesh := StreetArt.lamp().mesh(); _post_mesh = lamp_mesh; for i in lamp_mesh.get_surface_count(): _post_mats.append(lamp_mesh.surface_get_material(i))
+	var solids := Shape.new()
 	for at in map.lamps:
 		var p := map.off_path(at, .5); var q := CityMap.on_road(p); var toward := (Vector3(q.pos.x, 0, q.pos.z) - Vector3(p.x, 0, p.z)).normalized() if q.d < 14.0 else Vector3(1, 0, 0)
 		toward = Vector3(signf(toward.x), 0, 0) if absf(toward.x) > absf(toward.z) else Vector3(0, 0, signf(toward.z))
-		var n := MeshInstance3D.new(); n.mesh = lamp_mesh; n.position = Vector3(p.x, 0, p.z); n.rotation.y = atan2(-toward.z, toward.x); n.visibility_range_end = 190.0; add_child(n); posts.append(n)
+		var n := MeshInstance3D.new(); n.mesh = lamp_mesh; n.position = Vector3(p.x, 0, p.z); n.rotation.y = atan2(-toward.z, toward.x); n.visibility_range_end = 190.0; add_child(n)
 		solids.solid(Vector3(p.x, 1.5, p.z), Vector3(.24, 3, .24))
 		var l := OmniLight3D.new(); l.position = Vector3(p.x, 6.9, p.z) + toward * 1.75; l.light_color = Color(1.0, .60, .25); l.omni_range = 16.5; l.omni_attenuation = .75; l.light_cull_mask = 1; l.light_specular = 1.4; l.visible = false
 		l.distance_fade_enabled = true; l.distance_fade_begin = 75.0; l.distance_fade_length = 25.0; add_child(l); lamps.append(l)
@@ -322,8 +328,8 @@ func _outdoors() -> void:
 	var clear := func(p: Vector3, gap: float) -> bool:
 		for s in CityMap.STREETS: if p.x > s.x0 - 4.0 and p.x < s.x1 + 4.0 and absf(p.z - s.z) < gap: return false
 		return CityMap.kind_at(p.x, p.z) not in ["road", "bridge", "span", "water", "alley"] and map.building_at(p) < 0 and not map.blocks_door(p, 1.3)
-	var z := -18.0
-	while z < 352.0:
+	var z := -100.0
+	while z < 430.0:
 		var here := z
 		if clear.call(Vector3(70, 0, z), 9.0): spots[r.randi() % 5].append(Vector3(86.1, 0, here + r.randf_range(-1, 1)))
 		if r.randf() < .8: spots[r.randi() % 5].append(Vector3(r.randf_range(91, 93), 0, z + 5 + r.randf_range(-3, 3)))
@@ -331,18 +337,22 @@ func _outdoors() -> void:
 		z += 11.5
 	for k in CityMap.AVENUES.size():
 		var a: Dictionary = CityMap.AVENUES[k]; if k == 2: continue
-		var every: float = [27.5, 27.5, 0, 19.0, 21.0, 12.0, 33.0, 24.0, 22.0][k]; var at: float = a.z0 + 6.0
+		var every: float = [27.5, 27.5, 0, 19.0, 21.0, 12.0, 33.0, 24.0, 22.0, 23.0][k]; var at: float = a.z0 + 6.0
 		while at < a.z1:
 			for e: float in [-1.0, 1.0]:
-				var p := Vector3(a.x + e * (a.w * .5 + .75), 0, at + r.randf_range(-1.5, 1.5)); if r.randf() > [.7, .7, 0, .7, .75, .95, .3, .4, .55][k] or not clear.call(p, 13.0): continue
-				if k in [3, 7, 8] and r.randf() < .65 or k == 6: shade[r.randi() % 5].append(p)
+				var p := Vector3(a.x + e * (a.w * .5 + .75), 0, at + r.randf_range(-1.5, 1.5)); if r.randf() > [.7, .7, 0, .7, .75, .95, .3, .4, .55, .5][k] or not clear.call(p, 13.0): continue
+				if k in [3, 7, 8, 9] and r.randf() < .65 or k == 6: shade[r.randi() % 5].append(p)
 				else: spots[r.randi() % 5].append(p)
 			at += every
-	for k in 60:  # Bayfront Park, and the grass along the river
-		var p := Vector3(r.randf_range(-677, -645), 0, r.randf_range(-138, 225)); if absf(p.x + 661.0) < 3.0 or not clear.call(p, 7.0): continue
+	for k in 84:  # Bayfront Park, and the grass along the river
+		var p := Vector3(r.randf_range(-677, -645), 0, r.randf_range(-224, 225)); if absf(p.x + 661.0) < 3.0 or not clear.call(p, 7.0): continue
 		if r.randf() < .55: spots[r.randi() % 5].append(p)
 		else: shade[r.randi() % 5].append(p)
-	for k in 26: var p := Vector3(r.randf_range(-845, -650), 0, r.randf_range(286, 455)); if clear.call(p, 8.0) and CityMap.kind_at(p.x, p.z) == "lot": shade[r.randi() % 5].append(p)
+	for k in 64:  # the park at the point, clear of the tables
+		var p := Vector3(-384.0 + k * 7.5 + r.randf_range(-2, 2), 0, r.randf_range(450.5, 467.5)); if absf(fposmod(p.x + 330.0, 58.0) - 1.0) < 4.5 or absf(p.x + 330.0 - 58.0 * round((p.x + 330.0) / 58.0)) < 4.5 or CityMap.kind_at(p.x, p.z) != "grass" or not clear.call(p, 8.0): continue
+		if r.randf() < .6: spots[r.randi() % 5].append(p)
+		else: shade[r.randi() % 5].append(p)
+	for k in 32: var p := Vector3(r.randf_range(-845, -650), 0, r.randf_range(286, 540)); if clear.call(p, 8.0) and CityMap.kind_at(p.x, p.z) == "lot": shade[r.randi() % 5].append(p)
 	for k in 5:
 		var trunk: ArrayMesh = kinds[k].trunk.mesh(); var leaves: ArrayMesh = kinds[k].leaves.mesh()
 		for at: Vector3 in spots[k]:
@@ -362,6 +372,8 @@ func _outdoors() -> void:
 	for p: Dictionary in map.benches: place.call(bench, p.pos, p.f); if p.has("bus"): place.call(stop, p.pos + Vector3(0, 0, 2.2), p.f)
 	for p in map.dumpsters:
 		var near := 0; for i in CityData.ALLEYS.size(): if absf(p.x - CityMap.alley_x(i)) < absf(p.x - CityMap.alley_x(near)): near = i
+		var cross := CityData.CROSS.filter(func(l: Dictionary) -> bool: return absf(l.z - p.z) < 3.0 and p.x > l.x0 and p.x < l.x1)
+		if not cross.is_empty(): place.call(dump, p, 0.0 if p.z < cross[0].z else PI); continue
 		place.call(dump, p, PI * .5 if p.x < CityMap.alley_x(near) else -PI * .5)
 	for q: Array in map.props: place.call(props[q[0]], q[1], q[2])
 	for d: Dictionary in map.domino: place.call(table, d.pos, 0.0, 120.0)
@@ -381,14 +393,29 @@ func _outdoors() -> void:
 					wires.tube("label", pts, .014, Shape.tint("101010"), 3)
 			prev = p; at += 27.0
 		add_child(wires.node())
-	for i in range(0, 40, 3): place.call(umb, map.off_path(map.beach_spots[i] + Vector3(1.4, StreetArt.ground(map.beach_spots[i]), 0), .7), r.randf() * TAU)
+	for l: Dictionary in CityData.CROSS:
+		var prev := Vector3.INF; var at: float = l.x0 + 20.0; var wires := Shape.new()
+		while at < l.x1 - 10.0:
+			var p := Vector3(at, 0, l.z - 2.72)
+			for a in CityMap.AVENUES: if absf(p.x - a.x) < a.w * .5 + 5.0: p.x = a.x + a.w * .5 + 5.5
+			if absf(p.x - CityData.RAIL_X) < 12.0: p.x = CityData.RAIL_X + 13.0
+			if not clear.call(p, 7.0) and CityMap.kind_at(p.x, p.z) != "alley": at += 9.0; continue
+			place.call(pole, p, 0.0, 140.0)
+			if prev != Vector3.INF:
+				for e: float in [-1.0, 0.0, 1.0]:
+					var pts := []
+					for q in 7: var t := q / 6.0; pts.append(prev.lerp(p, t) + Vector3(0, 9.1 - 4.0 * t * (1.0 - t) * .9, e))
+					wires.tube("label", pts, .014, Shape.tint("101010"), 3)
+			prev = p; at = p.x + 27.0
+		add_child(wires.node())
+	for i in range(0, 56, 3): place.call(umb, map.off_path(map.beach_spots[i] + Vector3(1.4, StreetArt.ground(map.beach_spots[i]), 0), .7), r.randf() * TAU)
 	var junk := Clutter.layout(map, r); var made := {}
 	for q: Array in junk.items:
 		var key: String = q[0] + str(r.randi() % 2); if not made.has(key): made[key] = Clutter.item(q[0], r)
 		place.call(made[key], q[1], q[2], 70.0 if q[0] in ["weeds", "rubble"] else 130.0)
 	for q: Array in junk.lights:
 		var l := OmniLight3D.new(); l.position = q[0]; l.light_color = q[1]; l.omni_range = q[2]; l.light_cull_mask = 1; l.shadow_enabled = false; l.visible = false; l.set_meta("k", 3.0 if q[0].y > 3.0 else 2.2); add_child(l); underneath.append(l)
-	for i in 3: place.call(tower, Vector3(133, StreetArt.ground(Vector3(131, 0, 0)), 55 + i * 118.0), PI * .5, 200.0)
+	for i in 5: place.call(tower, Vector3(133, StreetArt.ground(Vector3(131, 0, 0)), -63 + i * 118.0), PI * .5, 200.0)
 	var nodes: Array = CityMap.roads().nodes
 	for i in nodes.size():
 		for e: float in [-1.0, 1.0]:
@@ -402,10 +429,10 @@ func _outdoors() -> void:
 				m.position = p + Vector3(4.4, 5.4 - k * .3, .16).rotated(Vector3.UP, yaw); add_child(m); bulbs.append(mat)
 			signals.append([i, 0, bulbs, -1])
 	# Low sea wall, boats, ocean and bay, and blocks of haze where the map ends.
-	var q := -30.0
-	while q < 366.0:
+	var q := -120.0
+	while q < 470.0:
 		var gap := false
-		for i in 12: if absf(q + 5.0 - i * 30.0) < 6.0: gap = true
+		for i in range(-4, 16): if absf(q + 5.0 - i * 30.0) < 6.0: gap = true
 		if not gap: var wall := Shape.new(); wall.box("concrete", Vector3(106, .27, q + 5.0), Vector3(.5, .7, 10.0), Shape.tint("c9bfa8"), "xXYzZ", true, .75); add_child(wall.node()); solids.solids.append_array(wall.solids)
 		q += 10.0
 	var fleet := []; for k in 6: fleet.append(StreetArt.boat(k % 3, r))
@@ -418,7 +445,7 @@ func _outdoors() -> void:
 		var dock := Shape.new(); var at := 122.0 + k * 25.2; dock.box("wood", Vector3(-409, -.12, at), Vector3(26, .14, 1.8), Shape.tint("8a7860")); for e in 6: dock.rod("bark", Vector3(-398.5 - e * 4.6, -2.4, at + .95), Vector3(-398.5 - e * 4.6, .6, at + .95), .13, .12, 7, Shape.tint("5a4a3c"))
 		add_child(dock.node())
 	add_child(solids.body())
-	for w: Array in [[Vector2(420, 2000), Vector3(366, -1.12, 165), 90, 130], [Vector2(244, 2200), Vector3(-518, -1.12, 200), 8, 60], [Vector2(1260, 40), Vector3(-1270, -1.12, 261), 40, 2]]:
+	for w: Array in [[Vector2(420, 2000), Vector3(366, -1.12, 165), 90, 130], [Vector2(244, 2200), Vector3(-518, -1.12, 200), 8, 60], [Vector2(600, 40), Vector3(-940, -1.12, 261), 40, 2], [Vector2(486, 26), Vector3(-153, -1.12, -134), 30, 2], [Vector2(556, 86), Vector3(-118, -1.12, 516), 40, 6]]:
 		var sea := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = w[0]; pm.subdivide_width = w[2]; pm.subdivide_depth = w[3]
 		var wm := ShaderMaterial.new(); wm.shader = preload("res://shaders/water.gdshader"); wm.set_shader_parameter("noise_tex", preload("res://assets/textures/noise.png")); pm.material = wm
 		sea.mesh = pm; sea.position = w[1]; sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(sea)
@@ -435,7 +462,7 @@ func _outdoors() -> void:
 		if _pool == null:
 			_pool = QuadMesh.new(); _pool.size = Vector2(19, 19); var pm := StandardMaterial3D.new(); pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; pm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD; pm.disable_fog = true
 			var tex := GradientTexture2D.new(); tex.fill = GradientTexture2D.FILL_RADIAL; tex.fill_from = Vector2(.5, .5); tex.fill_to = Vector2(1, .5); tex.width = 64; tex.height = 64; var g := Gradient.new(); g.set_color(0, Color(.30, .15, .05)); g.set_color(1, Color(0, 0, 0)); g.add_point(.45, Color(.12, .06, .02)); tex.gradient = g; pm.albedo_texture = tex; _pool.material = pm
-		var poles := Beyond.many(lamp_mesh, stand, 420.0); add_child(poles); posts.append(poles)
+		var poles := Beyond.many(lamp_mesh, stand, 420.0); add_child(poles)
 		for q_: Array in [[quad, glow], [_pool, pool]]: var a: Array[Transform3D] = []; a.assign(q_[1]); var n := Beyond.many(q_[0], a, 700.0); add_child(n); distant.append(n)
 
 var _pool: QuadMesh
@@ -560,7 +587,7 @@ func _room_lights(room: Dictionary, b: Dictionary, open: bool, h: float, d: floa
 		var on: bool
 		if q.unit >= 0: up[q.unit] = _awake(b, q.unit); on = not up[q.unit].is_empty() and (day < .75 or b.id % 3 == 0)
 		else: on = open or home
-		if q.lit != on: q.lit = on; q.mesh.set_instance_shader_parameter("power", 1.0 if on else .05)
+		if q.lit != on: q.lit = on; Mats.power(q.mesh, 1.0 if on else .05)
 	for i in room.lights.size():
 		var l: Dictionary = room.lights[i]; var o: OmniLight3D = l.o; var k: String = l.k; var on: bool = open or home and l.unit < 0
 		if l.unit >= 0:
@@ -632,7 +659,7 @@ func _light(dt: float) -> void:
 	var on := day < .34
 	if on != _posts_on:
 		_posts_on = on
-		for q in posts: q.set_instance_shader_parameter("power", 1.0 if on else .04)
+		for i in _post_mats.size(): _post_mesh.surface_set_material(i, _post_mats[i] if on else Mats.twin(_post_mats[i], "power", .04))
 		for q in distant: q.visible = on
 	for i in range(_n % 4, lamps.size(), 4) if _n > 8 else range(lamps.size()):
 		var near := lamps[i].position.distance_squared_to(_eye) < 10000.0

@@ -62,8 +62,8 @@ func setup(s: CitySim, w: World, a: Actors) -> void:
 func paint_car() -> void:
 	for c in car.get_children(): if c != lamp: c.queue_free()
 	_car_art = CarArt.meshes("coupe", st.car_color)
-	sprung = Node3D.new(); car.add_child(sprung); var wh := MeshInstance3D.new(); wh.mesh = _car_art.wheels; car.add_child(wh)
-	var b := MeshInstance3D.new(); b.mesh = _car_art.body; sprung.add_child(b); _ride = {"sprung": sprung, "wheels": wh, "roll": 0.0, "v": 0.0, "tilt": Vector2.ZERO, "body": b}; b.set_instance_shader_parameter("power", 0.0); b.set_instance_shader_parameter("dent", st.car_damage)
+	sprung = Node3D.new(); car.add_child(sprung); var wh := MeshInstance3D.new(); wh.mesh = _car_art.wheels; Mats.own(wh); car.add_child(wh)
+	var b := MeshInstance3D.new(); b.mesh = _car_art.body; sprung.add_child(b); _ride = {"sprung": sprung, "wheels": wh, "roll": 0.0, "v": 0.0, "tilt": Vector2.ZERO, "body": b}; Mats.own(b); Mats.put(b, "power", 0.0); Mats.put(b, "dent", st.car_damage)
 	var k := MeshInstance3D.new(); k.mesh = _car_art.brake; k.name = "Brake"; k.visible = false; sprung.add_child(k); _brake = k
 	wheel_node = MeshInstance3D.new(); wheel_node.mesh = CarArt.steering(); wheel_node.position = _car_art.wheel; wheel_node.rotation.x = -.45; sprung.add_child(wheel_node)
 	_needles = []
@@ -245,7 +245,7 @@ func leave_car() -> bool:
 	for s: float in [-1.0, 1.0]:
 		var side := car.global_basis.x * s
 		if space.intersect_ray(PhysicsRayQueryParameters3D.create(car.position + Vector3(0, .8, 0), car.position + Vector3(0, .8, 0) + side * 1.9, 1)).is_empty():
-			driving = false; st.inside_car = false; car_v = 0.0; _shape.disabled = false; car_on = false; lamp.visible = false; _brake.visible = false; _ride.body.set_instance_shader_parameter("power", 0.0)
+			driving = false; st.inside_car = false; car_v = 0.0; _shape.disabled = false; car_on = false; lamp.visible = false; _brake.visible = false; Mats.put(_ride.body, "power", 0.0)
 			(car.get_node("Hull") as StaticBody3D).collision_layer = 1
 			position = car.position + side * 1.5; position.y = StreetArt.ground(position); st.pos = Vector3(position.x, 0, position.z); velocity = Vector3.ZERO; human.rotation.y = car.rotation.y; st.speed = 0.0
 			Sound.at("car_door", car.position, -2.0)
@@ -313,9 +313,9 @@ func _drive(dt: float) -> void:
 	_brake.visible = brk > .1 and car_v > .3 or hand
 	lamp.visible = sim.clock.daylight() < .4
 	wheel_node.rotation.z = car_steer * 3.2; Actors.ride(_ride, dt, car_v, car_steer, car_v * car_v / 2.6 * tan(car_steer))
-	_ride.body.set_instance_shader_parameter("power", 1.0)
+	Mats.put(_ride.body, "power", 1.0)
 	_needles[0].rotation.z = lerpf(PI * 1.2, -PI * .2, clampf(absf(car_v) * 2.237 / 80.0, 0.0, 1.0)); _needles[1].rotation.z = lerpf(PI * 1.2, -PI * .2, st.gas)
-	_ride.body.set_instance_shader_parameter("dent", st.car_damage)
+	Mats.put(_ride.body, "dent", st.car_damage)
 	_vent -= dt
 	if _vent <= 0.0:
 		_vent = .28

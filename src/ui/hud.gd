@@ -296,16 +296,16 @@ class StreetMap extends Control:
 		var f := get_theme_default_font(); var ink := Color("4a4034"); var sea := Color("9dbfc4"); var road := Color("fbf6e4"); var land := Color("e4d9b6"); var green := Color("b4c594"); var edge := Color("b9ab84"); var N := CityMap.NORTH; var S := CityMap.SOUTH; var W := CityMap.WEST
 		k = minf(size.x / (175.0 - W), (size.y - TOP - FOOT) / (S - N)); off = Vector2((size.x - (175.0 - W) * k) * .5, TOP + (size.y - TOP - FOOT - (S - N) * k) * .5)
 		_r(W, N, 175, S, land)
-		_r(-640, N, -396, S, sea); _r(W, 241, -640, 281, sea); _r(158, N, 175, S, sea); _r(-396, N, 158, -40, sea); _r(-396, 372, 158, S, sea)
+		_r(-640, N, -396, S, sea); _r(W, 241, -640, 281, sea); _r(158, N, 175, S, sea); _r(-396, N, 158, -146, Color(land, .8)); _r(-396, -146, 90, -121, sea); _r(-396, 474, 158, S, sea)
 		for i in 70: var y := lerpf(N, S, hash(i * 7) % 997 / 997.0); var x := lerpf(-632, -418, hash(i * 31 + 5) % 991 / 991.0); draw_line(_p(x, y), _p(x + 14, y), Color("86acb2"), 1.0)
-		_r(106, -40, 158, 372, Color("efe2b4")); _r(89, -40, 106, 372, green); _r(-682, N, -640, 236, green)
+		_r(106, N, 158, 474, Color("efe2b4")); _r(89, -121, 106, 474, green); _r(-396, 448, 106, 474, green); _r(-682, N, -640, 236, green)
 		var known := {"police": "Beach Police", "hotel": "", "depot": "Bus Depot", "church": "", "bank": "", "clinic": "Clinic", "gas": "Gas", "gym": "", "office": ""}
 		for b in sim.map.buildings:
 			if b.has("tower") or b.has("on"): continue
 			var q := _p(b.rect.position.x, b.rect.position.y); draw_rect(Rect2(q, _p(b.rect.end.x, b.rect.end.y) - q), Color("a88a6a") if b.kind in ["police", "church", "depot", "clinic"] else Color("c9b893") if known.has(b.kind) else Color("d3c69f") if b.kind != "apts" else Color("dccfa9"))
 		for pass_ in 2:
 			for s in CityMap.STREETS: draw_line(_p(s.x0, s.z), _p(s.x1, s.z), edge if pass_ == 0 else road, 7.5 if pass_ == 0 else 5.5)
-			for a in CityMap.AVENUES: draw_line(_p(a.x, a.z0 - 12), _p(a.x, a.z1 + 12), edge if pass_ == 0 else Color("f3dc9a") if a.lanes > 1 else road, (12.0 if a.lanes > 1 else 7.5) - pass_ * 2.0)
+			for a in CityMap.AVENUES: draw_line(_p(a.x, a.z0), _p(a.x, a.z1), edge if pass_ == 0 else Color("f3dc9a") if a.lanes > 1 else road, (12.0 if a.lanes > 1 else 7.5) - pass_ * 2.0)
 		var rx := CityData.RAIL_X; draw_line(_p(rx, N), _p(rx, S), Color("8f8672"), 9.0); draw_line(_p(rx, N), _p(rx, S), Color("e9a45e"), 6.0); draw_line(_p(rx, N), _p(rx, S), Color("8f8672"), 1.0)
 		var last := -1e9; var row := 0
 		for s: Array in _sorted(CityMap.AVENUES): 

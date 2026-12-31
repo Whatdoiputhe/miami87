@@ -1,8 +1,8 @@
 shader_type spatial;
 global uniform float day;
 uniform float gain = 2.0;
-instance uniform float power = 1.0;
-instance uniform float dent = 0.0;
+uniform float power = 1.0;
+uniform float dent = 0.0;
 varying flat float dead;
 void vertex() {
 	dead = step(.5, dent) * step(VERTEX.x, 0.0) * step(VERTEX.z, 0.0);

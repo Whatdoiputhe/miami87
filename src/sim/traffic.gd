@@ -41,9 +41,9 @@ func setup() -> void:
 			var x0: float = s.p + (r.nodes[s.from].w * .5 + 4.6 if s.from >= 0 else 0.0); var x1: float = s.q - r.nodes[s.to].w * .5 - 4.6
 			add.call(Vector3(x0, 0, s.line + 2.2), Vector3(x1, 0, s.line + 2.2), s.from, s.to, 1, 1, s.speed, false)
 			add.call(Vector3(x1, 0, s.line - 2.2), Vector3(x0, 0, s.line - 2.2), s.to, s.from, 1, -1, s.speed, false)
-	for i in lanes.size():
-		var l: Dictionary = lanes[i]
-		if l.node < 0: continue
+	for go in lanes.size() * 2:  # the second time round, for a lane left with no way out where its avenue stops at a corner
+		var i := go % lanes.size(); var l: Dictionary = lanes[i]; var strict := go < lanes.size()
+		if l.node < 0 or not strict and not l.next.is_empty(): continue
 		for j: int in by_from[l.node]:
 			var m: Dictionary = lanes[j]
 			var d0: Vector3 = (l.b - l.a).normalized(); var d1: Vector3 = (m.b - m.a).normalized()
@@ -53,8 +53,8 @@ func setup() -> void:
 			if dot < .5: kind = "right" if d0.cross(d1).y < 0.0 else "left"
 			var lateral: Vector3 = m.a - l.b
 			if kind == "straight" and absf(lateral.dot(Vector3(d0.z, 0, -d0.x))) > 1.0: continue
-			if l.sib >= 0 and ((kind == "left" and l.outer) or (kind == "right" and not l.outer)): continue  # inner lane turns left, outer lane right
-			if kind != "straight" and m.sib >= 0 and (kind == "left") == m.outer: continue
+			if strict and l.sib >= 0 and ((kind == "left" and l.outer) or (kind == "right" and not l.outer)): continue  # inner lane turns left, outer lane right
+			if kind != "straight" and m.sib >= 0 and (m.outer != l.outer if not strict and l.sib >= 0 else (kind == "left") == m.outer): continue
 			var mid: Vector3 = l.b + d0 * absf(lateral.dot(d0)) if kind != "straight" else (l.b + m.a) * .5
 			var length := 0.0; var prev: Vector3 = l.b
 			for t in 10:
@@ -136,6 +136,11 @@ func may_enter(c: Dictionary) -> bool:
 	var to: Dictionary = lanes[k.to]
 	if not to.cars.is_empty() and to.cars[-1].s - to.cars[-1].len * .5 < 2.8 + c.len * .5: return false
 	if k.cars.size() * 7.0 + 7.0 > k.len + 7.0: return false
+	if l.sib >= 0:  # both lanes turn into the one road here: like a zip, whoever is nearer first
+		var left: float = l.len - c.s
+		for o: Dictionary in lanes[l.sib].cars:
+			var off: float = lanes[l.sib].len - o.s
+			if off < 45.0 and o.choice >= 0 and links[o.choice].to == k.to and (off < left or off == left and o.id < c.id): return false
 	for j: int in at_node[k.node]:  # cars already crossing our path
 		var o: Dictionary = links[j]
 		if j == c.choice or o.from == c.lane or o.cars.is_empty(): continue

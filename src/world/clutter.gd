@@ -94,7 +94,7 @@ static func layout(map: CityMap, r: RandomNumberGenerator) -> Dictionary:
 		if not CityMap.in_water(CityData.RAIL_X, z): lights.append([Vector3(CityData.RAIL_X, 5.4, z), Color(1.0, .66, .34), 15.0])
 		z += 30.0
 	for k in 700:  # the edges of things, and lots waiting for somebody to build
-		var p := Vector3(r.randf_range(CityMap.WEST + 3.0, -650.0), 0, r.randf_range(CityMap.NORTH + 4.0, CityMap.SOUTH - 4.0)) if k % 5 < 4 else Vector3(r.randf_range(-390.0, 100.0), 0, r.randf_range(-22.0, 352.0)); var kind := CityMap.kind_at(p.x, p.z)
+		var p := Vector3(r.randf_range(CityMap.WEST + 3.0, -650.0), 0, r.randf_range(CityMap.NORTH + 4.0, CityMap.SOUTH - 4.0)) if k % 5 < 4 else Vector3(r.randf_range(-390.0, 100.0), 0, r.randf_range(-100.0, 440.0)); var kind := CityMap.kind_at(p.x, p.z)
 		if kind not in ["lot", "grass", "dirt"] or not free_.call(p, 1.2): continue
 		if CityMap.kind_at(p.x + 2.6, p.z) in ["walk", "road"] or CityMap.kind_at(p.x - 2.6, p.z) in ["walk", "road"] or CityMap.kind_at(p.x, p.z + 2.6) in ["walk", "road"] or CityMap.kind_at(p.x, p.z - 2.6) in ["walk", "road"]: continue
 		var poor := kind != "grass" and CityMap.area_at(p) in ["Overtown", "Little Havana", "the River", "Downtown"]; if not poor and k % 3: continue

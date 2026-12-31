@@ -398,7 +398,7 @@ func go_to(to: Vector3, limit := 9000) -> bool:
 		if i > path.size() - 4 and Vector2(to.x - p.st.pos.x, to.z - p.st.pos.z).length() < 1.1 and absf(to.y - p.st.pos.y) < .5: i = path.size(); break
 		if Vector2(d.x, d.z).length() < (.15 if tight else .8 if i == path.size() - 1 else .2 if g.sim.map.building_at(p.st.pos) >= 0 else .8) and absf(d.y) < .7: i += 1; continue
 		p.yaw = atan2(-d.x, -d.z)
-		if p.st.speed < .3 and t % 40 == 30: Input.action_press(["left", "right"][(t / 40) % 2])  # sidestep, as anyone would
+		if p.st.speed < .3 and t % 40 == 30 and not tight: Input.action_press(["left", "right"][(t / 40) % 2])  # sidestep, as anyone would
 		elif t % 40 == 20: Input.action_release("left"); Input.action_release("right")
 		if g.hud.busy(): g.hud._take(g.hud.options.size() - 1) if g.hud.options else g.hud.close()
 		var was := p.position; await get_tree().process_frame; t += 1

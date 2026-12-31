@@ -140,7 +140,7 @@ class Halftone extends Control:
 		draw_rect(Rect2(Vector2.ZERO, size), ink, false, 1.0)
 	func _where(ink: Color) -> void:
 		var P := func(x: float, z: float) -> Vector2: return Vector2((x - CityMap.WEST) / (175.0 - CityMap.WEST) * size.x, (z - CityMap.NORTH) / (CityMap.SOUTH - CityMap.NORTH) * size.y)
-		for q: Rect2 in [Rect2(-640, CityMap.NORTH, 244, 604), Rect2(CityMap.WEST, 241, 452, 40), Rect2(158, CityMap.NORTH, 17, 604), Rect2(-396, CityMap.NORTH, 571, 102), Rect2(-396, 372, 571, 90)]:
+		for q: Rect2 in [Rect2(-640, CityMap.NORTH, 244, 776), Rect2(CityMap.WEST, 241, 531, 40), Rect2(158, CityMap.NORTH, 17, 776), Rect2(-396, -146, 486, 25), Rect2(-396, 474, 571, 74)]:
 			var a: Vector2 = P.call(q.position.x, q.position.y); var b: Vector2 = P.call(q.end.x, q.end.y); var y := a.y; while y < b.y: draw_line(Vector2(a.x, y), Vector2(b.x, y), Color(ink, .35), 1.0); y += 3.0
 		for a in CityMap.AVENUES: draw_line(P.call(a.x, a.z0), P.call(a.x, a.z1), Color(ink, .4), 1.0)
 		for s in CityMap.STREETS: draw_line(P.call(s.x0, s.z), P.call(s.x1, s.z), Color(ink, .4), 1.0)

@@ -96,6 +96,7 @@ func _start() -> void:
 func resume() -> void:
 	var d := read_save()
 	if d.is_empty(): hud.note("The save could not be read."); title_menu(); return
+	if d.get("city", 0) != city_mark(): hud.note("That life was saved in an older version of the city. Its streets have changed, so it can't go on. Start a new life."); title_menu(); return
 	Sound.quiet(); hud.black_want = 1.0
 	await load_city(d.sim)
 	hints = d.hints; visit = d.visit; station = d.station; paper_unread = d.paper
@@ -104,13 +105,18 @@ func resume() -> void:
 func save_game(quiet := false) -> bool:
 	if sim == null or state != "play" and state != "scene": return false
 	if night: hud.note("Not in the middle of a shift."); return false
-	var d := {"v": 2, "sim": sim.save(), "hints": hints, "visit": visit, "station": station, "paper": paper_unread}
+	var d := {"v": 2, "city": city_mark(), "sim": sim.save(), "hints": hints, "visit": visit, "station": station, "paper": paper_unread}
 	var f := FileAccess.open(SAVE + ".new", FileAccess.WRITE)
 	if f == null: hud.note("Could not save: the disk refused."); return false
 	var raw := var_to_bytes(d); f.store_32(raw.size()); f.store_buffer(raw.compress(FileAccess.COMPRESSION_ZSTD)); f.close()
 	DirAccess.rename_absolute(ProjectSettings.globalize_path(SAVE + ".new"), ProjectSettings.globalize_path(SAVE))  # never leaves half a file behind
 	if not quiet: hud.note("Saved.")
 	return true
+
+## A save only fits the city it was made in: people live in numbered buildings.
+static func city_mark() -> int:
+	var o := PackedStringArray(); for b: Dictionary in CityMap.shared().buildings: o.append("%s %d %d" % [b.name, int(b.outside.x), int(b.outside.z)])
+	return hash("|".join(o))
 
 func read_save() -> Dictionary:
 	var f := FileAccess.open(SAVE, FileAccess.READ)
@@ -256,9 +262,9 @@ func _air(dt: float) -> void:
 	fx.flies(at, _rot)
 	if who >= 0 and _rot > .15 and _rot_at < 5.0 and not _smelt.has(who): _smelt[who] = true; hud.note(SMELL[who % 4 if sim.map.building_at(me) >= 0 else 1 + who % 3]); sim.player.stability = maxf(0.0, sim.player.stability - .02)
 
-## The city goes on; he does not. Said when he walks or drives at the edge of what he knows.
-const EDGE := {"up": ["Past here it's hotels, for people with luggage.", "Nobody up there works nights. Not with me."], "down": ["It's only the point down there. And the dogs.", "The street lights stop working after this. I like to know which ones work."],
-	"west": ["That's just more houses. It goes on like that to the swamp.", "I don't know anybody's hours out there."], "uptown": ["I don't know those streets. I'd have to learn them.", "Everything past here has a fence."], "bay": ["It's banks and boat people the rest of the way."]}
+## What he has to say about the canal, the harbour cut, the airport fence, the rail yard and the expressway when he is up against them.
+const EDGE := {"up": ["Both bridges have been up since July. Everybody drives round.", "The canal. You can hear the pumps from here."], "down": ["That's the cut. The ships come through here, close enough to read the names.", "End of the island. There's nothing after this but Cuba."],
+	"west": ["The airport. Somebody is always leaving.", "Barbed wire, and then a runway."], "uptown": ["The rail yard. They run dogs in there after dark.", "Twelve tracks. None of them go anywhere I need to be."], "bay": ["The expressway. You can't cross it on foot. People have tried.", "It never stops up there. Not even at four in the morning."]}
 var _edge_t := 0.0
 func _edges(dt: float) -> void:
 	_edge_t -= dt

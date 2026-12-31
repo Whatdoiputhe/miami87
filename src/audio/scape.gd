@@ -86,5 +86,5 @@ func ones(dt: float) -> void:
 		x -= o[4] * hush
 		if x > 0.0: continue
 		var a := r.randf() * TAU; var d := r.randf_range(o[8], o[9]); var at := eye + Vector3(cos(a) * d, o[7], sin(a) * d); Sound.at(o[0], at, o[5], r.randf_range(.92, 1.09), o[6]); return
-const NORTH_ := -140.0
-const SOUTH_ := 460.0
+const NORTH_ := -226.0
+const SOUTH_ := 546.0
