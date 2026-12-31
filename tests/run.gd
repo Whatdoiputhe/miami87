@@ -356,10 +356,14 @@ static func touch(a: Dictionary, b: Dictionary) -> bool:
 			if absf((a.pos - b.pos).dot(u)) > reach - .12: return false
 	return true
 
+static func _before(past: Array, a: int, b: int) -> void:  # the seven seconds before two cars met
+	for row: Array in past: print("        ", row.filter(func(e: Array) -> bool: return e[0] in [a, b]))
+
 ## Officers at work, watched all the way through: nobody walks sideways, no car goes through another, and it ends.
 func t_scenes() -> void:
 	var runs := int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 4; var base := int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 40
 	var sums := {"touch": 0, "crab": 0, "steps": 0, "jump": 0, "flip": 0, "came": 0, "tape": 0, "asked": 0, "taken": 0, "home": 0, "quick": 1e9, "wait": 0.0}; var notes := []
+	var trace := OS.has_environment("TRACE"); var past := []
 	for k in runs:
 		var s := CitySim.new(base + k); s.player_active = false; s.clock.seconds = 86400.0 + [21.0, 14.0, 2.0, 18.0][(base + k) % 4] * 3600.0; s.skip(2.0)
 		var goal := Vector3(-20 if k % 2 else -800, 0, 100 + k * 30); var v: Npc = null
@@ -381,9 +385,10 @@ func t_scenes() -> void:
 				if cars.has(a.id): sums.flip += int(absf(angle_difference(cars[a.id][1], a.heading)) > .4); if a.pos.distance_to(cars[a.id][0]) > 1.4: sums.jump += 1; if notes.size() < 6: notes.append("%s %s jumped %.1f" % [a.type, a.get("key", -1), a.pos.distance_to(cars[a.id][0])])
 				cars[a.id] = [a.pos, a.heading]
 				if a.wait > 60.0 and fmod(a.wait, 40.0) < .034: _why(s, a)
+			if trace and i % 15 == 0: past.append(s.traffic.cars.map(func(o: Dictionary) -> Array: return [o.id, o.lane, o.link, snappedf(o.s, .1), snappedf(o.v, .1), snappedf(o.lat, .1), snappedf(o.lat_to, .1), o.get("still", false), o.get("by", "")])); past = past.slice(-14)
 			if i % 10 == 0:
 				var cs: Array = s.traffic.cars
-				for x in cs.size(): for y in range(x + 1, cs.size()): if touch(cs[x], cs[y]) and not hits.has([cs[x].id, cs[y].id]): hits[[cs[x].id, cs[y].id]] = true; if notes.size() < 6: notes.append("t %.0f" % (i / 30.0)); for o: Dictionary in [cs[x], cs[y]]: notes.append("%s %s lane %d link %d s %.1f v %.1f h %.2f lat %.1f>%.1f %s" % [o.type, o.get("key", -1), o.lane, o.link, o.s, o.v, o.heading, o.lat, o.lat_to, "parked" if o.get("still", false) else "hot" if o.get("hot", false) else ""])
+				for x in cs.size(): for y in range(x + 1, cs.size()): if touch(cs[x], cs[y]) and not hits.has([cs[x].id, cs[y].id]): hits[[cs[x].id, cs[y].id]] = true; _before(past, cs[x].id, cs[y].id); if notes.size() < 6: notes.append("t %.0f" % (i / 30.0)); for o: Dictionary in [cs[x], cs[y]]: notes.append("%s %s lane %d link %d s %.1f v %.1f h %.2f lat %.1f>%.1f %s" % [o.type, o.get("key", -1), o.lane, o.link, o.s, o.v, o.heading, o.lat, o.lat_to, "parked" if o.get("still", false) else "hot" if o.get("hot", false) else ""])
 			for sc: Dictionary in s.police.scenes.values(): taped = maxi(taped, sc.up)
 			if v.gone and s.police.ambulance.state in ["idle", "leaving"] and not s.police.units.any(func(u: Dictionary) -> bool: return u.state in ["scene", "back", "enroute"]): done = true; break
 		if not done: print("      not home: ", s.police.units.filter(func(u: Dictionary) -> bool: return u.state != "patrol").map(func(u: Dictionary) -> String: return "%d %s %s" % [u.id, u.state, u.cops.map(func(q: Dictionary) -> String: return "%s %d steps, %.0f m off, wait %.1f at %s to %s" % [q.job, q.trail.size(), q.pos.distance_to(u.pos), q.wait, q.pos, q.trail[0] if q.trail else null])]), " ", s.police.ambulance, " gone ", v.gone, " ", s.police.scenes)
@@ -396,7 +401,7 @@ func t_scenes() -> void:
 func _why(s: CitySim, a: Dictionary) -> void:
 	var t := s.traffic; var l: Dictionary = t.lanes[a.lane]
 	print("      %.0f s: %s %s waits %.0f (%s), lane %d link %d%s s %.1f/%.1f lat %.1f>%.1f may %s light %s; ahead %s; next %s; stuck %s" % [s.ticks / 30.0, a.type, a.get("key", -1), a.wait, a.get("by", ""), a.lane, a.link, t.links[a.link].kind if a.link >= 0 else "", a.s, l.len, a.lat, a.lat_to, t.may_enter(a) if a.link < 0 and a.choice >= 0 else null, t.green(l.node, l.axis) if l.node >= 0 else null,
-		l.cars.filter(func(o: Dictionary) -> bool: return o.s > a.s).map(func(o: Dictionary) -> String: return "%s %s at %.0f lat %.1f %s%s" % [o.type, o.get("key", -1), o.s, o.lat, "parked" if o.get("still", false) else "", "" if not o.has("key") else " hot %s goal %s plan %s halt %s merge %s uturn %s turn %s wait %.0f v %.1f choice %d state %s" % [o.get("hot"), o.has("goal"), o.get("plan"), o.get("halt"), o.get("merge"), o.get("uturn"), o.has("turn"), o.wait, o.v, o.choice, s.police.units[o.key].state if o.key < 11 else ""]]), (t.lanes[t.links[a.choice].to].cars.slice(-1).map(func(o: Dictionary) -> String: return "%s at %.0f" % [o.type, o.s])) if a.choice >= 0 else [], l.stuck], " | coming ", l.opp.map(func(j: int) -> Array: return t.lanes[j].cars.map(func(o: Dictionary) -> String: return "%s %s at %.0f lat %.1f>%.1f v %.1f%s" % [o.type, o.get("key", -1), l.len - o.s, o.lat, o.lat_to, o.v, " parked" if o.get("still", false) else ""])), " half %.1f room %.1f" % [l.half, l.room])
+		l.cars.filter(func(o: Dictionary) -> bool: return o.s > a.s).map(func(o: Dictionary) -> String: return "%s %s at %.0f lat %.1f %s%s" % [o.type, o.get("key", -1), o.s, o.lat, "parked" if o.get("still", false) else "", "" if not o.has("key") else " hot %s goal %s plan %s halt %s merge %s uturn %s turn %s wait %.0f v %.1f choice %d state %s" % [o.get("hot"), o.has("goal"), o.get("plan"), o.get("halt"), o.get("merge"), o.get("uturn"), o.has("turn"), o.wait, o.v, o.choice, s.police.units[o.key].state if o.key < 11 else ""]]), (t.lanes[t.links[a.choice].to].cars.slice(-1).map(func(o: Dictionary) -> String: return "%s at %.0f" % [o.type, o.s])) if a.choice >= 0 else [], l.stuck], " | coming ", l.opp.map(func(j: int) -> Array: return t.lanes[j].cars.map(func(o: Dictionary) -> String: return "%s %s at %.0f lat %.1f>%.1f v %.1f%s" % [o.type, o.get("key", -1), l.len - o.s, o.lat, o.lat_to, o.v, " parked" if o.get("still", false) else ""])), " half %.1f room %.1f gap %.1f round %s retreat %s calm %s boxed %s back %s" % [l.half, l.room, a.get("gap", 0.0), a.get("round"), a.get("retreat"), a.get("calm", 0.0) - t.time, a.get("boxed"), t.time - a.get("back", 0.0)])
 
 ## What gets reported. Nobody saw it: a struggle is nothing, a scream is sometimes something, a shot usually is.
 func t_reports() -> void:

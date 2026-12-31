@@ -120,6 +120,7 @@ func spawn(rng: RandomNumberGenerator, lane := -1, s := 0.0, drunk_odds := 0.0) 
 		if lane < 0: return false
 	var l: Dictionary = lanes[lane]
 	for o: Dictionary in l.cars: if absf(o.s - s) < 11.0 + (o.len - 5.2): return false
+	var spot: Vector3 = l.a.lerp(l.b, s / l.len); for o: Dictionary in cars: if (o.link >= 0 or absf(o.lat) > .9) and o.pos.distance_squared_to(spot) < 64.0: return false  # nor on top of somebody changing lane
 	var mood: String = ["normal", "normal", "normal", "aggressive", "timid", "elderly"][rng.randi() % 6]
 	if rng.randf() < drunk_odds: mood = "drunk"
 	var c := {"id": next_id, "lane": lane, "link": -1, "s": s, "v": l.speed * .6, "type": _make_of(rng), "color": rng.randi() % 8, "mood": mood,
@@ -197,7 +198,7 @@ func may_enter(c: Dictionary) -> bool:
 var hots: Array = []       ## on the siren, this tick
 var odds: Array = []       ## anything not simply keeping to its lane
 const SLIP := .32          ## how far across for each metre on
-func _slip(c: Dictionary) -> float: return (.55 if c.get("back", -99.0) > time - 10.0 else SLIP) * clampf(6.4 / c.len, .5, 1.0)  # full lock, after backing off for it; forty feet of bus takes longer over it
+func _slip(c: Dictionary) -> float: return (.55 if c.get("back", -99.0) > time - 10.0 else SLIP) * clampf(6.4 / c.len, .5 if c.v > 3.0 else .85, 1.0)  # full lock, after backing off for it; forty feet of bus takes longer over it
 const WIDE := 1.95         ## middle to middle, for two cars to get past each other
 
 func step(dt: float, rng: RandomNumberGenerator) -> void:
@@ -248,7 +249,7 @@ func step(dt: float, rng: RandomNumberGenerator) -> void:
 				for o: Dictionary in links[j].cars:
 					if j == c.choice and c.link < 0 and _beside(c, o): continue
 					var d: float = o.s - c.s if c.link >= 0 else seg.len - c.s + o.s
-					if d > 0.0 and o.s - o.len * .5 < 7.0 and d - (c.len + o.len) * .5 < gap: c.by = "tail"; gap = maxf(.1, d - (c.len + o.len) * .5); dv = c.v - o.v
+					if d > 0.0 and o.s - o.len * .5 < 7.0 + absf(c.lat) * 3.0 and d - (c.len + o.len) * .5 < gap: c.by = "tail"; gap = maxf(.1, d - (c.len + o.len) * .5); dv = c.v - o.v
 		if c.link < 0 and seg.yield[1] > time and c.get("fair", -1.0) < time:
 			var room: float = seg.yield[0] - c.s - c.len * .5; if room > c.v * c.v / 5.0 - .5 and room + 2.0 < gap: c.by = "yield"; gap = maxf(.2, room + 2.0); dv = c.v
 		if c.has("round") and c.get("hold_", []): lanes[c.hold_[0]].yield = [c.hold_[1], time + .5]
@@ -261,7 +262,7 @@ func step(dt: float, rng: RandomNumberGenerator) -> void:
 		for o: Dictionary in odds:
 			if o.id == c.id or o.lane == c.lane and o.link == c.link and not o.has("turn"): continue
 			var r: Vector3 = o.pos - c.pos; var f := r.dot(fwd); if f <= 0.0 or f > 34.0: continue
-			var side := absf(r.x * fwd.z - r.z * fwd.x); var tight := 3.6 if o.has("turn") else 1.85 if not o.get("still", false) else 1.76; var x := 0.0
+			var side := absf(r.x * fwd.z - r.z * fwd.x); var tight := (3.6 if c.link >= 0 or o.lane != c.lane and o.lane != seg.sib and o.lane not in seg.opp else 12.0) if o.has("turn") else 1.85 if not o.get("still", false) else 1.76; var x := 0.0
 			if c.link < 0:  # everything between where he is across the road and where he is going to be, not where his nose points this moment
 				var run: Vector3 = (seg.b - seg.a) / seg.len; var on := absf(run.dot(Vector3(-sin(o.heading), 0, -cos(o.heading)))) > .8
 				if on and o.link < 0: f = r.dot(run); x = r.x * -run.z + r.z * run.x + c.lat; side = maxf(0.0, maxf(minf(c.lat, c.lat_to) - x, x - maxf(c.lat, c.lat_to)))
@@ -274,21 +275,23 @@ func step(dt: float, rng: RandomNumberGenerator) -> void:
 			gap = _siren(c, seg, gap)
 			if c.get("scan_v", 0.0) != 0.0 and gap < 60.0: dv = c.v + c.scan_v
 		elif not mine or not c.has("berth"): speed_limit = _aside(c, seg, speed_limit, fwd)
-		if not lead.is_empty() and lead.get("still", false) and c.link < 0 and not hot and not c.has("round"): s0 = 7.6; if gap < 26.0: _round(c, seg, lead, gap)  # once he is out he goes on up to it: stopping short would leave him in the wrong lane for good
+		if not lead.is_empty() and lead.get("still", false) and c.link < 0 and not hot and not c.has("round"): s0 = 7.6 + (c.len - 5.2) * .6; if gap < 26.0: _round(c, seg, lead, gap)  # once he is out he goes on up to it: stopping short would leave him in the wrong lane for good
 		if c.has("round") and lead.get("still", false) and c.link < 0 and c.wait > 2.0 and c.lat_to < 0.0 and lead.lat - c.lat_to < WIDE and lead.lat - c.lat_to > WIDE - .8 and seg.off + lead.lat - WIDE - .08 > 1.0 - seg.half:  # the next one stands a little further out than the last
 			c.lat_to = lead.lat - WIDE - .08; c.round = maxf(c.round, lead.s + (lead.len + c.len) * .5 + .9)
+		if c.has("round") and not c.has("retreat") and c.wait > 10.0 and c.by in ["odd", "between"] and c.lat < -.3 and c.link < 0: c["retreat"] = 0.0
+		if c.has("retreat") and _retreat(c, seg, i, dt): continue
 		if c.has("round") and (c.link >= 0 or c.s > c.round or c.wait > 8.0 and time > c.get("round_at", 0.0) + 8.0 and c.s + c.len * .5 < c.get("round_from", -1.0) - 2.0): c.erase("round"); c.lat_to = 0.0  # past it, or not there yet and somebody has filled the gap
-		var over: bool = absf(c.lat - c.lat_to) > .001; c["boxed"] = over and not _room_beside(c, seg)
-		if c.boxed and c.lat < -1.0 and not c.has("round") and not hot: speed_limit = minf(speed_limit, 1.5)  # somebody alongside where he wants to be: he drops in behind
-		if over and not c.boxed: var was: float = c.lat; c.lat = move_toward(c.lat, c.lat_to, clampf(c.v * _slip(c), 0.0, 2.6) * dt); c.lat_v = (c.lat - was) / dt
+		c["gap"] = gap; var over: bool = absf(c.lat - c.lat_to) > .001; c["boxed"] = over and not _room_beside(c, seg)
+		if c.boxed and (c.lat < -1.0 or c.lat > .5) and not c.has("round") and not hot: speed_limit = minf(speed_limit, 1.5)  # somebody alongside where he wants to be: he drops in behind
+		if over and not c.boxed: var was: float = c.lat; c.lat = move_toward(c.lat, c.lat_to, clampf(c.v * _lean(c, seg), 0.0, 2.6) * dt); c.lat_v = (c.lat - was) / dt
 		var acc := clampf(idm(c.v, speed_limit, gap, dv, c.headway, 2.6 if hot else 1.6, 2.2, s0), -7.8 * grip, 3.0 if hot else 2.0)
 		if c.link < 0 and not mine and c.pos.distance_squared_to(centre) > FAR * FAR: seg.cars.erase(c); cars.erase(c); continue
 		if c.mood == "drunk": acc += sin(time * .9 + c.id) * .5
-		if c.link < 0 and c.wait > 5.0 and gap < 7.4 and lead.get("still", false) and (not c.has("round") or c.lat > c.lat_to and maxf(0.0, WIDE - absf(c.lat - lead.lat)) / _slip(c) > gap - .4) and c.s > 4.0 and (i + 1 >= seg.cars.size() or c.s - seg.cars[i + 1].s > (c.len + seg.cars[i + 1].len) * .5 + 1.2):  # too close to get round it: back a little
-			if c.has("round"): c["back"] = time
-			c.s -= .9 * dt; c.v = 0.0; c.wait += dt; place(c); continue
-		if c.link < 0 and c.s > 4.0 and (c.by in ["odd", "between"] and c.wait > 4.0 and gap < 6.4 and absf(c.lat - c.lat_to) > .3 or lead.get("back", -1.0) > time - .3 and gap < 2.4) and (i + 1 >= seg.cars.size() or c.s - seg.cars[i + 1].s > (c.len + seg.cars[i + 1].len) * .5 + .7):  # nose to nose: somebody has to give some road back
-			c["back"] = time; c.s -= .9 * dt; c.v = 0.0; c.wait += dt; place(c); continue
+		if c.link < 0 and c.wait > 5.0 and gap < s0 - .2 - (0.0 if s0 > 6.0 else -5.6) and lead.get("still", false) and (not c.has("round") or c.lat > c.lat_to and maxf(0.0, WIDE - absf(c.lat - lead.lat)) / _slip(c) > gap - .4) and c.s > 4.0:  # too close to get round it: back a little, or show whoever is behind that he would
+			c["back"] = time
+			if _behind(c, seg, i, 1.2): c.s -= .9 * dt; _sort(seg.cars); c.v = 0.0; c.wait += dt; place(c); continue
+		if c.link < 0 and c.s > 4.0 and (c.by in ["odd", "between"] and c.wait > 4.0 and gap < 6.4 and absf(c.lat - c.lat_to) > .3 or lead.get("back", -1.0) > time - .3 and gap < 2.4) and _behind(c, seg, i, .7):  # nose to nose: somebody has to give some road back
+			c["back"] = time; c.s -= .9 * dt; _sort(seg.cars); c.v = 0.0; c.wait += dt; place(c); continue
 		c.brake = acc < -.6
 		c.v = maxf(0.0, c.v + acc * dt)
 		c.wait = c.wait + dt if c.v < .3 else 0.0; if c.by == "yield" and c.wait > 16.0: c["fair"] = time + 12.0  # he has been let out, and has not come: that is as long as anybody waits
@@ -310,6 +313,38 @@ func step(dt: float, rng: RandomNumberGenerator) -> void:
 				if mine: _steer(c)
 		place(c)
 
+## How sharply he can steer across with somebody alongside: the back corner swings out as far as the front one goes in.
+func _lean(c: Dictionary, l: Dictionary) -> float:
+	var most := _slip(c); if c.link >= 0: return most
+	var x: float = l.off + c.lat
+	for j: int in [c.lane] + ([l.sib] if l.sib >= 0 else []) + l.opp:
+		var m: Dictionary = lanes[j]; var with: bool = j == c.lane or j == l.sib
+		for o: Dictionary in m.cars:
+			if o.id != c.id: most = minf(most, _swing(c, (o.s if with else m.len - o.s) - c.s, (m.off + o.lat if with else -m.off - o.lat) - x, o.len))
+	for q: Array in l.stuck: most = minf(most, _swing(c, q[0] - c.s, q[1] - x, q[2]))
+	return most
+func _swing(c: Dictionary, ds: float, dx: float, length: float) -> float:
+	if absf(ds) > (c.len + length) * .5 + .8: return 1.0
+	if dx * (c.lat_to - c.lat) > 0.0 and ds + length * .5 < -.3 or dx * (c.lat_to - c.lat) < 0.0 and ds - length * .5 > .3: return 1.0  # behind the nose that goes in, or ahead of the tail that comes out
+	return maxf(.03, (absf(dx) - 1.84) / (c.len * .5))
+
+## Is the road clear for this far behind him?
+func _behind(c: Dictionary, seg: Dictionary, i: int, room: float) -> bool:
+	for k in range(i + 1, seg.cars.size()):
+		var o: Dictionary = seg.cars[k]; if absf(o.lat - c.lat) >= 1.8: continue
+		return c.s - o.s > (c.len + o.len) * .5 + room
+	return true
+
+## Out on the wrong side and facing somebody who cannot move either: he goes back the way he came, and lets them through first.
+func _retreat(c: Dictionary, seg: Dictionary, i: int, dt: float) -> bool:
+	c["retreat"] += dt; c["back"] = time
+	if c.link < 0 and c.s > 4.0 and c.retreat < 40.0 and not (c.s + c.len * .5 < c.get("round_from", 0.0) - 1.0 and absf(c.lat) < .05):
+		if _behind(c, seg, i, .8):
+			c.s -= 1.1 * dt; if i + 1 < seg.cars.size() and seg.cars[i + 1].s > c.s: _sort(seg.cars)
+			if c.s + c.len * .5 < c.get("round_from", 0.0) - .3: c.lat = move_toward(c.lat, 0.0, .45 * dt)
+		c.v = 0.0; c.lat_v = 0.0; c.wait += dt; place(c); return true
+	c.erase("retreat"); c.erase("round"); c.lat_to = 0.0; c["calm"] = time + 8.0 + fposmod(c.id * .618, 1.0) * 10.0; return false
+
 ## Out of his lane: whoever is ahead in the one he is over is in the way as well, going his way or coming.
 func _over(c: Dictionary, l: Dictionary, gap: float) -> float:
 	for j: int in ([l.sib] if l.sib >= 0 else []) + l.opp:
@@ -318,14 +353,14 @@ func _over(c: Dictionary, l: Dictionary, gap: float) -> float:
 			var d: float = (o.s if with else m.len - o.s) - c.s; if d <= 0.0 or d > 40.0: continue
 			var x: float = (m.off + o.lat if with else -m.off - o.lat) - l.off; var clear: float = d - (c.len + o.len) * .5
 			if clear >= gap or absf(x - c.lat) >= 1.85: continue
-			if not c.get("boxed", false) and absf(c.lat_to - x) >= WIDE and (WIDE - absf(x - c.lat)) / _slip(c) < clear - .4: continue
+			if not c.get("boxed", false) and absf(c.lat_to - x) >= 1.84 and (WIDE - absf(x - c.lat)) / _slip(c) < clear - .4: continue
 			c.by = "between"; gap = maxf(.1, clear); c["over_dv"] = c.v - o.v if with else c.v + o.v
 	return gap
 
 ## Nobody comes across on top of whoever is alongside.
 func _room_beside(c: Dictionary, l: Dictionary) -> bool:
 	var way := signf(c.lat_to - c.lat); var x: float = c.lat + (l.off if c.link < 0 else 0.0)
-	var near := func(ds: float, ox: float, length: float) -> bool: return absf(ds) < (c.len + length) * .5 + .7 and (ox - x) * way > 0.0 and absf(ox - x) < WIDE + .7 and absf(ox - x - c.lat_to + c.lat) < WIDE + .1
+	var near := func(ds: float, ox: float, length: float) -> bool: return absf(ds) < (c.len + length) * .5 + .7 and (ox - x) * way > 0.0 and absf(ox - x) < WIDE + .7 and absf(ox - x - c.lat_to + c.lat) < 1.84
 	for o: Dictionary in l.cars: if o.id != c.id and near.call(o.s - c.s, o.lat + (l.off if c.link < 0 else 0.0), o.len): return false
 	if c.link >= 0:
 		var m: Dictionary = lanes[l.from]; for o: Dictionary in m.cars: if near.call(o.s - m.len - c.s, o.lat, o.len): return false
@@ -395,7 +430,7 @@ func _aside(c: Dictionary, l: Dictionary, limit: float, fwd: Vector3) -> float:
 
 ## Something is standing in the lane. Round it, giving it no more room than it needs, if nothing is coming that would mind.
 func _round(c: Dictionary, l: Dictionary, lead: Dictionary, gap: float) -> void:
-	if c.has("round") or l.sib >= 0 or c.aside > time or c.lat > .05 and c.wait < 5.0: return
+	if c.has("round") or l.sib >= 0 or c.aside > time or c.get("calm", -1.0) > time or c.lat > .05 and c.wait < 5.0: return
 	if lead.lat < -.4 and lead.lat + WIDE + .05 <= l.room and gap > (lead.lat + WIDE + .05) / _slip(c) + .4:  # half over the line from the other side: along the kerb
 		if not l.cars.any(func(o: Dictionary) -> bool: return o.id != c.id and o.get("still", false) and o.s > c.s and o.s < lead.s + 14.0 and o.lat > .5): c.round = lead.s + (lead.len + c.len) * .5 + 2.5; c["round_from"] = lead.s - lead.len * .5; c["round_at"] = time; c.lat_to = lead.lat + WIDE + .05; c.hold_ = []; return
 	var past: float = lead.s + (lead.len + c.len) * .5 + .9; var edge: float = l.off + lead.lat; var more := true
@@ -411,7 +446,7 @@ func _round(c: Dictionary, l: Dictionary, lead: Dictionary, gap: float) -> void:
 	if x < -l.half + 1.0: return
 	for o: Dictionary in m.cars:
 		var d: float = m.len - o.s - c.s
-		if d > -6.0 and d < need + (o.v + 2.0) * t and absf(-m.off - o.lat_to - x) < WIDE:
+		if d > -6.0 and d < need + (o.v + 2.0) * t and absf(-m.off - o.lat_to - x) < (1.84 if o.v < .6 else WIDE + .45):
 			if o.get("still", false) and back.call(d, o.len, -m.off - o.lat): continue
 			if o.v < .6 and not o.get("still", false) and m.yield[1] > time and o.s < m.yield[0] + 1.0: continue  # he has stopped to let us by
 			if c.wait > 9.0 and l.yield[1] < time: m.yield = [m.len - past - c.len * .5 - 3.0, time + 5.0]  # somebody lets him out
@@ -543,7 +578,7 @@ func _keyed(c: Dictionary, _dt: float) -> void:
 			if h < l.len - 8.0: c.halt = h
 		if c.halt - c.s < 20.0 and not c.get("hot", false) and not c.has("round"):
 			if _open_kerb(c, l): c.lat_to = l.room; c.blink = 1
-		if c.v < .25 and absf(c.halt - c.s) < 3.0 and (c.lat > -.3 or c.wait > 45.0) or c.wait > 9.0 and c.halt - c.s < 26.0 and c.s > 14.0 and (c.lat > -.3 or c.wait > 45.0): c.still = true; c.blink = 0; c.v = 0.0; c.erase("goal")
+		if c.v < .25 and absf(c.halt - c.s) < 3.0 and (c.lat > -.3 or c.wait > 45.0) or c.wait > 9.0 and c.halt - c.s < 26.0 and c.s > 23.0 and (c.lat > -.3 or c.wait > 45.0): c.still = true; c.blink = 0; c.v = 0.0; c.erase("goal")
 	elif c.has("merge"):
 		var to: Dictionary = lanes[c.merge]; if c.shift > 0.0: return
 		for o: Dictionary in to.cars: if absf(o.s - c.s) < (o.len + c.len) * .5 + 1.4 + (maxf(0.0, o.v - c.v) * .8 if o.s < c.s else 0.0): return
@@ -556,7 +591,7 @@ func _turn_round(c: Dictionary, l: Dictionary) -> void:
 	if c.s < 9.0 or c.v > 6.0: return
 	if c.s > l.len - 13.0: c.erase("uturn"); c.erase("vmax"); _plan_on(c); return
 	for o: Dictionary in l.cars: if o.id != c.id and o.s > c.s - 1.0 and o.s - c.s < 14.0 or o.id != c.id and o.s <= c.s and c.s - o.s < 9.0 and o.v > 1.0: return
-	for j: int in l.opp: for o: Dictionary in lanes[j].cars: var d: float = l.len - o.s - c.s; if d > -9.0 and d < 13.0 + o.v * 2.5: return
+	for j: int in l.opp: for o: Dictionary in lanes[j].cars: var d: float = l.len - o.s - c.s; if d > -9.0 and d < 13.0 + o.v * 5.0: return
 	var arcs := three_point(l.off + c.lat, -m.off, l.half); if arcs.is_empty(): c.erase("uturn"); c.erase("vmax"); _plan_on(c); return
 	c.erase("vmax"); c.turn = {"t": 0.0, "arcs": arcs, "i": 0, "x": l.off + c.lat, "s": c.s, "a": 0.0, "wait": .3, "lane": c.uturn}; c.erase("uturn"); c.v = 0.0
 
@@ -595,7 +630,9 @@ func _turning(c: Dictionary, dt: float) -> void:
 	else: _sort(l.cars)
 
 ## Change lanes when it helps enough and nobody behind has to brake hard.
-func _mobil(c: Dictionary, acc: float, _gap: float) -> void:
+func _mobil(c: Dictionary, acc: float, gap: float) -> void:
+	var own: Array = lanes[c.lane].cars; var i := own.find(c)
+	if i > 0 and gap < 1.0 + maxf(0.0, c.v - own[i - 1].v * .8) * WIDE / maxf(.6, c.v * _slip(c)): return  # his nose would catch the one in front on the way out
 	var to: Dictionary = lanes[lanes[c.lane].sib]
 	var lead := {}; var rear := {}
 	for o: Dictionary in to.cars:
