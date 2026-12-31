@@ -291,7 +291,7 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 	if far < 24.0 and n.pose not in ["sit", "eat", "lie"] and not gripped:
 		if (v.get("go", 0) + id) % 6 == 0 or not v.has("by"):  # who is near enough to matter, looked up now and then
 			var by := []; var at := h.position
-			for k: int in _close: if k != id and people.has(k) and absf(people[k].h.position.x - at.x) < 1.6 and absf(people[k].h.position.z - at.z) < 1.6: by.append(k)
+			for k: int in _close: if k != id and people.has(k) and absf(people[k].h.position.x - at.x) < 1.6 and absf(people[k].h.position.z - at.z) < 1.6 and absf(people[k].h.position.y - at.y) < 1.6: by.append(k)
 			v.by = by
 		for k: int in v.by:
 			if not people.has(k) or people[k].doll: continue

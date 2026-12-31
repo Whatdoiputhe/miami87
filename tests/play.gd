@@ -395,7 +395,7 @@ func soak() -> void:
 
 ## Walk somewhere with the keys alone, along the route a resident would take.
 func go_to(to: Vector3, limit := 9000) -> bool:
-	var p := g.player; var path := g.sim.map.route(p.st.pos, to); var i := 0; var t := 0; var stuck := 0
+	var p := g.player; var path := g.sim.map.route(p.st.pos, to); var i := 0; var t := 0; var stuck := 0; var steps_ := []; var best := 1e9; var on := -1
 	Input.action_press("forward")
 	while i < path.size() and t < limit and g.state == "play":
 		var d := path[i] - p.st.pos
@@ -403,18 +403,20 @@ func go_to(to: Vector3, limit := 9000) -> bool:
 		if i > path.size() - 4 and Vector2(to.x - p.st.pos.x, to.z - p.st.pos.z).length() < 1.1 and absf(to.y - p.st.pos.y) < .5: i = path.size(); break
 		if Vector2(d.x, d.z).length() < (.15 if tight else .8 if i == path.size() - 1 else .2 if g.sim.map.building_at(p.st.pos) >= 0 else .8) and absf(d.y) < .7: i += 1; continue
 		p.yaw = atan2(-d.x, -d.z)
-		stuck = stuck + 1 if p.st.speed < .3 else 0
+		if i != on or d.length() < best - .05: best = d.length(); on = i; stuck = 0
+		else: stuck += 1
 		if p.st.speed < .3 and t % 40 == 30 and (not tight or stuck > 45): Input.action_press(["left", "right"][(t / 40) % 2])  # sidestep, as anyone would
 		elif t % 40 == 20 or tight and t % 40 == 38: Input.action_release("left"); Input.action_release("right")
+		if stuck > 100: path = g.sim.map.route(p.st.pos, to); i = 0; on = -1; stuck = 0; steps_.append("AGAIN"); continue  # look round and think again, as anyone would
 		if g.hud.busy(): g.hud._take(g.hud.options.size() - 1) if g.hud.options else g.hud.close()
 		var was := p.position; await get_tree().process_frame; t += 1
-		if OS.has_environment("TRACE") and t % 8 == 0 and g.sim.map.building_at(p.st.pos) >= 0: var bl: Dictionary = g.sim.map.buildings[g.sim.map.building_at(p.st.pos)]; var lp := CityMap.to_local(bl, p.position); var ln := CityMap.to_local(bl, path[i]); print("      t%d leg %d at (%.2f %.2f y%.2f) for (%.2f %.2f y%.1f)" % [t, i, lp.x, lp.y, p.position.y, ln.x, ln.y, path[i].y])
+		if t % 6 == 0: var bi := g.sim.map.building_at(p.st.pos); var lp := CityMap.to_local(g.sim.map.buildings[bi], p.position) if bi >= 0 else Vector2(p.position.x, p.position.z); steps_.append("%d:%d(%.2f %.2f %.1f)%s" % [t, i, lp.x, lp.y, p.position.y, "" if p.st.speed > .3 else "*"])
 		if absf(p.position.y - was.y) > .6: print("    fell ", was, " -> ", p.position, " in ", CityMap.to_local(g.sim.map.buildings[maxi(0, g.sim.map.building_at(was))], was), " doing ", i)
 	for k: String in ["forward", "left", "right"]: Input.action_release(k)
 	if i < path.size():
 		for id: int in g.actors.people: if g.actors.people[id].h.position.distance_to(p.position) < 1.2: print("      beside ", g.sim.people[id].act, " ", g.actors.people[id].h.position)
 		for k in p.get_slide_collision_count(): print("      against ", p.get_slide_collision(k).get_position(), " ", p.get_slide_collision(k).get_collider().get_parent().name, " ", p.get_slide_collision(k).get_collider_shape().global_position, " size ", p.get_slide_collision(k).get_collider_shape().shape.get("size"))
-	if i < path.size() and OS.has_environment("ONE"): print("      path ", path)
+	if i < path.size() and OS.has_environment("TRACE"): print("      path ", path); print("      steps ", " ".join(steps_))
 	if i < path.size(): print("    stopped at ", p.st.pos, " leg ", i, "/", path.size(), " next ", path[i], " state ", g.state)
 	return i >= path.size()
 

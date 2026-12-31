@@ -19,7 +19,8 @@ const LENGTH := {"behind_knife": 3.5, "behind_hammer": 1.5, "sit_knife": 3.0, "s
 static func offer(sim_: CitySim, act: Actors, who: int, here: Vector3) -> String:
 	var m := sim_.people[who]; var w := sim_.player.at_hand()
 	if m.minor or m.gone or not m.alive or not act.people.has(who) or w == "pistol" and sim_.player.rounds < 1: return ""
-	var q: Dictionary = act.people[who]; var at: Vector3 = q.doll.p[2] if q.doll else q.h.position; var to := here - at; to.y = 0.0
+	var q: Dictionary = act.people[who]; var at: Vector3 = q.doll.p[2] if q.doll else q.h.position; var to := here - at; if absf(q.h.position.y - here.y) > 1.6: return ""  # on another floor
+	to.y = 0.0
 	var beaten: bool = w == "hands" and m.air > .8 and m.wounds.any(func(x: Dictionary) -> bool: return x.type == "blunt")  # it is a beating already
 	if m.down(): return "down_" + ("fists" if beaten else w) if to.length() < 1.25 and q.doll and q.doll.age > .8 else ""
 	if m.act == "sleep" and m.pose == "lie": return "asleep_" + w if _bone(q.h, Human.CHEST).distance_to(here + Vector3(0, .6, 0)) < 1.5 else ""

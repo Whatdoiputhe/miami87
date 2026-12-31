@@ -113,12 +113,16 @@ func _walk(dt: float) -> void:
 	if swing_t > .32: top *= .4  # a lunge carries, then costs
 	var goal := want.limit_length(1.0) * top
 	velocity = velocity.lerp(goal, 1.0 - exp(-(10.0 if goal.length() > .1 else 14.0) * dt)); velocity.y = 0.0
-	# People are solid, but they give a little.
+	# People are solid, but they give a little, and on a flight barely wide enough for one they turn their shoulders and let each other by.
+	var stair := sim.map.on_stair(position); var wide := .52 if not stair else .24
 	for id: int in actors.people:
 		var v: Dictionary = actors.people[id]
 		if v.doll or id == st.dragging: continue
-		var d: Vector3 = position - v.h.position; d.y = 0
-		if d.length() < .52 and d.length() > .001: velocity += d.normalized() * (.52 - d.length()) * 9.0
+		var d: Vector3 = position - v.h.position; if absf(d.y) > 1.6: continue  # on another floor
+		d.y = 0
+		if d.length() < wide and d.length() > .001:
+			var off := d.normalized() * (wide - d.length()) * 9.0; if stair and want.length() > .1: off -= want.normalized() * minf(0.0, off.dot(want.normalized()))  # past him, not back down
+			velocity += off
 		if d.length() < .62 and want.length() > .3 and want.normalized().dot(-d.normalized()) > .3: _excuse(sim.people[id], want.normalized(), dt)
 	move_and_slide()
 	position.y = StreetArt.ground(position)
@@ -181,7 +185,8 @@ func _land() -> void:
 	var w: Dictionary = PlayerState.WEAPONS[st.weapon]; var best := -1; var bd := 1e9
 	for id: int in actors.people:
 		var v: Dictionary = actors.people[id]; var p: Vector3 = v.doll.p[2] if v.doll else v.h.position
-		var d := p - position; d.y = 0; var l := d.length()
+		var d := p - position; if absf(v.h.position.y - position.y) > 1.6: continue
+		d.y = 0; var l := d.length()
 		if l < w.reach + .15 and (d.normalized().dot(forward()) > .55 or l < .5) and l < bd: bd = l; best = id
 	if best < 0: return
 	var res := sim.attack(best, st.weapon, 1.0)
