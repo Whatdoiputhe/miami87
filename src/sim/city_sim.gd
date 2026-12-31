@@ -929,7 +929,7 @@ func _bodies_age() -> void:
 			"": odds = clampf(smell * .006, 0.0, .5)
 			"dumpster": odds = .02 + clampf(smell * .004, 0.0, .3) + (.35 if int(clock.hour()) == 7 and clock.weekday() in [1, 4] else 0.0)
 			"trunk": odds = clampf((smell - 24.0) * .006, 0.0, .4) * (0.0 if player.inside_car else 1.0)
-			"ocean": odds = 0.0 if hours < 20.0 else .02
+			"ocean": odds = 0.0 if hours < 20.0 else .02 if v.pos.x > 60.0 else .03  # nothing carries it out of the bay
 		if hours > 2400.0: odds *= .02  # by now there is not much to find
 		if hours > 9000.0: _bodies.erase(i); v.gone = true; v.hidden = true; continue
 		if r.randf() < odds:
@@ -941,7 +941,7 @@ func _bodies_age() -> void:
 					if d < bd: bd = d; near = n
 			else: for n in people:
 				if n.alive and not n.gone and not n.in_custody and n.alarm == "" and n.act != "sleep" and n.pos.distance_to(v.pos) < bd: bd = n.pos.distance_to(v.pos); near = n
-			if v.stash == "ocean": v.pos = Vector3(CityMap.WATER_X - 3.0, 0, clampf(v.pos.z + r.randf_range(-60, 60), 0, 330))
+			if v.stash == "ocean": v.pos = CityMap.ashore(v.pos, r.randf_range(-60, 60))
 			if v.stash == "trunk":
 				cases.add_evidence("named", .95, clock.seconds, v.pos, v.incident, "the trunk of the player's car", {"who": -1})
 				player.trunk.erase(i)
@@ -968,6 +968,7 @@ func work_scene(incident: int, careful: float) -> void:
 		var n: Npc = around[r.randi() % around.size()]
 		cases.add_evidence("field", r.randf_range(.35, 1.0), clock.seconds, inc.pos, incident, "a patrol notebook: %s was nearby" % n.name, {"who": n.id})
 	var v: Npc = people[inc.victim] if inc.victim >= 0 else null
+	if v and not v.alive: cases.assign_case(incident, self)  # a body is a case, whatever else there is
 	if v and not v.alive and v.stash == "" and not v.gone:
 		v.found = true; v.gone = true; v.hidden = true
 		if v.incident >= 0: cases.incidents[v.incident].found = true

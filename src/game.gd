@@ -58,6 +58,7 @@ func load_city(from := {}) -> void:
 	player = Player.new(); world.add_child(player); player.setup(sim, world, actors)
 	fx = Fx.new(); world.add_child(fx); fx.setup(sim); player.fx = fx; actors.fx = fx
 	dread = Dread.new(); world.add_child(dread); dread.setup(sim)
+	above = Above.new(); world.add_child(above); above.setup(sim); scape = Scape.new(); scape.g = self
 	player.struck.connect(_struck); player.fired.connect(_bang); player.crashed.connect(func(_v: float) -> void: pass)
 	sim.event.connect(_event); story.g = self; street.g = self; opened = {}
 	world.warden = _may_open
@@ -140,7 +141,7 @@ func _process(dt: float) -> void:
 	actors.update(dt, eye)
 	var walkers := [player.position] if state != "title" else []
 	for id: int in actors.people: walkers.append(actors.people[id].h.position)
-	world.update(dt, eye, walkers)
+	world.update(dt, eye, walkers); above.step(dt, eye, sim.map.building_at(eye) >= 0)
 	_sound(eye)
 	if state == "title": return
 	_feel(dt)
@@ -151,7 +152,7 @@ func _process(dt: float) -> void:
 		_look()
 		_keys()
 		_law(dt)
-		story.update(dt); street.update(dt)
+		story.update(dt); street.update(dt); scape.ones(dt)
 
 var chance := {}           ## what the moment offers: {id, kind}
 var auto_hold := false
@@ -190,12 +191,17 @@ func _release() -> void:
 	guest_out(); actors.talking = -1; sim.held = -1; player.control = true; player.pose = ""
 	if not auto: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
+var above: Above
+var scape: Scape
+var _music := ["", -80.0]
+var _music_t := 0.0
 func _sound(eye: Vector3) -> void:
 	var b := sim.map.building_at(eye); var inside := b >= 0; var h := sim.clock.hour()
 	var muffle := -13.0 if inside else 0.0
 	Sound.bed("surf", "amb_surf", lerpf(-34.0, -9.0, smoothstep(20.0, 150.0, eye.x)) + muffle)
 	Sound.bed("city", "amb_city", (-17.0 if h > 7.0 and h < 23.5 else -24.0) + muffle)
 	Sound.bed("night", "amb_night", lerpf(-15.0, -70.0, sim.clock.daylight()) + muffle)
+	scape.beds(get_process_delta_time(), eye, inside)
 	Sound.bed("rain", "amb_rain", (linear_to_db(sim.weather.rain) - 5.0 if sim.weather.rain > .02 else -80.0) + muffle * .8)
 	Sound.bed("wind", "amb_wind", linear_to_db(maxf(sim.weather.wind, .01)) - 14.0 + muffle)
 	if world.flash > .98 and state != "title": Sound.ui("thunder", -8.0 + muffle * .5)
@@ -206,11 +212,14 @@ func _sound(eye: Vector3) -> void:
 	var music := ""; var db := -80.0
 	if player.driving and station > 0: music = ["", "music_freestyle", "music_bass", "music_salsa", "voice_radio"][station]; db = -10.0
 	else:
-		var near := 1e9
-		for x in sim.map.buildings:
-			if x.kind in ["bar", "club", "diner", "records"] and sim.is_open(x):
-				var d := 0.0 if x.id == b else eye.distance_to(x.door)
-				if d < near: near = d; music = {"bar": "music_lounge", "club": "music_club", "diner": "music_salsa", "records": "music_freestyle"}[x.kind]; db = (-8.0 if x.kind == "club" else -15.0) if x.id == b else -19.0 - d * .7 if d < 30.0 else -80.0
+		var near := 1e9; _music_t -= get_process_delta_time()
+		if _music_t > 0.0: music = _music[0]; db = _music[1]
+		else:
+			for x in sim.map.buildings:
+				if x.kind in ["bar", "club", "diner", "records"] and sim.is_open(x):
+					var d := 0.0 if x.id == b else eye.distance_to(x.door)
+					if d < near: near = d; music = {"bar": "music_lounge", "club": "music_club", "diner": "music_salsa", "records": "music_freestyle"}[x.kind]; db = (-8.0 if x.kind == "club" else -15.0) if x.id == b else -19.0 - d * .7 if d < 30.0 else -80.0
+			_music = [music, db]; _music_t = .3
 	if sim.police.pursuing: music = "music_dread"; db = -8.0
 	elif sim.player.stability < .28 and db < -40.0: music = "music_dread"; db = -20.0
 	Sound.bed("music", music if music != "" else "music_lounge", db, 1.0, "Music")
@@ -247,7 +256,8 @@ func _look() -> void:
 		for d in sim.map.dumpsters: if d.distance_to(p.pos) < 2.4: _add("Lift into the dumpster", d, stash.bind("dumpster", d), -5.0)
 		var tr := player.car.global_transform * Vector3(0, 0, 2.7)
 		if tr.distance_to(here) < 1.8 and p.trunk.size() < 1: _add("Put in the trunk", tr, stash.bind("trunk", tr), -5.0)
-		if here.x > 151.0: _add("Let the water have it", here, stash.bind("ocean", here), -5.0)
+		var sea := CityMap.water_by(here) if sim.map.building_at(here) < 0 else Vector3.INF
+		if sea != Vector3.INF: _add("Let the water have it", here, stash.bind("ocean", sea), -5.0)
 	else:
 		for id: int in actors.people:
 			var n := sim.people[id]; var at: Vector3 = actors.people[id].doll.p[0] if actors.people[id].doll else actors.people[id].h.position

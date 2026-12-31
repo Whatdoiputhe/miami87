@@ -231,6 +231,53 @@ put("hammering", room(mix(3.0, *[(a, mix(.2, (0, lp(white(.15), 1800) * env(.15,
 put("vomit", mix(1.2, (0, lp(murmur(92, .8, 91), 900) * np.hanning(int(SR * .8)) * 2), (.45, bp(white(.6), 300, 2400) * env(.6, .03, 7))), .35)
 put("sob", mix(2.4, *[(a, lp(murmur(f, .34, 95 + k), 1900) * np.hanning(int(SR * .34)) + br(.34, 900, 3200) * .35) for k, (a, f) in enumerate(((0, 300), (.42, 285), (.8, 270), (1.5, 295), (1.9, 262)))]), .35)
 
+# What each part of town sounds like. New sounds go last, so the ones above keep their random numbers.
+def lap(d):
+    x = np.zeros(int(SR * d))
+    for a in np.arange(0, d, .62):
+        w = R.uniform(.35, .8); f = R.uniform(240, 620); t = t_(w)
+        s = (bp(white(w), f, f * 3.2) + np.sin(2 * np.pi * (f * (.8 + .5 * t)) * t) * .5) * np.hanning(len(t)) ** 1.6 * R.uniform(.25, 1)
+        i = int((a + R.uniform(0, .5)) % d * SR); idx = (i + np.arange(len(s))) % len(x); x[idx] += s
+    return x + lp(white(d), 260) * .3
+put("amb_lap", lap(17), .4)
+hw = lp(white(22), 260) * wander(22, 1.2, 2.2, .3) + bp(white(22), 500, 1500) * .35 * wander(22, .3, 1.0, .6)
+for _ in range(11):  # tyres over an expansion joint: two axles
+    i = R.integers(0, len(hw) - SR); g = R.uniform(.7, 2.2)
+    for k in (0, int(SR * R.uniform(.09, .15))): b = lp(white(.09), 240) * env(.09, .002, 45) * g * 6; hw[i + k:i + k + len(b)] += b
+put("amb_highway", loop(hw, 2), .42)
+ac = np.sin(2 * np.pi * 60 * t_(8)) * .5 + np.sin(2 * np.pi * 120 * t_(8)) * .8 + np.sin(2 * np.pi * 240 * t_(8)) * .25 + lp(white(8), 900) * .8 + bp(white(8), 280, 330) * .7
+put("hum_aircon", loop(ac * (1 + .12 * np.sin(2 * np.pi * 7.5 * t_(8))), .5), .3)
+lv = np.zeros(int(SR * 9)); rustle = bp(white(9), 1700, 8000) * wander(9, 0, 1, 1.4) ** 2.2
+put("amb_palms", loop(rustle + bp(white(9), 3000, 9000) * wander(9, 0, 1, 5) ** 6 * 1.6, .6), .3)
+def gull(n):
+    o = []; a = 0.0
+    for k in range(n):
+        d = R.uniform(.22, .42) * (1.5 if k == 0 else 1); t = t_(d); f = R.uniform(1150, 1400) * (1 + .28 * np.sin(np.pi * np.minimum(t / d * 1.25, 1))) ; ph = 2 * np.pi * np.cumsum(f) / SR
+        o.append((a, (np.sin(ph) + .7 * np.sin(2 * ph) + .5 * np.sin(3 * ph) + .25 * np.sin(4 * ph)) * (1 + .4 * np.sin(2 * np.pi * 74 * t)) * np.hanning(len(t)) ** .5)); a += d + R.uniform(.05, .16)
+    return mix(a + .3, *o)
+for k, n in enumerate((3, 6, 4)): put(f"gull_{k}", room(gull(n), .8, .3, 5000), .5)
+def crow(seg):
+    f = np.concatenate([np.linspace(a, b, int(SR * d)) for a, b, d in seg]); e = np.concatenate([np.hanning(int(SR * d)) ** .35 for _, _, d in seg]); ph = 2 * np.pi * np.cumsum(f) / SR
+    x = sum(np.sin(k * ph) * g for k, g in ((1, .7), (2, 1), (3, .8), (4, .6), (5, .4), (6, .3))) * (1 + .3 * np.sin(2 * np.pi * 47 * np.arange(len(f)) / SR)); return x * e + bp(white(len(f) / SR + .01)[:len(f)], 1200, 5000) * e * .3
+put("rooster", room(crow(((430, 560, .16), (560, 690, .16), (650, 860, .34), (860, 560, .85))), .9, .3, 4000), .5)
+def horn(fs, d, a=.12): t = t_(d); return sum(np.sign(np.sin(2 * np.pi * f * t + .1 * np.sin(2 * np.pi * 5 * t))) * .5 + np.sin(2 * np.pi * f * t) for f in fs) * np.minimum(t / a, 1) * np.minimum((d - t) / .25, 1)
+put("boat_horn", room(lp(mix(4.2, (0, horn((98, 147), 1.5, .2)), (2.0, horn((98, 147), 1.9, .2))), 900), 2.5, .4, 900), .6)
+put("train_horn", room(lp(mix(9.5, (0, horn((311, 370, 415, 494), 2.1)), (2.7, horn((311, 370, 415, 494), 2.0)), (5.2, horn((311, 370, 415, 494), .7)), (6.3, horn((311, 370, 415, 494), 2.8))), 2600), 3.0, .45, 1500), .5)
+rl = np.zeros(int(SR * 16))
+for a in np.arange(0, 15.5, .74):
+    for dt, g in ((0, 1), (.115, .8), (.34, .9), (.455, .7)): b = (lp(white(.10), 500) * 3 + bp(white(.10), 1500, 3500) * .5) * env(.10, .001, 48) * g; i = int((a + dt) * SR); rl[i:i + len(b)] += b[:len(rl) - i]
+put("train_pass", (rl + lp(white(16), 180) * 4 + bp(white(16), 900, 2600) * .25 * wander(16, 0, 1, 2)) * np.interp(t_(16), [0, 5, 11, 16], [0, 1, 1, 0]) ** 1.5, .7)
+pl = (lp(white(24), 420) * 3 + bp(white(24), 700, 2200) * .5 * np.interp(t_(24), [0, 11, 24], [1, .8, .1])) * np.interp(t_(24), [0, 10, 13, 24], [0, 1, 1, 0]) ** 2
+put("plane", pl * wander(24, .75, 1.1, 1.5), .5)
+hc = lp(white(18), 700) * (np.maximum(0, np.sin(2 * np.pi * 11.4 * t_(18))) ** 3 * 3 + .25) + np.sin(2 * np.pi * 91 * t_(18)) * .4
+put("chopper", hc * np.interp(t_(18), [0, 7, 11, 18], [0, 1, 1, 0]) ** 1.5, .6)
+put("sprinkler", mix(4.0, *[(k * .19, bp(white(.09), 2500, 9000) * env(.09, .004, 38)) for k in range(16)], (3.05, bp(white(.9), 3000, 9500) * wander(.9, .4, 1, 30) * .5)), .3)
+put("mower", loop(sum(np.sign(np.sin(2 * np.pi * 52 * k * t_(9) + k)) / k for k in (1, 2, 3)) * wander(9, .7, 1, 3) + lp(white(9), 1500) * 1.5, .4) * np.interp(np.linspace(0, 1, int(SR * 9) - int(SR * .4)), [0, .15, .85, 1], [0, 1, 1, 0]), .4)
+put("dominoes", mix(2.6, *[(a, (bp(white(.03), 1800, 7000) + np.sin(2 * np.pi * R.uniform(1500, 2100) * t_(.03))) * env(.03, .0005, 160) * R.uniform(.5, 1)) for a in (0, .06, .15, .9, 1.7, 1.74, 1.83, 1.9, 2.02, 2.1, 2.2)]), .5)
+put("screen_door", room(mix(1.2, (0, np.sin(2 * np.pi * np.cumsum(np.linspace(620, 980, int(SR * .5))) / SR) * np.hanning(int(SR * .5)) * .2 * (1 + np.sin(2 * np.pi * 33 * t_(.5)))), (.62, lp(white(.2), 1400) * env(.2, .001, 26)), (.78, lp(white(.12), 1400) * env(.12, .001, 34) * .5))), .55)
+put("baby", mix(3.4, *[(a, sum(np.sin(2 * np.pi * k * np.cumsum(430 * (1 + .22 * np.sin(np.pi * t_(d) / d)) * (1 + .015 * np.sin(2 * np.pi * 7 * t_(d)))) / SR) / k for k in (1, 2, 3, 4, 5)) * np.hanning(int(SR * d)) ** .5) for a, d in ((0, .8), (1.0, .9), (2.1, 1.1))]), .3)
+put("dishes", mix(1.8, *[(a, sum(np.sin(2 * np.pi * f * t_(.16)) for f in R.uniform(1700, 5200, 4)) * env(.16, .001, 30) * R.uniform(.3, 1)) for a in (0, .11, .5, .58, 1.1, 1.32)]), .3)
+
 if __name__ == "__main__":
     out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
     for name, x in OUT.items():

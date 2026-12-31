@@ -123,6 +123,23 @@ static func area_at(p: Vector3) -> String:
 static func mainland(p: Vector3) -> bool: return p.x < -520.0
 
 ## What is underfoot, before anything is drawn: road, bridge, alley, lot, walk, grass, sand, water, dirt.
+## Where the water is within reach of someone standing here, or INF.
+static func water_by(p: Vector3, reach := 3.4) -> Vector3:
+	for k in [1.2, 2.2, reach]: for i in 16: var q := p + Vector3(sin(i * TAU / 16.0), 0, cos(i * TAU / 16.0)) * float(k); if kind_at(q.x, q.z) == "water": return q
+	return Vector3.INF
+
+## Where the current leaves something: along the same shore, a little way up or down.
+static func ashore(p: Vector3, along: float) -> Vector3:
+	if p.x > 60.0: return Vector3(WATER_X - 3.0, 0, clampf(p.z + along, 0, 330))
+	var river := p.x < CityData.SHORE_W + 6.0
+	for tries in 6:
+		var o := (Vector3(p.x + along, 0, p.z) if river else Vector3(p.x, 0, p.z + along)) if tries < 5 else p; along *= .5
+		for r in range(1, 60):
+			for i in 12:
+				var q := o + Vector3(sin(i * TAU / 12.0), 0, cos(i * TAU / 12.0)) * r * 1.5
+				if kind_at(q.x, q.z) not in ["water", "bridge", "span", "road"] and q.x > WEST and q.z > NORTH and q.z < SOUTH: return q
+	return p
+
 static func kind_at(x: float, z: float) -> String:
 	for a in AVENUES:
 		if absf(x - a.x) < a.w * .5 and z > a.z0 - 40.0 and z < a.z1 + 40.0: return "bridge" if in_water(x, z) else "road"

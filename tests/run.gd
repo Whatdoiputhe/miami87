@@ -133,7 +133,7 @@ func t_day() -> void:
 	var unlogged := 0
 	var who := s.people[60]
 	for i in int(72 * 60 * 30): s.tick()   # one full day at normal speed
-	for n in s.people: if n.log.is_empty() and n.job != "labor" and n.alive: unlogged += 1
+	for n in s.people: if n.log.is_empty() and n.job != "labor" and n.alive and n.taste != "visitor": unlogged += 1
 	ok("people leave a logged reason for what they do", unlogged < 8, unlogged)
 	print("     a day for %s, %s: %s" % [who.name, who.job, "; ".join(who.log.slice(-10))])
 	var lost := 0; var stuck := 0

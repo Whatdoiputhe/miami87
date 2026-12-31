@@ -133,6 +133,8 @@ func mourn(sim: CitySim, v: Npc, k := 1.0) -> void:
 		var f := sim.people[id]; if not f.alive: continue
 		f.grief = maxf(f.grief, k * (1.0 if f.household == v.household else .45)); if k >= 1.0: f.fear = minf(1.0, f.fear + .3)
 
+func leave_for_good(sim: CitySim, n: Npc) -> void: _leave(sim, n.id, "ohio", _named(sim), sim.clock.day_index())
+
 func _leave(sim: CitySim, id: int, why: String, named: Dictionary, d: int) -> void:
 	var head := sim.people[id]; var group: Array[Npc] = [head]
 	if head.job != "tourist": group.assign(sim.people.filter(func(n: Npc) -> bool: return n.household == head.household and n.home == head.home and n.alive and not n.gone and not n.in_custody and n.household >= 0))

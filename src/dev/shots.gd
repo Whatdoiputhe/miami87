@@ -265,3 +265,12 @@ func green() -> void:  # hedges, trees and yards by day
 	await at(10.5, Vector3(-200, 0, 150), 0.0); var k := 0
 	for b: Dictionary in g.sim.map.buildings:
 		if b.kind == "apts" and b.style in ["bungalow", "spanish", "duplex", "shotgun", "court"] and b.id % 7 == 3 and k < 6: k += 1; await _by(b.outside + b.out * 6.5 + b.uu * 4.0, b.door, .02); await snap("green%d" % k, 24)
+
+## What moves out of reach: highway, gulls, a plane, boats, the helicopter and its light.
+func sky() -> void:
+	var sim := g.sim
+	for q: Array in [["hw", Vector3(-925, 0, 110), -90, 17.4, .10], ["hwn", Vector3(-925, 0, 110), -60, 19.9, .10], ["gulls", Vector3(118, 0, 100), -110, 11.0, .30], ["plane", Vector3(110, 0, 120), -90, 16.0, .28], ["ship", Vector3(140, 0, 120), -100, 9.0, .02], ["shipn", Vector3(140, 0, 120), -100, 22.0, .02], ["boat", Vector3(-392, 0, 60), 90, 15.0, .0], ["heli", Vector3(-20, 0, 128), -40, 22.5, .55], ["heli2", Vector3(40, 0, 100), 90, 22.5, .20]]:
+		await at(q[3], q[1], deg_to_rad(q[2]), q[4]); sim.weather.rain = 0.0; sim.weather.wetness = 0.0; sim.weather.cloud = .15; g.world.settle(q[1]); g.player.place(q[1], deg_to_rad(q[2])); g.player.first = true; g.player.pitch = q[4]
+		if q[0].begins_with("heli"): Mood.frighten(sim, 3); sim.media.hot_spot = q[1] + Vector3(6, 0, -34); sim.police.alert = 60.0; sim.police.alert_pos = sim.media.hot_spot; g.above.chopper.visible = true; g.above.chopper.position = q[1] + Vector3(14, 46, -58); g.above._hunt = sim.media.hot_spot
+		if q[0] == "plane": g.above._fly = 3.0; g.above.plane.set_meta("z", 60.0)
+		g.player.pitch = q[4]; await snap("sky_" + q[0], 40)

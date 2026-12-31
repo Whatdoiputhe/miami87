@@ -108,7 +108,7 @@ func start(sim: CitySim, n: Npc, already: bool) -> void:
 	if already and n.path.size() > 1:
 		var skip_ := r.randi() % maxi(1, n.path.size() - 1); if n.path[skip_].distance_to(p) > 8.0 and sim.map.building_at(n.path[skip_]) < 0: n.pos = n.path[skip_]; n.path_i = skip_ + 1
 		var f := n.path[n.path_i] - n.pos; if Vector2(f.x, f.z).length() > .1: n.heading = atan2(-f.x, -f.z)
-	if r.randf() < .30: _friend(sim, n)
+	if r.randf() < .30 + .5 * sim.fear_at(p): _friend(sim, n)
 
 ## The other end of a walk that goes past where you are, not to you.
 func _across(sim: CitySim, at: Vector3) -> Vector3:

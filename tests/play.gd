@@ -37,7 +37,8 @@ func calm() -> void:
 	g.sim.player.stress = .1; g.sim.player.stability = .8; g.sim.player.hunger = .1; g.sim.player.fatigue = .1; g.sim.player.stamina = 1.0; g.sim.player.blood_level = 1.0; g.sim.player.wounds.clear(); g.visit = {}
 
 func fresh() -> void:
-	Input.action_release("forward"); await g.load_city(); g._start(); await frames(5)
+	Input.action_release("forward"); if g.hud.busy(): g.hud.close()
+	await g.load_city(); g._start(); await frames(5)
 
 ## Caught or dead: sit through the file and wait for the title before starting again.
 func over() -> void:
@@ -250,7 +251,7 @@ func dolls() -> void:
 
 func _act(text: String) -> Dictionary:
 	g._look()
-	if g.acts.is_empty() and not _told: _told = true; print("    nothing to do: state %s control %s busy %s drive %s drag %d inside %d at %s" % [g.state, g.player.control, g.hud.busy(), g.player.driving, g.sim.player.dragging, g.sim.map.building_at(g.sim.player.pos), g.player.position])
+	if g.acts.is_empty() and not _told: _told = true; print("    open: ", g.hud.options.map(func(o: Dictionary) -> String: return o.get("text", "?")) if g.hud.busy() else []); print("    nothing to do: state %s control %s busy %s drive %s drag %d inside %d at %s" % [g.state, g.player.control, g.hud.busy(), g.player.driving, g.sim.player.dragging, g.sim.map.building_at(g.sim.player.pos), g.player.position])
 	for a: Dictionary in g.acts: if a.text.begins_with(text): return a
 	return {}
 
@@ -403,7 +404,10 @@ func life() -> void:
 	for i in b.plan.spots.size(): if b.plan.spots[i].t == "queue": q = i; break
 	ok(await go_to(g.sim.map.spot_pos(b, q)), "from your bed to the Night Owl counter on foot, %.0f game minutes" % ((g.sim.clock.seconds - start) / 60.0))
 	ok(not _act("Counter").is_empty(), "the counter is there"); g.sim.skip(maxf(0.0, fposmod(22.0 - g.sim.clock.hour(), 24.0) * 60.0)); await g.shift(); ok(g.sim.player.shifts == 1, "the shift")
-	ok(await go_to(g.sim.home_pos(-1)), "and home again"); ok(not _act("Lie down").is_empty() or not _act("Change").is_empty(), "to your own room"); await g.sleep_until(-1.0)
+	ok(await go_to(g.sim.home_pos(-1)), "and home again"); 
+	var hb: Dictionary = g.sim.map.buildings[g.sim.player.home]; var hu: Dictionary = hb.plan.units[g.sim.player.unit]
+	for it: Dictionary in hb.plan.items: if it.k == "bed" and it.u > hu.u0 and it.u < hu.u1 and it.v > hu.v0 and it.v < hu.v1: ok(await go_to(CityMap.local(hb, it.u, it.v), 150) or g.sim.player.pos.distance_to(CityMap.local(hb, it.u, it.v)) < 1.8, "over to the bed")
+	ok(not _act("Lie down").is_empty() or not _act("Change").is_empty(), "to your own room"); await g.sleep_until(-1.0)
 	ok(g.state == "play" and g.sim.clock.day_index() >= 1, "sleep, and it is %s" % g.sim.clock.time_text())
 
 ## Walk between random places all over the district.
@@ -490,13 +494,14 @@ func story() -> void:
 	await put(Vector3(73, 0, 100)); g.visit = {"kind": "stop", "reason": "description", "since": 0.0, "case": -1}; g.stopped(); await frames(3); ok(g.guest != null and g.guest.position.distance_to(g.player.position) < 1.8, "an officer who stops him is standing there"); g.hud._take(0); await frames(3); ok(g.guest == null, "and leaves")
 	g.visit = {}
 	while sim.clock.day_index() < 30: sim.clock.seconds += 86400.0
-	await _until(13.0); calm(); g.visit = {}; await put(room); g.hints["beat_day"] = -1; 
+	await _until(13.0); calm(); g.visit = {}; await put(room); g.story._wait = 1.0; g.hints["beat_day"] = -1; 
 	for k in 400:
 		if g.hud.busy(): break
 		await get_tree().process_frame
 	ok(g.hud.busy() and g.hints.has("year"), "a year comes round (day %d)" % sim.clock.day_index()); g.hud._take(0); await frames(12); ok(g.state == "play", "the first year is not the end of it")
+	sim.player.rent_due_day = 9999; sim.player.rent_late = 0; sim.player.evicted = false
 	while sim.clock.day_index() < 400: sim.clock.seconds += 86400.0
-	await _until(13.0); calm(); g.visit = {}; await put(room); g.hints["beat_day"] = -1
+	await _until(13.0); calm(); g.visit = {}; await put(room); g.story._wait = 1.0; g.hints["beat_day"] = -1
 	for k in 400:
 		if g.hud.busy(): break
 		await get_tree().process_frame
@@ -513,8 +518,10 @@ func edges() -> void:
 	var had := sim.traces.size(); await press("attack", 2); await frames(4); ok(sim.traces.size() >= had, "a shot fired at nothing"); sim.trace("casing", sim.player.pos, 0, .7, {}); await frames(20)
 	var a := _act("Pick it up"); ok(not a.is_empty(), "a casing can be found"); if a: had = sim.traces.size(); (a.fn as Callable).call(); ok(sim.traces.size() == had - 1, "and taken away")
 	sim.player.weapon = "hands"; ok(g.fx.notice.is_empty() and _act("Read the notice").is_empty(), "no notice before there is a sketch")
-	sim.media.editions.append({"day": 1, "date": "x", "headline": "x", "stories": [], "weather": "clear", "temp": 88, "sketch": {"face": [.6, .4, .5, .7], "beliefs": {"hair": [0, 1, 0, 0], "beard": [0, 1], "glasses": [1, 0]}}}); g.fx.refresh_notices(); var reach := 0
+	sim.media.editions.append({"day": 1, "date": "x", "headline": "x", "stories": [], "weather": "clear", "temp": 88, "sketch": {"face": [.6, .4, .5, .7], "beliefs": {"hair": [0, 1, 0, 0], "beard": [0, 1], "glasses": [1, 0]}}}); g.fx.refresh_notices(); sim.police.calls.clear(); sim.police.alert = 0.0; g.visit = {}; sim.player.items.erase("pistol"); var reach := 0
 	for q: Vector3 in g.fx.notices:
+		sim.police.alert = 0.0; sim.player.caught_t = 0.0; g.visit = {}; calm()
+		if g.hud.busy(): g.hud.close(); g.player.control = true
 		for b in sim.map.buildings:
 			if CityMap.local(b, b.plan.door + 1.55, -.05, 1.62).distance_to(q) < .01: await put(q + b.out * .9 - Vector3(0, q.y, 0)); if not _act("Read the notice").is_empty(): reach += 1
 	ok(reach == g.fx.notices.size(), "every notice can be read (%d of %d)" % [reach, g.fx.notices.size()]); g.notice(); await frames(3); ok(g.hud.busy(), "it opens"); g.hud.close(); await frames(3); ok(g.player.control, "and closes")
@@ -523,7 +530,12 @@ func edges() -> void:
 	calm(); g.shift(); await frames(3); g.night.robot = false
 	while not g.night.on: await get_tree().process_frame
 	await frames(20); g.pause_menu(); await frames(2); ok(get_tree().paused and g.hud.busy() and not g.save_game(true), "a shift can be paused, not saved"); g.hud._take(0); await frames(4); ok(not get_tree().paused and g.player.control and g.night != null, "and gone back to")
-	g.pause_menu(); await frames(2); g.hud._take(4); await frames(60); ok(g.state == "title" and g.night == null, "leaving for the title drops the shift (%s)" % g.state)
+	g.pause_menu(); await frames(2); g.hud._take(4)
+	var t0 := Time.get_ticks_msec()  # the city goes up in real seconds, however fast the frames are
+	while Time.get_ticks_msec() - t0 < 60000:
+		if g.state == "title": break
+		await get_tree().process_frame
+	ok(g.state == "title" and g.night == null, "leaving for the title drops the shift (%s)" % g.state)
 	await fresh(); ok(g.state == "play" and g.player.control and g.actors.skip_place == -1, "and a new life starts clean")
 	sim = g.sim; calm(); sim.skip(fposmod(22.2 - sim.clock.hour(), 24.0) * 60.0); while sim.clock.weekday() in [0, 3]: sim.skip(1440.0)
 	g.shift(); await frames(3)
@@ -577,3 +589,38 @@ func _deeds(kinds: Array, runs: int, seed_: int) -> void:
 	for w: String in wrong: print("    WRONG ", w, " x", wrong[w])
 	ok(staged > 0 and wrong.is_empty(), "%d killings carried out, %d kinds of trouble" % [staged, wrong.size()]); print("    of %d people within 9 m who could see, %d reacted" % [near, alarmed])
 	g.auto_hold = false; calm()
+
+## Everything the people near him ever say, both answers, and then two and a half years to see which of it comes up by itself.
+func letters() -> void:
+	var sim := g.sim; await _until(12.0); calm(); var room := sim.home_pos(-1); await put(room); var bad_ := 0; var n := 0
+	for l: Array in Life.ALL:
+		for pick in 2:
+			var nb := Story.neighbor(sim); calm(); sim.player.stability = .8; g.visit = {}; g.story.call_on(["", l[1], l[2], l[3], g.story._say(l[4], nb)], nb); await frames(3)
+			if l[1] != "slot": g.hud._take(0); await frames(3)
+			if not g.hud.busy(): print("    nothing asked: ", l[0]); bad_ += 1
+			g.hud._take(pick)
+			for i in 900:
+				if g.state == "play" and g.player.control and g.guest == null and not g.hud.busy(): break
+				await get_tree().process_frame
+			if not (g.state == "play" and g.player.control and g.guest == null): print("    stuck: ", l[0], " ", pick, " ", g.state, " ", g.player.control, " ", g.guest); bad_ += 1
+			if "{" in str(sim.player.notes[-1]) or "%" in str(sim.player.notes[-1]): print("    a hole in: ", sim.player.notes[-1]); bad_ += 1
+			n += 1; await put(room)
+	ok(bad_ == 0, "%d conversations open, answer and let go" % n)
+
+func letters2() -> void:
+	var sim := g.sim; var got := {}; var room := sim.home_pos(-1); g.hints["bond"] = 1; await _until(12.0); await put(room)
+	sim.player.notes.append("Ellen is coming in July. I said yes."); var day := 0
+	while day < 900 and g.state == "play":
+		day += 1 + (30 if day % 200 == 0 else 0); if day % 200 == 0: for i in 30: sim.years.pass_day(sim)
+		sim.years.pass_day(sim); calm(); sim.player.rent_due_day = 9999; g.visit = {}; sim.over = ""
+		if day in [40, 75, 100, 160]: Mood.frighten(sim, mini(3, 1 + day / 50)); sim.player.kills = day / 20; sim.player.last_kill = sim.clock.seconds
+		sim.player.pos = room; for i in 3: g.story._wait = 0.0; g.story.update(.1)
+		for i in 4:
+			if not g.hud.busy(): break
+			g.hud._take(0); await frames(3)
+		for i in 400:
+			if g.player.control and not g.hud.busy(): break
+			await get_tree().process_frame
+		for k: String in g.hints: if k.begins_with("life_") and k != "life_seen" and not got.has(k): got[k] = day
+	print("    ", got); ok(got.size() >= 12, "%d of %d come up by themselves in %d days" % [got.size(), Life.ALL.size(), day]); ok(g.state == "play", "and he is still here")
+	print("    ", sim.player.notes.slice(-14))
