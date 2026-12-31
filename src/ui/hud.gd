@@ -143,7 +143,7 @@ func newspaper(e: Dictionary) -> void:
 	var t := text(v, "THE BEACH EXAMINER", 44, INK, false); t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var d := text(v, "%s   ·   %s, %d°F   ·   25 cents" % [e.date, e.weather.capitalize(), e.temp], 15, INK); d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_rule(v)
-	var h := text(v, e.headline, 32, INK); h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var h := text(v, e.headline, 58 if e.get("big", false) and e.headline.length() < 22 else 46 if e.get("big", false) else 32, INK); h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_rule(v)
 	var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 22); row.size_flags_vertical = Control.SIZE_EXPAND_FILL; v.add_child(row)
 	var sketch: Dictionary = e.sketch
@@ -210,6 +210,50 @@ class Face extends Control:
 		for i in 90 if dark else 46: var a := r.randf_range(PI * 1.05, PI * 1.95); var q := m + Vector2(cos(a) * w * 1.03, sin(a) * h * 1.02); draw_line(q, q + Vector2(r.randf_range(-12, 12), r.randf_range(-16, 14)), c, 1.6)
 		if _top("beard") == 1: for i in 120: var a := r.randf_range(.18, PI - .18); var q := m + Vector2(cos(a) * w * r.randf_range(.55, .95), sin(a) * h * r.randf_range(.62, .98)); draw_line(q, q + Vector2(r.randf_range(-3, 3), r.randf_range(4, 9)), c, 1.2)
 		for i in 26: var y := s.y * .80 + i * 2.0; draw_line(Vector2(s.x * .12 + i * .6, y), Vector2(s.x * .88 - i * .3, y + 2), Color(c, .10), 1)
+
+## The wall calendar, days going by on it, and what he wrote on them.
+var cal: Almanac
+func almanac(sim: CitySim) -> Almanac:
+	close(false); cal = Almanac.new(); cal.sim = sim; cal.from = sim.clock.day_index(); cal.lines = sim.years.diary.size(); cal.set_anchors_preset(Control.PRESET_FULL_RECT); cal.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(cal)
+	return cal
+
+func almanac_off() -> void:
+	if cal: cal.queue_free(); cal = null
+
+class Almanac extends Control:
+	const PICS := [["1b2f4a", "e7e2d2", "SNOWBIRDS WELCOME"], ["5a2f3d", "f0c9b8", "BE MINE AT THE BEACH"], ["2f5a4a", "d8e6b0", "EVERYTHING GROWS"], ["31607a", "f3e3a8", "HIGH TIDE, LOW PRICES"], ["7a3f2a", "f2b880", "MANGO SEASON"], ["2b4d66", "f7e7b5", "HURRICANE SEASON: ARE YOU READY?"], ["7c2430", "f4efe0", "LET FREEDOM RING"], ["8a4a20", "ffd28a", "HOT ENOUGH?"], ["3b3f5c", "c8d0e0", "BOARD UP EARLY"], ["2a2038", "f08a30", "TRICK OR TREAT"], ["5b3a22", "e8c890", "GIVE THANKS"], ["143528", "e8e0c8", "SEASON'S GREETINGS"]]
+	var sim: CitySim; var from := 0; var lines := 0; var why := ""
+	func _process(_d: float) -> void: queue_redraw()
+	func _draw() -> void:
+		var f := (get_parent() as Hud).serif; var dt := sim.clock.date(); var ink := Color("2a2520"); var w := 420.0; var h := 560.0; var o := Vector2(size.x * .30 - w * .5, size.y * .5 - h * .5); var pic: Array = PICS[dt.month - 1]
+		draw_rect(Rect2(Vector2.ZERO, size), Color("0c0a0c")); draw_rect(Rect2(o + Vector2(7, 9), Vector2(w, h)), Color(0, 0, 0, .5)); draw_rect(Rect2(o, Vector2(w, h)), Color("ddd3b8"))
+		var pr := Rect2(o + Vector2(16, 16), Vector2(w - 32, 190)); draw_rect(pr, Color(pic[0]))
+		draw_circle(pr.position + Vector2(290, 74 + 8 * sin(dt.month)), 34, Color(pic[1])); for i in 6: draw_rect(Rect2(pr.position + Vector2(0, 118 + i * 12), Vector2(pr.size.x, 5)), Color(pic[1], .10 + .05 * i))
+		for k in 3:  # palms, as a printer in Hialeah sees them
+			var b := pr.position + Vector2(50 + k * 38, 190 - k * 8); var t := b + Vector2(12 + k * 3, -104 + k * 14); draw_line(b, t, Color(0, 0, 0, .75), 5)
+			for q in 7: var a := -PI * q / 6.0; draw_line(t, t + Vector2(cos(a) * 32, sin(a) * 13 + 11), Color(0, 0, 0, .75), 4)
+		draw_string(f, pr.position + Vector2(0, 180), pic[2], HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 15, Color(pic[1]))
+		draw_string(f, o + Vector2(0, 240), "%s %d" % [SimClock.MONTHS[dt.month].to_upper(), dt.year], HORIZONTAL_ALIGNMENT_CENTER, w, 28, ink)
+		var first := posmod(dt.weekday - (dt.day - 1), 7); var n: int = 28 + (1 if dt.year % 4 == 0 else 0) if dt.month == 2 else 30 if dt.month in [4, 6, 9, 11] else 31; var cw := (w - 40) / 7.0; var today := sim.clock.day_index()
+		for i in 7: draw_string(f, o + Vector2(20 + i * cw, 264), "SMTWTFS"[i], HORIZONTAL_ALIGNMENT_CENTER, cw, 13, Color("8a2a22") if i == 0 else ink)
+		for d in range(1, n + 1):
+			var c := first + d - 1; var at := o + Vector2(20 + (c % 7) * cw, 272 + (c / 7) * 44.0); draw_rect(Rect2(at, Vector2(cw, 44)), Color(ink, .35), false, 1.0)
+			draw_string(f, at + Vector2(5, 18), str(d), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("8a2a22") if c % 7 == 0 or SimClock.HOLIDAYS.has("%d-%d" % [dt.month, d]) else ink)
+			var day: int = today + d - dt.day
+			if day < today and day >= 0: draw_line(at + Vector2(9, 11), at + Vector2(cw - 10, 38), Color("7a1f1c", .8 if day >= from else .4), 2.5); draw_line(at + Vector2(cw - 9, 12), at + Vector2(10, 37), Color("7a1f1c", .8 if day >= from else .4), 2.5)
+			elif day == today: draw_arc(at + Vector2(cw * .5, 22), 20, 0, TAU, 24, Color("7a1f1c"), 2.0)
+		draw_string(f, o + Vector2(0, h - 9), "Compliments of BISCAYNE HARDWARE. Keys cut.", HORIZONTAL_ALIGNMENT_CENTER, w, 13, Color(ink, .7))
+		# The spiral pad beside it.
+		var y := size.y - 90.0; var x := size.x * .54; var ww := size.x * .40
+		var l: Array = sim.years.diary.slice(lines)
+		if why != "": y -= _write(f, why, Vector2(x, y), ww, Color("f2e6c0")) + 16.0
+		for i in range(l.size() - 1, -1, -1):
+			if y < 90.0: break
+			y -= _write(f, l[i].date + ".  " + l[i].text, Vector2(x, y), ww, Color("cfc3a2", clampf((y - 60.0) / 260.0, .15, 1.0))) + 14.0
+		draw_string(f, Vector2(x, 60), "%s" % ["Day %d" % (today + 1)], HORIZONTAL_ALIGNMENT_LEFT, ww, 17, Color("8a7f66"))
+	func _write(f: Font, s: String, at: Vector2, w: float, c: Color) -> float:
+		var h := f.get_multiline_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, w, 20).y
+		draw_multiline_string(f, at + Vector2(0, -h + 18), s, HORIZONTAL_ALIGNMENT_LEFT, w, 20, -1, c); return h
 
 class StreetMap extends Control:
 	## The folding map from the glove box: the whole city, and what he has pencilled on it.

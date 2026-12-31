@@ -148,8 +148,14 @@ func _process(dt: float) -> void:
 		_law(dt)
 		story.update(dt)
 
+var chance := {}           ## what the moment offers: {id, kind}
+var auto_hold := false
+func act_on(id: int, k: String) -> Deed:
+	var d := Deed.new(); add_child(d); used = {}; hud.prompt.text = ""; d.begin(self, id, k); return d
+
 func _keys() -> void:
 	if hud.busy() or not player.control: return
+	if Input.is_action_just_pressed("deed") and not chance.is_empty(): act_on(chance.id, chance.kind); chance = {}; return
 	if Input.is_action_just_pressed("use") and not used.is_empty():
 		if not str(used.text).begins_with("Talk"): player.human.use()
 		(used.fn as Callable).call()
@@ -267,6 +273,13 @@ func _look() -> void:
 		var s: float = a.at.distance_to(here + Vector3(0, 1, 0)) + a.bias - (a.at - eye).normalized().dot(look) * 1.6
 		if s < best: best = s; used = a
 	hud.prompt.text = "" if used.is_empty() else "%s   %s" % [Settings.key_name("use"), used.text]
+	chance = {}
+	if not player.driving and p.dragging < 0 and player.swing_t < 0.0 and p.stamina > .25 and (p.at_hand() != "hands" or p.sneaking or p.kills > 0):  # someone within reach who has not noticed
+		var near := 1e9
+		for id: int in actors.people:
+			var d: float = actors.people[id].h.position.distance_to(here); if d > 2.2 or d > near: continue
+			var k := Deed.offer(sim, actors, id, here); if k != "" and (actors.people[id].h.position - here).normalized().dot(player.forward()) > -.2: near = d; chance = {"id": id, "kind": k}
+		if not chance.is_empty(): hud.prompt.text += ("\n" if hud.prompt.text != "" else "") + "%s   %s%s" % [Settings.key_name("deed"), Deed.label(chance.kind), "  (hold)" if chance.kind in Deed.LONG else ""]
 
 ## --- doors ---
 var opened := {}   ## doors he has pushed open himself
@@ -342,6 +355,7 @@ func _inside(b: Dictionary) -> void:
 			if i.u < u.u0 or i.u > u.u1 or i.v < u.v0 or i.v > u.v1 or Vector2(i.u, i.v).distance_to(q) > 1.9: continue
 			var at := CityMap.local(b, i.u, i.v, .8)
 			match i.k:
+				"calendar": _add("The calendar", at + Vector3(0, .7, 0), calendar)
 				"bed": _add("Lie down", at, bed)
 				"dresser": _add("Change clothes", at, wardrobe)
 				"kitchenette": _add("Sink and icebox", at, kitchen)
@@ -391,7 +405,7 @@ func _eat(food: float, cheer := .0) -> Callable:
 	return func() -> void: sim.player.hunger = maxf(0.0, sim.player.hunger - food); sim.player.stability = minf(1.0, sim.player.stability + cheer); Sound.ui("eat", -10.0)
 
 func counter(b: Dictionary) -> void:
-	var p := sim.player; var c := PlayerState.PRICES; var o := []; var body := "You have $%.2f." % p.money
+	var p := sim.player; var c := sim.prices(); var o := []; var body := "You have $%.2f." % p.money
 	if not sim.is_open(b): hud.note("Nobody is serving.", 2.0); return
 	_hold()
 	match b.kind:
@@ -411,7 +425,7 @@ func counter(b: Dictionary) -> void:
 		"hotel": o = [_buy("room", 28.0, "A room until morning", b, func() -> void: sleep_until(8.0))]
 		"records": o = [{"text": "Listen to a record", "fn": func() -> void: p.stress = maxf(0.0, p.stress - .08); pass_time(20.0, "Side B is always better.")}]
 		"office":
-			if b.name == "Biscayne Travel": o = [{"text": "One-way ticket, new name   $640.00", "off": p.money < c.ticket, "fn": leave_town}]; body += "\nPosters of places where nobody knows you."
+			if b.name == "Biscayne Travel": o = [{"text": "One-way ticket, new name   $%.2f" % c.ticket, "off": p.money < c.ticket, "fn": leave_town}]; body += "\nPosters of places where nobody knows you."
 			elif b.name == "Alton Labor Hall": o = [{"text": "Take a day's work   (until 5 PM, about $33)", "off": sim.clock.hour() > 11.0 or p.worked_today == sim.clock.day_index(), "fn": labor}]
 			else: body = "\"Do you have an appointment?\""
 		"police": body = "The desk sergeant looks up, then down again."; o = [{"text": "Ask if there's any news", "fn": func() -> void: hud.say("Sergeant", "If there was, you'd read it in the paper like I do.")}]
@@ -455,11 +469,11 @@ func tv() -> void:
 
 func rent() -> void:
 	_hold(); var p := sim.player; var due := p.rent_due_day - sim.clock.day_index()
-	hud.choose("Rent", [{"text": "Put $%.0f in the envelope" % PlayerState.RENT, "off": p.money < PlayerState.RENT, "fn": func() -> void: p.pay(PlayerState.RENT); p.rent_due_day += 7; p.rent_late = 0; Sound.ui("paper"); hud.say("", "Another week with a door that locks.")}, {"text": "Not today"}], "Due %s." % ("in %d days" % due if due > 0 else "now. %d days late" % p.rent_late if p.rent_late > 0 else "today"))
+	hud.choose("Rent", [{"text": "Put $%.0f in the envelope" % sim.rent(), "off": p.money < sim.rent(), "fn": func() -> void: p.pay(sim.rent()); p.rent_due_day += 7; p.rent_late = 0; Sound.ui("paper"); hud.say("", "Another week with a door that locks.")}, {"text": "Not today"}], "Due %s." % ("in %d days" % due if due > 0 else "now. %d days late" % p.rent_late if p.rent_late > 0 else "today"))
 
 func paper() -> void:
 	if sim.media.editions.is_empty(): hud.note("Yesterday's edition. Come back in the morning.", 3.0); return
-	if not sim.player.pay(PlayerState.PRICES.paper): hud.note("Not even a quarter.", 2.0); return
+	if not sim.player.pay(sim.price("paper")): hud.note("Not even a quarter.", 2.0); return
 	Sound.ui("coin"); Sound.ui("paper"); paper_unread = false; _hold(); hud.newspaper(sim.media.editions[-1])
 
 func bench() -> void:
@@ -474,7 +488,9 @@ func _fire() -> void:
 	sim.player.fired = true; hud.say("Manager", "Don't bother coming in. Any night.")
 
 func weapons() -> void:
-	_hold(); var p := sim.player; var o := [{"text": "Empty hands", "fn": func() -> void: p.weapon = "hands"; p.weapon_out = false}]
+	_hold(); var p := sim.player; var o := [{"text": "Empty hands", "fn": func() -> void: p.weapon = "hands"; p.tucked = ""; p.weapon_out = false}]
+	if p.weapon != "hands": o.append({"text": "Put the %s away, but close" % p.weapon, "fn": func() -> void: p.tucked = p.weapon; p.weapon = "hands"; p.weapon_out = false; Sound.at("cloth", player.position, -8.0)})
+	else: for k: String in ["knife", "hammer", "pistol"]: if p.items.get(k, 0) > 0 and p.tucked != k: o.append({"text": "Keep the %s close, out of sight" % k, "fn": func() -> void: p.tucked = k; hud.note("Under the shirt, where a hand finds it.", 2.5)})
 	for k: String in ["knife", "hammer", "pistol"]: if p.items.get(k, 0) > 0: o.append({"text": k.capitalize() + ("   (%d rounds)" % p.rounds if k == "pistol" else "") + ("   shows under this shirt" if p.shows(k) else ""), "fn": func() -> void: p.weapon = k})
 	if p.items.get("bandage", 0) > 0 and not p.wounds.is_empty(): o.append({"text": "Use a bandage", "fn": func() -> void: p.items["bandage"] -= 1; _treat(.3)})
 	o.append({"text": "Leave it"}); hud.choose("Pockets", o, "Carrying: " + (", ".join(p.items.keys().filter(func(k: String) -> bool: return p.items[k] > 0 and k != "groceries").map(func(k: String) -> String: return "%s x%d" % [k, p.items[k]]))) + ". $%.2f." % p.money)
@@ -498,7 +514,56 @@ func notebook() -> void:
 	if sim.media.killings > 0: know.append("The paper counts %d." % sim.media.killings)
 	for e: Dictionary in sim.media.editions.slice(-2): know.append("%s: %s" % [e.date.get_slice(",", 0), e.headline])
 	for x: String in p.notes.slice(-3): know.append(x)
-	hud.notebook("%s, %s" % [SimClock.DAYS[wd], sim.clock.time_text()], [["Me", " ".join(feel)], ["Work", work], ["Money", "$%.2f. Rent is $%.0f, due %s." % [p.money, PlayerState.RENT, "in %d days" % (p.rent_due_day - sim.clock.day_index()) if p.rent_due_day > sim.clock.day_index() else "now"]], ["Outside", "\n".join(know) if know else "Nothing about me."], ["", "A ticket out, with a new name, is $640 at Biscayne Travel."]])
+	hud.notebook("%s, %s" % [SimClock.DAYS[wd], sim.clock.time_text()], [["Me", " ".join(feel)], ["Work", work], ["Money", "$%.2f. Rent is $%.0f, due %s." % [p.money, sim.rent(), "in %d days" % (p.rent_due_day - sim.clock.day_index()) if p.rent_due_day > sim.clock.day_index() else "now"]], ["Outside", "\n".join(know) if know else "Nothing about me."], ["", "A ticket out, with a new name, is $640 at Biscayne Travel."]])
+
+## --- letting time go ---
+## Why he can't just let the days run yet, or "".
+func unfinished() -> String:
+	var p := sim.player
+	if p.evicted: return "There is no wall to hang it on."
+	if sim.police.pursuing or p.wanted: return "They're looking for me now."
+	if p.dragging >= 0 or not p.trunk.is_empty(): return "Not with somebody in the car."
+	if p.blood > .12: return "There's blood on me. Wash first."
+	if p.pain() > .35: return "I'm bleeding. That first."
+	if not visit.is_empty(): return "A man wants to talk to me. He'll be back."
+	for i: int in sim._bodies:
+		var v := sim.people[i]
+		if not v.gone and v.stash == "" and sim.map.building_at(v.pos) == p.home and sim.map.unit_at(sim.map.buildings[p.home], v.pos) == p.unit: return "There is someone on my floor."
+	return ""
+
+func season_left() -> int:
+	var d := sim.clock.date(); var m: int = d.month; var to: int = [3, 3, 6, 6, 6, 9, 9, 9, 12, 12, 12, 3][m - 1]; var y: int = d.year + (1 if m == 12 else 0)
+	return maxi(8, int((Time.get_unix_time_from_datetime_dict({"year": y, "month": to, "day": 1, "hour": 0, "minute": 0, "second": 0}) - sim.clock.unix()) / 86400.0) + 1)
+
+func calendar() -> void:
+	_hold(); var no := unfinished(); var o := []; var p := sim.player; var s := season_left()
+	for a: Array in [["Let a few days go", 3], ["Let a week go", 7], ["Let two weeks go", 14], ["Let a month go", 30], ["Until the season turns   (%d days)" % s, s]]: o.append({"text": a[0], "off": no != "", "fn": let_go.bind(a[1])})
+	o.append({"text": "Leave it"})
+	var mood := "It's quiet in here. It could stay quiet for a while." if p.urge < .25 else "I go to work. I come home. That's all anybody does." if p.urge < .55 else "The days are getting harder to be inside of." if p.urge < .8 else "I don't trust myself with a whole week."
+	hud.choose("The calendar", o, no if no != "" else sim.clock.date_text() + ".\n" + mood)
+
+const STOPS := {"DETECTIVE": "A card under the door. Det. A. Reyes, Beach Police. \"Will try again.\"", "WARRANT": "The same car has been across the street since morning. Two men in it.", "RENT": "The landlord stood in the doorway until I looked up. Rent.", "EVICTED": "My things were on the landing. The lock was new.", "FIRED": "The manager had my last envelope ready.",
+	"BROKE": "Three days on crackers. I can't let this run.", "SERIAL": "It was on every front page this morning. One man, they said.", "BODY_FOUND": "It's in the paper. They found somebody.", "PURSUIT": "There were sirens and they were for me.", "STOPPED": "A patrolman wrote my name down."}
+
+func let_go(days: int) -> void:
+	if state == "scene": return
+	state = "scene"; player.control = false; used = {}; hud.prompt.text = ""; hud.hush(); hud.black_want = 1.0
+	await wait(.9)
+	var al := hud.almanac(sim); hud.black_want = 0.0; hud.black = 0.0; Sound.quiet(); var pace := .34 if days <= 7 else .16 if days <= 14 else .085; var stop := ""; var from := sim.clock.day_index()
+	for d in days:
+		var t0 := Time.get_ticks_msec(); stop = sim.years.pass_day(sim)
+		if d % 7 == 0: Sound.ui("paper", -16.0)
+		while (Time.get_ticks_msec() - t0) / 1000.0 < pace * (.15 if auto or Input.is_action_pressed("ui_accept") else 1.0): await get_tree().process_frame
+		if state != "scene": hud.almanac_off(); return
+		if stop != "" or sim.over != "": break
+	if stop != "": al.why = STOPS.get(stop, ""); Sound.ui("sting", -8.0); await wait(3.6)
+	else: await wait(1.0)
+	sim.years.land(sim); hud.black = 1.0; hud.black_want = 1.0; hud.almanac_off()
+	actors.forget(); var at: Vector3 = sim.home_pos(-1) if not sim.player.evicted else sim.map.buildings[sim.player.home].outside; player.place(at, player.yaw); await world.settle(at); fx.refresh_notices(); _dress()
+	if state != "scene": return
+	_back(); hud.note("%s\n%s" % [sim.clock.date_text(), sim.clock.time_text()], 6.0)
+	if stop == "": hud.say("", ["%d days. I could tell you what I had for dinner on every one." % (sim.clock.day_index() - from), "The light's different. That's how I know.", "Nobody said anything the whole time. That's the good kind of nothing."][randi() % 3] if sim.player.urge < .7 else "I made it this far. It costs more every time.")
+	if not sim.player.evicted: save_game(true)
 
 ## --- time passing ---
 func pass_time(minutes: float, line: String, sleeping := false) -> void:
@@ -519,7 +584,7 @@ func _back() -> void:
 	if not hud.busy(): _release()
 
 func bed() -> void:
-	_hold(); hud.choose("Bed", [{"text": "Sleep until rested   (saves)", "fn": sleep_until.bind(-1.0)}, {"text": "Sleep until evening   (saves)", "fn": sleep_until.bind(20.5)}, {"text": "Lie awake an hour", "fn": pass_time.bind(60.0, "The ceiling has a stain shaped like a hand.")}, {"text": "Not yet"}])
+	_hold(); hud.choose("Bed", [{"text": "Sleep until rested   (saves)", "fn": sleep_until.bind(-1.0)}, {"text": "Sleep until evening   (saves)", "fn": sleep_until.bind(20.5)}, {"text": "Lie awake an hour", "fn": pass_time.bind(60.0, "The ceiling has a stain shaped like a hand.")}, {"text": "Let the days go...", "fn": calendar}, {"text": "Not yet"}])
 
 func sleep_until(h: float) -> void:
 	var minutes := clampf(sim.player.fatigue * 8.0 + 1.0, 3.0, 9.5) * 60.0 if h < 0.0 else fposmod(h - sim.clock.hour(), 24.0) * 60.0
@@ -554,7 +619,7 @@ func shift(quick := false) -> void:
 	if quick: await _night_passes(total)
 	else: worked = await _night(total)
 	if state != "scene" or worked < 0.0: return
-	var pay := snappedf(worked * PlayerState.WAGE * .82, .01); p.money += pay; p.on_shift = false
+	var pay := snappedf(worked * sim.wage() * .82, .01); p.money += pay; p.on_shift = false
 	if worked >= total - .1: p.shifts += 1; p.missed = maxi(0, p.missed - 1) if p.shifts % 5 == 0 else p.missed
 	else: p.missed += 1; p.notes.append("I walked out of the store in the middle of the night.")
 	p.records.append({"what": "shift", "cost": 0.0, "time": p.shift_start, "end": sim.clock.seconds, "by": "time card"})
@@ -680,6 +745,7 @@ func unload() -> void:
 
 ## --- the law ---
 func _event(kind: String, pos: Vector3, data: Dictionary) -> void:
+	if sim.years.passing and kind in ["SCREAM", "WOKE", "WHO", "SURPRISED", "INTRUDER", "PURSUIT", "PURSUIT_LOST", "POLICE_ARRIVE"]: return
 	match kind:
 		"SCREAM": Sound.at("scream_f" if data.sex == 1 else "scream_m", pos + Vector3(0, 1.6, 0), 4.0, 1.0, 14.0)
 		"WOKE": Sound.at("bedspring", pos, -8.0) if Sound.has("bedspring") else Sound.at("cloth", pos, -4.0)
@@ -760,7 +826,7 @@ func seized() -> void:
 	player.place(sim.map.named("Beach Police").outside, 0.0)
 
 func die() -> void: ending("dead")
-func leave_town() -> void: sim.player.pay(PlayerState.PRICES.ticket); ending("left")
+func leave_town() -> void: sim.player.pay(sim.price("ticket")); ending("left")
 
 func ending(how: String) -> void:
 	if state == "end": return
@@ -769,11 +835,12 @@ func ending(how: String) -> void:
 	state = "end"; sim.over = how; player.control = false; used = {}; hud.prompt.text = ""; Sound.quiet(); hud.hush(); hud.black_want = 1.0
 	var p := sim.player; var days := sim.clock.day_index()
 	Sound.bed("music", "music_dread", -10.0, 1.0, "Music")
-	for l: String in {"arrested": ["They ask me to sit. They bring me water.", "He puts the file on the table and turns it around so I can read it."], "dead": ["The ground is still warm from the day.", "It's quiet."], "left": ["The bus smells of oranges. Nobody looks at my face.", "Eleven months, I tell myself. Maybe this time longer." if p.kills > 0 else "It stayed quiet. Nobody will ever know what that took."], "quiet": ["Somebody knocks. There's too much rice again.", "I open the door." if story.bond() >= 2 else "I listen to it. Then I get up."]}[how]: hud.say("", l, 4.0)
+	for l: String in {"arrested": ["They ask me to sit. They bring me water.", "He puts the file on the table and turns it around so I can read it."], "dead": ["The ground is still warm from the day.", "It's quiet."], "left": ["The bus smells of oranges. Nobody looks at my face.", "Eleven months, I tell myself. Maybe this time longer." if p.kills > 0 else "It stayed quiet. Nobody will ever know what that took."], "quiet": ["Somebody knocks. There's too much rice again.", "I open the door." if story.bond() >= 2 else "I listen to it. Then I get up."], "cold": ["The building on Flagler where the boxes were is a parking lot now.", "I drive past it. I drive past all of them."]}[how]: hud.say("", l, 4.0)
 	await wait(7.5)
 	var body := [["%d days on the Beach. %d shifts. $%.2f." % [days, p.shifts, p.money], 19]]
 	if p.kills == 0 and sim.cases.incidents.is_empty(): body.append(["Nobody was hurt.", 19])
-	for n in sim.people: if n.incident >= 0 and not n.alive: body.append(["%s, %d. %s. %s" % [n.name, n.age, {"retiree": "Retired", "nightlife": "Worked nights", "labor": "Day laborer", "homeless": "No fixed address"}.get(n.job, n.job.capitalize()), "Found." if n.found else "Never found."], 17])
+	for c: Dictionary in sim.cases.incidents:
+		if c.kind == "homicide" and c.has("name"): body.append(["%s, %d. %s. %s" % [c.name, c.age, {"retiree": "Retired", "nightlife": "Worked nights", "labor": "Day laborer", "homeless": "No fixed address"}.get(c.job, c.job.capitalize()), "Found." if c.found else "Never found."], 17])
 	var mine := 0
 	for c: Dictionary in sim.cases.cases:
 		if c.status == "merged": continue
@@ -784,7 +851,7 @@ func ending(how: String) -> void:
 	if sim.cases.arrested >= 0: body.append(["%s is still in a cell for it." % sim.people[sim.cases.arrested].name, 20])
 	if how == "quiet": body.append(["One year.", 24]); body.append(["Ellen came down that weekend. She said the water was smaller than she remembered." if hints.get("beat", 0) >= Story.BEATS.size() and story.bond() >= 5 else "The rent is due on Wednesday.", 17])
 	if mine == 0 and p.kills > 0: body.append(["Nothing in the file has your name on it.", 19])
-	hud.file({"arrested": "BEACH POLICE  ·  case file", "dead": "BEACH POLICE  ·  closed on death of subject" if p.kills > 0 else "A line in the paper", "quiet": "Nothing on file", "left": "BEACH POLICE  ·  open, no suspect" if p.kills > 0 else "Nothing on file"}[how], body)
+	hud.file({"arrested": "BEACH POLICE  ·  case file", "dead": "BEACH POLICE  ·  closed on death of subject" if p.kills > 0 else "A line in the paper", "quiet": "Nothing on file", "cold": "BEACH POLICE  ·  inactive, storage", "left": "BEACH POLICE  ·  open, no suspect" if p.kills > 0 else "Nothing on file"}[how], body)
 	if not auto: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if FileAccess.file_exists(SAVE): DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	await hud.closed

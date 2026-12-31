@@ -20,6 +20,7 @@ var media := Media.new()
 var traffic := Traffic.new()
 var player := PlayerState.new()
 var locks := Locks.new()
+var years := Years.new()
 var rng := {}
 var ticks := 0
 var carry := 0.0
@@ -64,7 +65,17 @@ func emit(kind: String, pos: Vector3, data: Dictionary) -> void:
 		"ARREST": media.report("arrest", {"name": people[data.who].name})
 		"RELEASED": media.report("release", {"name": people[data.who].name})
 		"SERIAL": media.report("serial", {})
+	years.heard(kind, data, self)
 	event.emit(kind, pos, data)
+
+## Everything costs a little more every year.
+func dear() -> float: return pow(1.043, clock.day_index() / 365.0)
+func price(k: String) -> float: return snappedf(PlayerState.PRICES[k] * dear(), .05 if PlayerState.PRICES[k] < 10.0 and dear() > 1.01 else .01)
+func prices() -> Dictionary:
+	var o := {}; for k: String in PlayerState.PRICES: o[k] = price(k)
+	return o
+func rent() -> float: return snappedf(PlayerState.RENT * dear(), 1.0)
+func wage() -> float: return snappedf(PlayerState.WAGE + .15 * int(clock.day_index() / 365.0), .01)
 
 func home_pos(who: int) -> Vector3:
 	var b: int = player.home if who < 0 else people[who].home
@@ -99,7 +110,7 @@ func light(p: Vector3) -> float:
 	return map.light_at(p, clock.daylight() * (1.0 - .5 * weather.cloud), lit)
 
 ## How frightened the neighborhood around a point is.
-func fear_at(p: Vector3) -> float: return media.fear
+func fear_at(p: Vector3) -> float: return media.at(CityMap.area_at(p))
 
 func ambient(p: Vector3) -> float:
 	var b := map.building_at(p)
@@ -182,17 +193,20 @@ func _hourly() -> void:
 		_sketches()
 		media.step_day(self, rng.media)
 		emit("PAPER", Vector3.ZERO, {"day": last_media_day})
+	if hr == 4: years.day(self)
 	if hr == 23 and last_job_day != clock.day_index():
 		last_job_day = clock.day_index()
 		_job_day()
-	if hr == 12 and clock.day_index() >= player.rent_due_day and player.rent_late < 9:
+	if hr == 12 and clock.day_index() >= player.rent_due_day and not player.evicted and player.rent_late < 9:
 		player.rent_late += 1
 		emit("RENT", home_pos(-1), {"late": player.rent_late})
 		if player.rent_late >= 4 and not player.evicted: player.evicted = true; emit("EVICTED", home_pos(-1), {})
 	for n in people:
 		if not n.alive or n.gone: continue
-		n.fear = maxf(media.fear * (1.1 - n.bold * .5), n.fear * .97)
-		n.trust *= .998
+		if years.passing and hr != 6: continue
+		var area: String = map.buildings[n.home].area if n.home >= 0 else CityMap.area_at(n.pos)
+		n.fear = maxf(maxf(media.at(area) * (1.1 - n.bold * .5), n.fear * (.97 if not years.passing else .6)), n.grief * .5)
+		n.trust *= .998 if not years.passing else .995
 		if rng.people.randf() < .05 * n.social: _gossip(n)
 
 func _density() -> void:
@@ -385,8 +399,12 @@ func gait_speed(n: Npc) -> float:
 	return (1.42 if n.age < 60 else .98) * (1.0 + (n.bold - .5) * .25) * (1.12 if weather.rain > .2 else 1.0)
 
 func _person(n: Npc, dt: float) -> void:
+	if n.id == gripped:
+		n.speed = 0.0; n.path.clear()
+		if n.suffer(dt, clock.seconds): _died(n)
+		return
 	if n.id == held and n.alarm == "" and not n.down(): n.speed = 0.0; return
-	if not n.wounds.is_empty() and n.alive:
+	if (not n.wounds.is_empty() or n.air < 1.0) and n.alive:
 		if n.suffer(dt, clock.seconds): _died(n)
 	if not n.alive or n.gone or n.down(): n.speed = 0.0; return
 	n.stagger = maxf(0.0, n.stagger - dt)
@@ -531,7 +549,7 @@ func disturb(kind: String, pos: Vector3, db: float, incident: int, by_player: bo
 ## Hearing a bang is not knowing it was a shot. Returns confidence that it meant trouble.
 func _interpret(n: Npc, kind: String, d: float) -> float:
 	var s: float = {"gunshot": .46, "scream": .50, "break_in": .55, "struggle": .34, "noise": .15}.get(kind, .2)
-	s += .30 * media.fear + .22 * (n.suspicion - .5) + .22 * (1.0 - smoothstep(10.0, 120.0, d))
+	s += .30 * n.fear + .22 * (n.suspicion - .5) + .22 * (1.0 - smoothstep(10.0, 120.0, d))
 	if clock.date().month == 7 and clock.date().day <= 5 and kind == "gunshot": s -= .25  # fireworks week
 	return s + rng.witness.randf_range(-.18, .18)
 
@@ -598,6 +616,7 @@ func _phone_in(n: Npc) -> void:
 
 ## Out of bed, listening.
 func wake(n: Npc) -> void:
+	if n.id == gripped: return
 	if n.act != "sleep" or n.down(): return
 	_release(n); n.act = "home"; n.pose = ""; n.path.clear(); n.speed = 0.0; n.until = clock.seconds + 1500.0
 	n.note(clock, "woke up")
@@ -705,6 +724,91 @@ func attack(victim: int, weapon: String, power := 1.0, region := "") -> Dictiona
 	if map.building_at(n.pos) >= 0 and r.randf() < .06: trace("print", n.pos, inc, .55, {"owner": -1})
 	return {"hit": true, "severity": sev, "region": region, "trauma": n.trauma, "hurt_back": hurt_back, "type": w.type}
 
+## --- the deliberate ones ---
+const DEEDS := {"behind_knife": .80, "behind_hammer": .86, "behind_hands": .62, "asleep_knife": .88, "asleep_hammer": .93, "asleep_hands": .74, "sit_knife": .68, "sit_hammer": .78, "sit_hands": .50, "front_knife": .54, "front_hammer": .62, "front_hands": .36, "down_knife": 1.0, "down_hammer": 1.0, "down_hands": .97, "down_pistol": 1.0, "behind_pistol": .98, "front_pistol": .93, "sit_pistol": .97, "asleep_pistol": .99}
+
+## How likely it is to go the way he sees it going.
+func deed_odds(n: Npc, kind: String) -> float:
+	var p: float = DEEDS.get(kind, .5); var hurt := n.pain()
+	if not kind.begins_with("down"):
+		p -= .30 * (n.bold - .5) + (.07 if n.sex == 0 else 0.0) + (.06 if n.age < 40 else -.10 if n.age > 64 else 0.0) + .16 * n.fear * (0.0 if kind.begins_with("asleep") else 1.0)
+		if n.look.body in ["m_heavy", "f_heavy"]: p -= .05
+	p += minf(.4, hurt * .5) - .26 * maxf(0.0, player.fatigue - .35) - .22 * maxf(0.0, player.stress - .45) - .3 * (1.0 - player.stamina) - .5 * player.pain() + .012 * minf(player.kills, 9)
+	if n.act in ["bar", "club"] and clock.hour() < 6.0: p += .07
+	return clampf(p, .06, 1.0 if kind.begins_with("down") else .97)
+
+func deed_plan(victim: int, kind: String) -> Dictionary:
+	var n := people[victim]; var r: RandomNumberGenerator = rng.world; var p := deed_odds(n, kind)
+	return {"fails": r.randf() > p, "odds": p, "breaks": r.randf_range(1.3, 3.4)}
+
+func _open(n: Npc, weapon: String) -> int:
+	if n.incident < 0 or clock.seconds - cases.incidents[n.incident].time > 14400.0:
+		n.incident = cases.open_incident("assault", clock.seconds, n.pos, map.building_at(n.pos), n.id, weapon); cases.new_violence(self)
+	return n.incident
+
+func _seen_by(n: Npc, kind: String) -> void:
+	var q: float = {"behind": .22, "asleep": .38, "sit": .82, "front": .9, "down": .6}[kind.get_slice("_", 0)]
+	remember(n, "attack", n.pos, Senses.observe(rng.witness, player.attrs(), q, .9, not kind.ends_with("hands"), light(n.pos)), q, .9, n.incident)
+	if n.knows_player and q > .3: n.memories[-1].named = true
+
+## One blow of a deed, number k of all.
+func deed_strike(victim: int, kind: String, k: int, all: int) -> Dictionary:
+	var n := people[victim]; var w := kind.get_slice("_", 1); var pos := kind.get_slice("_", 0); var r: RandomNumberGenerator = rng.world; var inc := _open(n, w); var was := n.alive
+	if n.act == "sleep": n.set_meta("asleep", true)
+	if k == 1: _seen_by(n, kind)
+	var type: String = PlayerState.WEAPONS[w].type; var region := "torso" if pos == "front" and w == "knife" or pos == "down" and w == "knife" else "head"
+	if was:
+		n.wound(region, type, r.randf_range(.72, 1.0) if w != "pistol" else 1.3, clock.seconds); n.threat = true; n.alarm = ""
+		var sure := (float(k) / all) if pos != "asleep" else 1.0
+		n.shock = maxf(n.shock, .50 + .42 * sure); n._grade()
+		if w == "pistol" and region == "head" and r.randf() < .8 or pos == "down" and k == all: n.blood = minf(n.blood, .43)
+		if n.pose not in ["lie", "sit", "eat"]: _release(n)
+	player.blood = minf(1.0, player.blood + ({"behind": .16, "asleep": .14, "sit": .20, "front": .24, "down": .18}[pos] if w == "knife" else .09 if w == "hammer" else .05)); player.stamina = maxf(0.0, player.stamina - .10)
+	disturb("gunshot" if w == "pistol" else "struggle", n.pos, 155.0 if w == "pistol" else {"behind": 48.0, "asleep": 50.0, "sit": 58.0, "front": 62.0, "down": 50.0}[pos] + (8.0 if w == "hammer" else 0.0), inc, true, victim)
+	if w == "pistol": trace("casing", player.pos, inc, .7, {})
+	elif r.randf() < .05: trace("object", n.pos, inc, .5, {"what": ["a shirt button", "a matchbook", "a receipt"][r.randi() % 3]})
+	if map.building_at(n.pos) >= 0 and r.randf() < .05: trace("print", n.pos, inc, .55, {"owner": -1})
+	return {"hit": true, "dead": not n.alive}
+
+## A second or two of not letting go.
+func deed_press(victim: int, kind: String, dt: float) -> void:
+	var n := people[victim]; var r: RandomNumberGenerator = rng.world
+	if not n.has_meta("grip"):
+		n.set_meta("grip", true); if n.act == "sleep": n.set_meta("asleep", true)
+		_open(n, "hands"); _seen_by(n, kind); n.threat = true
+		if r.randf() < (.38 if not kind.begins_with("asleep") else .22): player.hurt("arm", "sharp", .05, clock.seconds); trace("blood", n.pos, n.incident, .45, {"abo": player.blood_type, "owner": -1, "nails": true})
+		player.stress = minf(1.0, player.stress + .15)
+	n.choked = true; var strong := 1.0 - .35 * player.fatigue; n.air = maxf(0.0, n.air - dt / (8.5 if n.air > .47 else 6.5) * strong); n.alarm = ""
+	if n.air <= .47: n.trauma = "unconscious"
+	else: n.trauma = "steady" if n.wounds.is_empty() else n.trauma
+	if r.randf() < dt * .7 and n.air > .5: disturb("struggle", n.pos, 47.0 if kind.begins_with("asleep") else 53.0, n.incident, true, victim)
+	if n.air <= 0.0 and n.alive: n.alive = false; n.died = clock.seconds; n.trauma = "dead"; n.remove_meta("grip"); n.choked = false; _died(n)
+
+func deed_released(victim: int, kind: String) -> void:
+	var n := people[victim]; n.choked = false; n.remove_meta("grip"); n.trauma = "steady" if n.wounds.is_empty() else n.trauma; n.act = "home" if n.act == "sleep" else n.act; n.pose = ""
+	scream(n) if rng.world.randf() < .6 else null; _bolt(n, kind)
+
+## They twist out of it. Usually hurt, always loud.
+func deed_failed(victim: int, kind: String) -> Dictionary:
+	var n := people[victim]; var r: RandomNumberGenerator = rng.world; var w := kind.get_slice("_", 1); var inc := _open(n, w); var o := {"hit": true, "cut": false}
+	n.choked = false; if n.has_meta("grip"): n.remove_meta("grip")
+	if n.act == "sleep": n.act = "home"
+	n.pose = ""; n.memories.append({"kind": "attack", "time": clock.seconds, "pos": n.pos, "attrs": Senses.observe(rng.witness, player.attrs(), .88, .8, w != "hands", light(n.pos)), "conf": .88, "stress": .8, "incident": inc, "told": false, "plate": false})
+	if n.knows_player: n.memories[-1].named = true
+	n.threat = true
+	if w in ["knife", "hammer"] and r.randf() < .65: n.wound("arm", PlayerState.WEAPONS[w].type, r.randf_range(.15, .3), clock.seconds); o.cut = true
+	if w == "pistol": player.rounds -= 1; disturb("gunshot", n.pos, 155.0, inc, true, victim)
+	if r.randf() < .30 + .45 * n.bold: o.hurt_back = {"severity": r.randf_range(.05, .16), "type": "blunt"}; player.hurt(["arm", "head", "torso"][r.randi() % 3], "blunt", o.hurt_back.severity, clock.seconds)
+	if r.randf() < .18: trace("blood", n.pos, inc, .5, {"abo": player.blood_type, "owner": -1})
+	player.stress = minf(1.0, player.stress + .25); if not n.down(): scream(n); _bolt(n, kind)
+	disturb("struggle", n.pos, 68.0, inc, true, victim); return o
+
+func _bolt(n: Npc, _kind: String) -> void:
+	if n.down(): return
+	_release(n); n.hidden = false; n.stagger = .5; n.call_kind = "assault"; n.call_pos = n.pos; n.alarm_t = 0.0; n.alarm_pos = player.pos
+	if rng.witness.randf() < .10 + .35 * n.bold: n.alarm = "struggle"; n.path.clear()
+	else: n.alarm = "flee"; _go(n, _away(n, player.pos), (4.3 if n.age < 60 else 2.1) * (1.0 - .4 * minf(1.0, n.pain())))
+
 ## Struck by the player's car. Speed in m/s.
 func run_over(victim: int, speed: float) -> bool:
 	var n := people[victim]
@@ -728,19 +832,21 @@ func trace(type: String, pos: Vector3, incident: int, quality: float, data: Dict
 	traces.append(data)
 
 var traces: Array = []
+var gripped := -1        ## in his hands right now
 var held := -1           ## someone the player is talking to stands still
 var marks: Array = []   ## blood on the ground; see Marks
 
 func _died(n: Npc) -> void:
 	n.pose = "dead"; n.alarm = ""; n.path.clear(); n.speed = 0.0; n.hidden = false
 	_bodies.append(n.id)
-	if n.incident >= 0: cases.incidents[n.incident].kind = "homicide"
-	player.after_killing()
+	if n.incident >= 0: var c: Dictionary = cases.incidents[n.incident]; c.kind = "homicide"; c.name = n.name; c.age = n.age; c.job = n.job; c.found = false
+	years.after(self, n); player.after_killing(); player.last_kill = clock.seconds
 	emit("DEATH", n.pos, {"who": n.id})
 
 func find_body(finder: Npc, v: Npc) -> void:
 	if v.gone: return
 	finder.fear = 1.0
+	if v.incident >= 0: cases.incidents[v.incident].found = true
 	remember(finder, "body", v.pos, {}, .8, .8, v.incident)
 	finder.note(clock, "found the body of %s" % v.name)
 	if not v.found: v.found = true; emit("BODY_FOUND", v.pos, {"who": v.id, "by": finder.id})
@@ -761,7 +867,7 @@ func _bodies_age() -> void:
 		# Someone is missed before anyone finds them.
 		if hours > 30.0 and not v.has_meta("missing") and not v.found and r.randf() < .10 + .02 * v.friends.size():
 			v.set_meta("missing", true)
-			media.report("missing", {"name": v.name, "age": v.age, "sex": v.sex, "when": "earlier this week"})
+			media.report("missing", {"name": v.name, "age": v.age, "sex": v.sex, "when": "earlier this week", "id": v.id, "area": CityMap.area_at(map.buildings[v.home].door if v.home >= 0 else v.pos), "pos": map.buildings[v.home].door if v.home >= 0 else v.pos, "family": not v.friends.is_empty()}); years.mourn(self, v, .8); years.vacate(self, v)
 			if v.incident >= 0 and cases.incidents[v.incident].reported < 0.0: cases.incidents[v.incident].reported = clock.seconds
 		var odds := 0.0
 		var smell := maxf(0.0, hours - 14.0) * maxf(.3, (weather.temp_c - 16.0) / 12.0)  # grows with heat
@@ -770,9 +876,16 @@ func _bodies_age() -> void:
 			"dumpster": odds = .02 + clampf(smell * .004, 0.0, .3) + (.35 if int(clock.hour()) == 7 and clock.weekday() in [1, 4] else 0.0)
 			"trunk": odds = clampf((smell - 24.0) * .006, 0.0, .4) * (0.0 if player.inside_car else 1.0)
 			"ocean": odds = 0.0 if hours < 20.0 else .02
+		if hours > 2400.0: odds *= .02  # by now there is not much to find
+		if hours > 9000.0: _bodies.erase(i); v.gone = true; v.hidden = true; continue
 		if r.randf() < odds:
 			var near: Npc = null; var bd := 1e9
-			for n in people:
+			if years.passing:  # nobody is anywhere in particular: whoever lives or works closest
+				for n in people:
+					if not n.alive or n.gone or n.in_custody or n.alarm != "" or n.home < 0: continue
+					var d := minf(map.buildings[n.home].door.distance_to(v.pos), map.buildings[n.work].door.distance_to(v.pos) if n.work >= 0 else 1e9) + r.randf() * 90.0
+					if d < bd: bd = d; near = n
+			else: for n in people:
 				if n.alive and not n.gone and not n.in_custody and n.alarm == "" and n.act != "sleep" and n.pos.distance_to(v.pos) < bd: bd = n.pos.distance_to(v.pos); near = n
 			if v.stash == "ocean": v.pos = Vector3(CityMap.WATER_X - 3.0, 0, clampf(v.pos.z + r.randf_range(-60, 60), 0, 330))
 			if v.stash == "trunk":
@@ -803,9 +916,12 @@ func work_scene(incident: int, careful: float) -> void:
 	var v: Npc = people[inc.victim] if inc.victim >= 0 else null
 	if v and not v.alive and v.stash == "" and not v.gone:
 		v.found = true; v.gone = true; v.hidden = true
-		media.report("homicide", {"name": v.name, "age": v.age, "sex": v.sex, "where": map.street_name_at(inc.pos), "when": "in the early hours" if clock.hour() < 6 else "last night" if clock.hour() > 19 or clock.hour() < 9 else "in broad daylight", "pos": inc.pos})
+		if v.incident >= 0: cases.incidents[v.incident].found = true
+		var hour := fposmod(float(SimClock.start_unix() % 86400) + inc.time, 86400.0) / 3600.0
+		years.mourn(self, v); years.vacate(self, v)
+		media.report("homicide", {"id": v.id, "area": CityMap.area_at(inc.pos), "how": inc.weapon, "asleep": v.has_meta("asleep"), "home": inc.b >= 0 and inc.b == v.home, "late": hour > 23.0 or hour < 5.0, "name": v.name, "age": v.age, "sex": v.sex, "where": map.street_name_at(inc.pos), "when": "in the early hours" if clock.hour() < 6 else "last night" if clock.hour() > 19 or clock.hour() < 9 else "in broad daylight", "pos": inc.pos})
 		emit("BODY_REMOVED", v.pos, {"who": v.id})
-	elif v and v.alive: media.report("assault", {"age": v.age, "where": map.street_name_at(inc.pos), "pos": inc.pos})
+	elif v and v.alive: media.report("assault", {"area": CityMap.area_at(inc.pos), "age": v.age, "where": map.street_name_at(inc.pos), "pos": inc.pos})
 
 func survivor(n: Npc) -> void:
 	emit("SURVIVED", n.pos, {"who": n.id})
@@ -868,7 +984,7 @@ func identity_pressure() -> float:
 	return worst
 
 ## --- save, load, hash ---
-const PARTS := ["clock", "weather", "police", "cases", "media", "player", "locks"]
+const PARTS := ["clock", "weather", "police", "cases", "media", "player", "locks", "years"]
 func save() -> Dictionary:
 	var d := {"seed": seed_value, "ticks": ticks, "carry": carry, "last_hour": last_hour, "last_media_day": last_media_day, "last_job_day": last_job_day, "over": over, "stats": stats.duplicate(), "traces": traces.duplicate(true), "marks": marks.duplicate(true), "bodies": _bodies.duplicate(), "occupied": _occupied.duplicate(), "log": log.duplicate(true), "version": 2}
 	for p: String in PARTS: d[p] = Ser.dump(get(p))

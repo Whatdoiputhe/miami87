@@ -96,13 +96,7 @@ static func generate(map: CityMap, rng: RandomNumberGenerator, _count: int, rese
 			if d < s: s = d; best = n
 		if best == null or s > 700.0: continue
 		best.job = p[1]; best.work = p[0]; best.week = p[2]
-	for n in out:
-		if n.job == "":
-			if n.age > 63: n.job = "retiree"
-			else: var e: Array = ELSEWHERE.get(n.taste, ["labor"]); n.job = e[rng.randi() % e.size()]
-			if n.job == "student" and n.age > 27: n.job = "labor"
-		if n.work < 0 and n.job in ["office", "labor", "student"]: for d in range(1, 6): n.week[d] = {"office": [8.4, 9.1], "labor": [6.4, 10], "student": [8.2, 5.8]}[n.job]
-		dress(n, rng)
+	for n in out: occupy(n, rng)
 	var near := {}  # neighbours and coworkers are who people know
 	for n in out:
 		near.get_or_add("h%d" % n.home, []).append(n.id)
@@ -113,6 +107,15 @@ static func generate(map: CityMap, rng: RandomNumberGenerator, _count: int, rese
 			var o := out[pool[rng.randi() % pool.size()] if rng.randf() < .8 else rng.randi() % out.size()]
 			if o != n and not o.id in n.friends: n.friends.append(o.id); if not n.id in o.friends: o.friends.append(n.id)
 	return out
+
+## Something to do all day, and clothes for it.
+static func occupy(n: Npc, rng: RandomNumberGenerator) -> void:
+	if n.job == "":
+		if n.age > 63: n.job = "retiree"
+		else: var e: Array = ELSEWHERE.get(n.taste, ["labor"]); n.job = e[rng.randi() % e.size()]
+		if n.job == "student" and n.age > 27: n.job = "labor"
+	if n.work < 0 and n.job in ["office", "labor", "student"]: for d in range(1, 6): n.week[d] = {"office": [8.4, 9.1], "labor": [6.4, 10], "student": [8.2, 5.8]}[n.job]
+	dress(n, rng)
 
 static func dress(n: Npc, rng: RandomNumberGenerator) -> void:
 	var old := n.age > 61
@@ -186,6 +189,6 @@ static func plan(n: Npc, hour: float, weekend: bool, rng: RandomNumberGenerator,
 	if a == "domino" and (n.home < 0 or n.age < 45): a = "bench" if n.age > 60 else "home"
 	# The city adapts: rain and fear keep people in, and off their neighbours' doorsteps.
 	if a in ["bench", "stroll", "beach", "domino"] and not outdoors_ok: a = "home"
-	var night_out := h > 20.5 or h < 5
+	var night_out := h > 20.5 or h < 5 or fear > .5 and h > 19.0
 	if night_out and a in ["stroll", "bar", "club", "eat", "beach", "visit", "laundry", "gym"] and rng.randf() < fear * (1.15 - n.bold): a = "home"
 	return [a, d * rng.randf_range(.75, 1.25)]

@@ -19,7 +19,7 @@ func go() -> void:
 	g = Game.new(); g.auto = true; add_child(g)
 	await g.load_city(); g._start()
 	var a := OS.get_cmdline_user_args(); if a: Game.SAVE = "user://test_%s.save" % a[0]
-	var parts: Array = a if a else ["walk", "drive", "fight", "dolls", "town", "home", "law", "save", "ends", "soak"]
+	var parts: Array = a if a else ["walk", "drive", "fight", "dolls", "town0", "town1", "town2", "town3", "shops", "talks", "home", "law", "save", "ends", "soak"]
 	for p: String in parts:
 		print("== ", p); await call(p)
 	print("PLAY %d ok, %d failed" % [good, bad]); get_tree().quit(1 if bad else 0)
@@ -38,6 +38,13 @@ func calm() -> void:
 
 func fresh() -> void:
 	Input.action_release("forward"); await g.load_city(); g._start(); await frames(5)
+
+## Caught or dead: sit through the file and wait for the title before starting again.
+func over() -> void:
+	for i in 1500:
+		if g.state in ["title", "play"]: break
+		if g.hud.busy(): g.hud.close()
+		await frames(1)
 
 func walk() -> void:
 	var p := g.player; await put(Vector3(73, 0, 100), 0.0)
@@ -119,6 +126,20 @@ func latch() -> void:
 		g.hud.close(); await frames(2)
 	g.all_open = true; ok(prompts == tried, "%d of %d private doors offer something" % [prompts, tried]); ok(shut == prompts, "none opens by itself (%d of %d stayed shut)" % [shut, prompts]); ok(broke > 0 and entered == broke, "%d broken in, %d of them entered" % [broke, entered]); ok(came > 0 and seen == came, "%d answered the door, %d could be spoken to" % [came, seen])
 	calm()
+## Days let go from the calendar on the wall.
+func days() -> void:
+	await fresh(); calm(); var p := g.sim.player; await put(g.sim.home_pos(-1)); var u: Dictionary = g.sim.map.buildings[p.home].plan.units[p.unit]; var it := {}
+	for i: Dictionary in g.sim.map.buildings[p.home].plan.items: if i.k == "calendar": it = i
+	ok(not it.is_empty(), "a calendar hangs in his room")
+	if not it.is_empty():
+		var b: Dictionary = g.sim.map.buildings[p.home]; var f: Vector2 = [Vector2(0, -1), Vector2(1, 0), Vector2(0, 1), Vector2(-1, 0)][int(it.r)]; await put(CityMap.local(b, it.u + f.x * .8, it.v + f.y * .8)); ok(not _act("The calendar").is_empty(), "and can be looked at")
+	for n: int in [0, 1, 3]:
+		var from := g.sim.clock.day_index(); g.calendar(); await frames(2); ok(g.hud.busy() and not g.hud.options[n].get("off", false), "the calendar opens (%s)" % (g.hud.options[n].text if g.hud.busy() else "")); g.hud._take(n)
+		for i in 1500: await frames(1); if g.state == "play": break
+		var want: int = [3, 7, 14, 30][n]; ok(g.state == "play" and g.sim.clock.day_index() - from == want and g.player.control, "%d days went by, %s, $%.2f" % [g.sim.clock.day_index() - from, g.sim.clock.date_text(), p.money])
+		ok(g.sim.map.unit_at(g.sim.map.buildings[p.home], g.player.position) == p.unit, "he is in his own room")
+	p.blood = .5; ok(g.unfinished() != "", "not with blood on him: %s" % g.unfinished()); p.blood = 0.0
+	var s1 := g.sim.save(); var t := CitySim.new(3); t.load_state(s1); ok(t.state_hash() == g.sim.state_hash(), "months save and load"); await frames(30)
 func p_in(b: Dictionary, u: Dictionary) -> bool: return g.sim.map.building_at(g.player.position) == b.id and g.sim.map.unit_at(b, g.player.position) == u.id
 
 func drive() -> void:
@@ -233,12 +254,16 @@ func _act(text: String) -> Dictionary:
 	for a: Dictionary in g.acts: if a.text.begins_with(text): return a
 	return {}
 
-func town() -> void:
+func town0() -> void: await _town(0)
+func town1() -> void: await _town(1)
+func town2() -> void: await _town(2)
+func town3() -> void: await _town(3)
+func _town(part: int) -> void:
 	await fresh(); calm(); g.sim.player.money = 900.0; var missing := []; var dead := []; var opened := 0
 	for h: float in [13.0, 23.2]:
 		g.sim.clock.seconds = 86400.0 * 3 + fposmod(h - 19.6667, 24.0) * 3600.0
 		for b in g.sim.map.buildings:
-			if b.kind == "apts" or not g.sim.is_open(b): continue
+			if b.id % 4 != part or b.kind == "apts" or not g.sim.is_open(b): continue
 			for i in b.plan.spots.size():
 				if b.plan.spots[i].t != "queue": continue
 				await put(g.sim.map.spot_pos(b, i)); var a := _act("Counter")
@@ -247,6 +272,9 @@ func town() -> void:
 				if not g.hud.busy(): dead.append(b.name); break
 				opened += 1; g.hud.close(); await frames(2); break
 	ok(missing.is_empty(), "every counter answers (%s)" % ", ".join(missing)); ok(dead.is_empty(), "%d counters opened a menu (%s)" % [opened, ", ".join(dead)])
+
+func shops() -> void:
+	await fresh(); calm()
 	# Buy one of everything everywhere.
 	g.sim.clock.seconds = 86400.0 * 3 + fposmod(13.0 - 19.6667, 24.0) * 3600.0; var bought := 0
 	for b in g.sim.map.buildings:
@@ -264,6 +292,9 @@ func town() -> void:
 			g.sim.clock.seconds = 86400.0 * 3 + fposmod(13.0 - 19.6667, 24.0) * 3600.0; calm(); g.visit = {}
 	g.hud.close(); await frames(3)
 	ok(bought > 60, "%d things bought or done in shops" % bought); ok(g.state == "play" and g.sim.over == "", "and still playing")
+
+func talks() -> void:
+	await fresh(); calm()
 	await put(g.sim.map.payphones[0].pos + Vector3(.5, 0, .3)); ok(not _act("Use the phone").is_empty(), "payphone")
 	var talked := 0; for k in 12: var n := _nearest(); await put(n.pos + Vector3(.9, 0, 0)); if g.actors.people.has(n.id) and n.alarm == "": g.talk(n.id); await get_tree().process_frame; for q in 3: g.hud._take(q); await get_tree().process_frame
 	g.hud.close(); await frames(3); for n in g.sim.people: if n.trust > 0.0: talked += 1
@@ -315,7 +346,7 @@ func save() -> void:
 	ok(broken == 0, "damaged saves are refused, not loaded")
 
 func ends() -> void:
-	for how: String in ["dead", "left", "arrested"]:
+	for how: String in ["dead", "left", "arrested", "quiet", "cold"]:
 		await fresh(); calm(); var n := _nearest(); for i in 30: g.sim.attack(n.id, "knife", 1.0)
 		for i in 300: g.sim.tick()
 		g.ending(how); await frames(6); ok(g.state == "end" and g.hud.busy(), "ending: " + how); g.hud.close(); var t := Time.get_ticks_msec()
@@ -323,7 +354,7 @@ func ends() -> void:
 		ok(g.state == "title" and g.hud.busy(), "back at the title"); await frames(4)
 
 func soak() -> void:
-	await fresh(); var r := RandomNumberGenerator.new(); r.seed = int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 77; var keys := ["forward", "back", "left", "right", "run", "sneak", "use", "view", "light", "attack", "aim", "scrub", "notebook", "map", "holster", "radio", "handbrake", "watch"]; var start := Time.get_ticks_msec(); var overs := 0
+	await fresh(); var r := RandomNumberGenerator.new(); r.seed = int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 77; var keys := ["forward", "back", "left", "right", "run", "sneak", "deed", "use", "view", "light", "attack", "aim", "scrub", "notebook", "map", "holster", "radio", "handbrake", "watch"]; var start := Time.get_ticks_msec(); var overs := 0
 	var t := 0
 	while Time.get_ticks_msec() - start < int(OS.get_environment("SOAK") if OS.has_environment("SOAK") else "40") * 1000:
 		for k: String in keys: if r.randf() < .25: (Input.action_press(k) if r.randf() < .45 else Input.action_release(k))
@@ -490,3 +521,51 @@ func edges() -> void:
 	g.shift(); await frames(3)
 	while not g.night.on: await get_tree().process_frame
 	await frames(30); g.ending("arrested"); await frames(30); ok(g.state == "end" and g.night == null, "an ending in the middle of a shift is still an ending")
+
+## Every deliberate killing there is, as the dice fall, with the state of the world looked at afterwards.
+func deeds() -> void: await _deeds(Deed.BLOWS.keys() + Deed.LONG, int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 1, 11)
+func deeds0() -> void: await _deeds(["behind_knife", "behind_hammer", "behind_hands", "behind_pistol", "sit_hands"], int(OS.get_environment("RUNS")), 20)
+func deeds1() -> void: await _deeds(["asleep_knife", "asleep_hammer", "asleep_hands", "asleep_pistol", "sit_pistol"], int(OS.get_environment("RUNS")), 21)
+func deeds2() -> void: await _deeds(["front_knife", "front_hammer", "front_hands", "front_pistol", "sit_knife"], int(OS.get_environment("RUNS")), 22)
+func deeds3() -> void: await _deeds(["down_knife", "down_hammer", "down_hands", "down_pistol", "sit_hammer"], int(OS.get_environment("RUNS")), 23)
+func _deeds(kinds: Array, runs: int, seed_: int) -> void:
+	await fresh(); calm(); g.auto_hold = true; var sim := g.sim; var r := RandomNumberGenerator.new(); r.seed = seed_ + int(OS.get_environment("SEED")) * 100; var wrong := {}; var staged := 0; var near := 0; var alarmed := 0
+	for k: String in kinds:
+		var tally := {"went wrong": 0, "dead": 0, "down": 0, "got away": 0}; var odds := 0.0; var n_ := 0; var secs := 0.0
+		for run in runs:
+			sim.clock.seconds = 86400.0 + (7.3 if k.begins_with("asleep") else 2.0 + r.randf() * 2.5) * 3600.0; sim.police.pursuing = false; sim.player.caught_t = 0.0; if g.state != "play": await over(); await fresh(); sim = g.sim; g.auto_hold = true
+			calm(); var id: int = await Stage.ready(g, k, r); if id < 0: print("    no stage ", k); continue
+			staged += 1; n_ += 1; var n := sim.people[id]; var bi := sim.map.building_at(sim.player.pos); var offer := Deed.offer(sim, g.actors, id, g.player.position)
+			var err := func(what: String) -> void: wrong[k + ": " + what] = int(wrong.get(k + ": " + what, 0)) + 1
+			if offer != k: err.call("offered '%s' alarm '%s' pose '%s'" % [offer, n.alarm, n.pose])
+			var close: Array = sim.people.filter(func(x: Npc) -> bool: return x.id != id and x.alarm == "" and x.alive and not x.gone and not x.down() and not x.hidden and x.act != "sleep" and x.pos.distance_to(n.pos) < 9.0 and sim.map.barrier(x.pos, n.pos).clear)
+			var d := g.act_on(id, k); odds += d.plan.odds; if d.plan.fails: tally["went wrong"] += 1
+			var f := 0
+			while is_instance_valid(d) and f < 900: await frames(1); f += 1
+			secs += f / 30.0; if f >= 900: err.call("never ended")
+			near += close.size(); alarmed += close.filter(func(x: Npc) -> bool: return x.alarm != "").size()
+			if g.state == "play" and not g.hud.busy() and not g.player.control: err.call("no control afterwards")
+			if sim.gripped != -1 or g.player.deed != null: err.call("still gripped")
+			if sim.map.building_at(sim.player.pos) != bi: err.call("left the building")
+			await frames(40)
+			if not n.alive: tally.dead += 1
+			elif n.down(): tally.down += 1
+			else: tally["got away"] += 1
+			var v: Dictionary = g.actors.people.get(id, {})
+			if v and n.down():
+				if v.doll == null: err.call("down without a body")
+				else:
+					var lo := 9.0; var hi := -9.0; var wide := 0.0
+					for q: Vector3 in v.doll.p: lo = minf(lo, q.y); hi = maxf(hi, q.y); wide = maxf(wide, q.distance_to(v.doll.p[0]))
+					if wide > 1.5 or is_nan(wide): err.call("body stretched %.1f" % wide)
+					if lo < -.3: err.call("body under the floor %.1f" % lo)
+					if hi > 1.15 and not k.begins_with("sit"): err.call("body standing %.1f" % hi)
+			if v and not n.down() and v.doll: err.call("body but up")
+			if n.down() != (n.trauma in ["unconscious", "dying", "dead"]): err.call("state")
+			if n.incident < 0: err.call("no incident")
+			var a := g.player.human; if not a.deed.is_empty(): err.call("pose stuck")
+			sim._release(n); n.gone = n.gone or not n.alive; sim.player.dragging = -1; if g.hud.busy(): g.hud.close()
+		print("    %-14s %3d runs  %.1f s  odds %.2f  %s" % [k, n_, secs / maxf(n_, 1), odds / maxf(n_, 1), str(tally)])
+	for w: String in wrong: print("    WRONG ", w, " x", wrong[w])
+	ok(staged > 0 and wrong.is_empty(), "%d killings carried out, %d kinds of trouble" % [staged, wrong.size()]); print("    of %d people within 9 m who could see, %d reacted" % [near, alarmed])
+	g.auto_hold = false; calm()

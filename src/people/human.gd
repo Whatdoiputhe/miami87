@@ -55,6 +55,8 @@ signal stepped(left: bool)
 var motion := Motion.new()
 var gait := ""            ## this person's own walk; empty picks one by habit
 var anchored := false      ## seen through these eyes: the neck stays under the camera however the body moves
+var deed := {}             ## two bodies at once, set every frame by deed.gd: hips, lean, twist, roll, nod, and where the hands are (world)
+var _deed := {}; var _dw := 0.0
 var _shift := Vector3.ZERO
 var _run := 0.0; var _running := false; var _rest: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var _real := 0.0           ## how much of the pose is recorded rather than worked out
@@ -243,6 +245,7 @@ func animate(delta: float, velocity: float) -> void:
 	var real := _real * _real * (3.0 - 2.0 * _real)
 	var seated := action == "sit" or action == "eat"
 	if seated and _time <= delta * 1.5: _blend["sit"] = 1.0; sit = 1.0
+	if action == "lie" and _time <= delta * 2.5: _blend["lie"] = 1.0; lie = 1.0
 	if real > 0.0:
 		motion.stay(_stay_clip(seated), habit % 2 == 1 and action not in ["eat", "lie"], delta, habit * .37, moving > .995, _far)
 		motion.go(walk, _phase, moving * (1.0 - run), stride / wc.stride, travel); motion.go(rc.name, _phase, moving * run, stride / rc.stride, travel)
@@ -276,6 +279,12 @@ func animate(delta: float, velocity: float) -> void:
 		_pose(SPINE, _global[SPINE].slerp(Quaternion.IDENTITY.slerp(add, .6) * motion.bones[SPINE], real))
 		_pose(CHEST, _global[CHEST].slerp(add * Quaternion(Vector3.RIGHT, -breath) * motion.bones[CHEST], real))
 
+	if not deed.is_empty(): _deed = deed
+	_dw = _weight("deed", not deed.is_empty(), delta, 5.0) * (_deed.get("w", 0.0) as float)
+	if _dw > 0.0:
+		hips_pos += (_deed.hips as Vector3) * _dw
+		for i in 3: _pose(i, Quaternion.IDENTITY.slerp(Quaternion(Vector3.UP, _deed.twist * [.35, .7, 1.0][i]) * Quaternion(Vector3.RIGHT, -_deed.lean * [.3, .65, 1.0][i]) * Quaternion(Vector3.BACK, _deed.roll * [.4, .7, 1.0][i]), _dw) * _global[i])
+
 	# Head keeps level and tracks what matters.
 	var want := Vector2.ZERO
 	if look_target != Vector3.INF and is_inside_tree():
@@ -296,6 +305,9 @@ func animate(delta: float, velocity: float) -> void:
 		var half := Quaternion.IDENTITY.slerp(add, .4)
 		_pose(NECK, _global[NECK].slerp(half * motion.bones[NECK], maxf(free_, real * .5))); _pose(HEAD, _global[HEAD].slerp(half * motion.bones[HEAD], free_))
 
+	if _dw > 0.0:
+		var bow := Quaternion(Vector3.UP, _deed.twist * .5 * _dw) * Quaternion(Vector3.RIGHT, -(_deed.lean * .6 + _deed.nod * .5) * _dw) * Quaternion(Vector3.BACK, _deed.roll * .8 * _dw)
+		_pose(NECK, bow * _global[NECK]); _pose(HEAD, Quaternion(Vector3.RIGHT, -_deed.nod * .5 * _dw) * bow * _global[HEAD])
 	_shift = Vector3.ZERO
 	if anchored: var n := _chest(hips_pos) + _global[CHEST] * (JOINT[NECK] - JOINT[CHEST]); _shift = Vector3(-n.x, 0, .045 - n.z)
 	_arms(delta, hips_pos, moving, run, crouch, sit, kneel, drag, hit, aim_w)
@@ -460,6 +472,9 @@ func _arms(delta: float, hips_pos: Vector3, moving: float, run: float, crouch: f
 		if up > 0.0: _reach(side, hips_pos, chest + c * Vector3(s * .33, .40, -.06), up, Vector3(s, -.8, .2), Vector3(s * .12, 1, 0), Vector3(0, .1, -1)); curl[side] = lerpf(curl[side], .05, up)
 		if _use > 0.0 and side == 1:
 			_reach(side, hips_pos, chest + level * Vector3(.10, .02, -.46), sin(minf(_use, 1.0) * PI), Vector3(.6, -1, .2), level * Vector3(-.1, .1, -1), Vector3(-.4, -.9, 0)); curl[1] = lerpf(curl[1], .3, _use)
+		if _dw > 0.0 and _deed.has("l" if side == 0 else "r"):
+			var key := "l" if side == 0 else "r"; var here := skeleton.global_transform.affine_inverse(); var turn_ := here.basis.orthonormalized(); var fw: Vector3 = turn_ * _deed[key + "f"] if _deed.has(key + "f") else Vector3.ZERO
+			_reach(side, hips_pos, here * (_deed[key] as Vector3), clampf(_dw * (_deed.get(key + "w", 1.0) as float), 0.0, 1.0), _deed.get(key + "p", Vector3(s * .8, -.7, .3)), fw, Vector3(-s, 0, 0)); curl[side] = lerpf(curl[side], 1.1, _dw)
 		if hold: curl[1] = 1.4
 		var h := _global[arm + 2] * down.inverse(); var k := 17 + side * 2
 		_pose(k, h * Quaternion(Vector3.BACK, -s * curl[side] * .95) * down); _pose(k + 1, h * Quaternion(Vector3.BACK, -s * curl[side] * 2.0) * down)

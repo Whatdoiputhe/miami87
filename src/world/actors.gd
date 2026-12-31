@@ -114,6 +114,11 @@ func update(dt: float, eye: Vector3) -> void:
 	_traffic(dt, eye)
 	_police(dt, eye)
 
+## Months have gone by: nobody is who was standing there.
+func forget() -> void:
+	for id: int in people: people[id].h.queue_free(); people[id].blob.queue_free(); if people[id].doll: people[id].doll = null
+	people.clear(); _scan = 0.0
+
 func _pick(eye: Vector3) -> void:
 	var inside := map.building_at(eye)
 	var list := []
@@ -172,11 +177,13 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 	var layer := 2 if inside else 1
 	if h.body_mesh.layers != layer: h.body_mesh.layers = layer; h.head_mesh.layers = layer
 	h.set_far(far > 17.0); h.visible = far > 2.2 or h.position.distance_to(Vector3(eye.x, h.position.y, eye.z)) > .55 or sim.player.pos.distance_to(h.position) < .5 or eye.y - h.position.y > 2.1
-	h.set_blood(clampf(n.pain() * .9 + (1.0 - n.blood) * .8, 0.0, 1.0))
+	h.set_blood(clampf(n.pain() * .55 + (1.0 - n.blood) * .55, 0.0, .72) * (1.0 if Settings.v.gore == 1 else .4))
 	var hurt := n.pain() + float(n.wounds.size())
 	if hurt > v.get("hurt", hurt): h.flinch()
 	v.hurt = hurt
-	if n.down():
+	var gripped := id == sim.gripped and v.doll == null  # held up by someone: no falling yet
+	if not gripped: v.erase("was_a")
+	if n.down() and not gripped:
 		if v.held != "": v.held = ""; v.prop.mesh = null
 		if v.doll == null: _fall(id, v, Vector3.ZERO); Sound.at("thud", h.position, -6.0)
 		v.doll.update(dt); v.blob.visible = false
@@ -190,7 +197,7 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 		v.doll = null; v.pool = null; h.skeleton.reset_bone_poses(); h.position = n.pos; h.rise(); h.material.set_shader_parameter("lids", 0.0)
 	# The simulation lets people share a point; on screen they step around each other.
 	var push := Vector3.ZERO
-	if n.pose not in ["sit", "eat", "lie"]:
+	if n.pose not in ["sit", "eat", "lie"] and not gripped:
 		for k: int in people:
 			if k == id or people[k].doll: continue
 			var d: Vector3 = h.position - people[k].h.position; d.y = 0.0
@@ -224,7 +231,9 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 	if v.speed > .4 and a in ["sit", "eat", "lie", "work", "smoke"]: a = ""
 	if n.act == "club" and n.spot >= 0 and a == "" and v.speed == 0.0 and n.place >= 0 and map.buildings[n.place].plan.spots[n.spot].t == "dance":
 		h.rotation.y += sin(_t * 3.1 + id) * .5 * dt * 6.0; h.position.y += absf(sin(_t * 6.2 + id)) * .035; a = "work" if id % 3 == 0 else ""
-	h.ready_hand = n.alarm == "struggle"
+	if gripped: if not v.has("was_a"): v.was_a = a if a in ["sit", "eat", "lie"] else ""
+	if gripped: a = v.was_a
+	h.ready_hand = n.alarm == "struggle" and not gripped
 	if h.ready_hand and v.speed < .5:
 		v.jab = v.get("jab", .4) - dt
 		if v.jab < 0.0: v.jab = randf_range(.7, 1.5); h.action_time = 0.0
@@ -298,7 +307,7 @@ func _police(dt: float, eye: Vector3) -> void:
 
 func _officer(u: Dictionary, dt: float, eye: Vector3) -> void:
 	if not officers.has(u.id):
-		var h := Human.new(); add_child(h); h.dress({"body": "m_cop", "head": "m_cop", "skin": ["d59f7c", "7a4c32", "c48a62", "5a3522", "e0b08e"][u.id], "top": "c9c2a8", "top2": "3a3a30", "bottom": "2c3a2c", "hair": "241a14", "shoe": "0e0e0e", "height": 1.80}); h.position = u.foot; officers[u.id] = h; h.weapon = "pistol"; h.set_meta("gun", Player.grip(h))
+		var h := Human.new(); add_child(h); h.dress({"body": "m_cop", "head": "m_cop", "skin": ["d59f7c", "7a4c32", "c48a62", "5a3522", "e0b08e"][u.id % 5], "top": "c9c2a8", "top2": "3a3a30", "bottom": "2c3a2c", "hair": "241a14", "shoe": "0e0e0e", "height": 1.80}); h.position = u.foot; officers[u.id] = h; h.weapon = "pistol"; h.set_meta("gun", Player.grip(h))
 		h.stepped.connect(func(_l: bool) -> void: Sound.step(StreetArt.surface(map, h.position), h.position, -10.0, sim.weather.wetness))
 	var h: Human = officers[u.id]
 	var before := h.position

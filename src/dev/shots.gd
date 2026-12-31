@@ -19,7 +19,7 @@ func go() -> void:
 	g = Game.new(); g.auto = true; add_child(g)
 	if "title" in a: await g.title(); g.hud.black = 0; await snap("title", 30)
 	await g.load_city(); g._start(); g.hud.black = 0; g.hud.black_want = 0
-	for n: String in a.slice(1): if n != "title": await call(n)
+	for n: String in a.slice(1): if n != "title": await callv(n.get_slice(":", 0), [n.get_slice(":", 1)] if ":" in n else [])
 	get_tree().quit()
 func street() -> void: await at(20.2, Vector3(73.5, 0, 110), 0.0); g.sim.skip(5); await snap("street", 60)
 func first() -> void: await at(21.0, Vector3(73.5, 0, 200), PI); g.player.first = true; await snap("first", 60)
@@ -180,3 +180,33 @@ func down() -> void:  # looking down at yourself, standing, walking and armed
 	await at(13.0, Vector3(73.5, 0, 160), 0.0); g.player.first = true
 	for q: Array in [["hands", -1.1, 40], ["hands", -.5, 400], ["knife", -.6, 40], ["pistol", -.2, 40]]: g.sim.player.weapon = q[0]; g.player.pitch = q[1]; await snap("down%d" % absi(int(q[1] * 10)), q[2])
 	Input.action_press("aim"); await snap("aim", 40); Input.action_release("aim"); g.sim.player.weapon = "hands"; g.player.pitch = -.8; Input.action_press("forward"); await snap("downwalk", 45); Input.action_release("forward")
+
+func years() -> void:
+	await at(21.0, g.sim.home_pos(-1), 0.0); var b: Dictionary = g.sim.map.buildings[g.sim.player.home]
+	for i: Dictionary in b.plan.items: if i.k == "calendar":
+		var f: Vector2 = [Vector2(0, -1), Vector2(1, 0), Vector2(0, 1), Vector2(-1, 0)][int(i.r)]; var a := CityMap.local(b, i.u + f.x * 1.3, i.v + f.y * 1.3); var d := CityMap.local(b, i.u, i.v) - a; await at(21.0, a, atan2(-d.x, -d.z)); await g.world.settle(a); g.player.first = true; await snap("wallcal", 40)
+	for k in 5: g.sim.media.report("homicide", {"id": 40 + k, "area": "South Beach", "how": "knife", "asleep": false, "home": false, "late": true, "name": g.sim.people[40 + k].name, "age": g.sim.people[40 + k].age, "sex": g.sim.people[40 + k].sex, "where": "Collins Avenue", "when": "last night", "pos": Vector3(70, 0, 100)})
+	g.sim.player.kills = 5; g.sim.player.urge = .8; g.hud.black = 0.0; var al := g.hud.almanac(g.sim)
+	for d in 7: g.sim.years.pass_day(g.sim)
+	g.sim.media.report("serial", {})
+	for d in 90: g.sim.years.pass_day(g.sim); if d == 1: g.hud.almanac_off(); g.hud.newspaper(g.sim.media.editions[-1]); await snap("front", 6); g.hud.close(); al = g.hud.almanac(g.sim)
+	al.why = Game.STOPS.DETECTIVE; await snap("almanac", 10); g.hud.almanac_off(); g.sim.years.land(g.sim)
+	for e: Dictionary in g.sim.media.editions: print(e.date, " | ", e.headline, " | ", e.stories.map(func(q: Dictionary) -> String: return q.title))
+	print(g.sim.media.near, g.sim.media.rumors.map(func(q: Dictionary) -> String: return q.text))
+
+## kills:<kind>,<kind>... a strip of small pictures of each, one row of eight
+func kills(list := "") -> void:
+	var r := RandomNumberGenerator.new(); r.seed = 4; g.auto_hold = true
+	for k: String in list.split(","):
+		await at(21.5 if not k.begins_with("asleep") else 3.0, Vector3(73.5, 0, 110), 0.0); var id: int = await Stage.ready(g, k, r, true)
+		if id < 0: print("no stage for ", k); continue
+		var m := g.sim.people[id]; print(k, " ", m.act, "/", m.pose, " alarm '", m.alarm, "' down ", m.down(), " far ", m.pos.distance_to(g.player.position))
+		g.hud.hush(); var offer := Deed.offer(g.sim, g.actors, id, g.player.position); g.act_on(id, offer if offer != "" else k); g.player.deed.plan.fails = false; var d := g.player.deed; var n := 0
+		var long := k in Deed.LONG; var step: float = 1.9 if long else (Deed.LENGTH[k] + .3) / 9.0; var strip := Image.create(4 * 480, 2 * 270, false, Image.FORMAT_RGB8)
+		for i in 900:
+			await get_tree().process_frame
+			if n < 8 and is_instance_valid(d) and d.t >= .25 + step * n:
+				RenderingServer.render_loop_enabled = true; await get_tree().process_frame; await RenderingServer.frame_post_draw; var im := get_tree().root.get_texture().get_image(); RenderingServer.render_loop_enabled = false
+				im.convert(Image.FORMAT_RGB8); im.resize(480, 270); strip.blit_rect(im, Rect2i(0, 0, 480, 270), Vector2i(n % 4 * 480, n / 4 * 270)); n += 1
+			if not is_instance_valid(d): break
+		strip.save_png("%s_%s.png" % [out, k]); print(k, " offered ", offer, " ", g.sim.people[id].trauma)

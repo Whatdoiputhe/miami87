@@ -42,7 +42,8 @@ func update(dt: float) -> void:
 	if n and not n.alive and not g.hints.has("mourned"):
 		g.hints["mourned"] = true; g.hints["beat_day"] = day; g.sim.player.stability = maxf(0.0, g.sim.player.stability - .10)
 		g.hud.say("", "No radio across the hall. No radio yesterday, either.", 5.0); g.sim.player.notes.append("Nobody knocks any more."); return
-	if day >= 30 and not g.hints.has("year"): anniversary(); return
+	var d := g.sim.clock.date()
+	if d.month == 7 and d.day >= 12 and d.day < 26 and g.hints.get("year", 0) != d.year: g.hints["year"] = d.year; anniversary(d.year - 1986); return
 	var k: int = g.hints.get("beat", 0)
 	if k >= BEATS.size(): return
 	var b: Array = BEATS[k]
@@ -82,9 +83,17 @@ func vouch() -> bool:
 	if n == null or not n.alive or n.gone or bond() < 2 or g.hints.has("vouched"): return false
 	g.hints["vouched"] = true; return true
 
-func anniversary() -> void:
-	g.hints["year"] = true; g._hold()
-	if g.sim.player.kills > 0:
-		g.hud.say("", "It's been a year since the first one. It has not been a year since the last.", 6.0); g.sim.player.notes.append("July 12th. I meant to have a different thing to write here."); g._release_soon(); return
-	g.hud.say("", "July 12th. A year.", 4.0)
-	g.hud.choose("A year", [{"text": "Let it be a year", "fn": func() -> void: g.ending("quiet")}, {"text": "Don't think about it", "fn": func() -> void: g.hud.say("", "It's only a date. Tomorrow's only a date.")}], "The fan turns. Somebody's radio is on across the hall. Nothing in me says anything.", false)
+## The twelfth of July. The first one was in 1986.
+func anniversary(k: int) -> void:
+	g._hold(); var p := g.sim.player; var clean := g.sim.clock.seconds - p.last_kill > 330.0 * 86400.0
+	if k == 1 and p.kills > 0:
+		g.hud.say("", "It's been a year since the first one. It has not been a year since the last.", 6.0); p.notes.append("July 12th. I meant to have a different thing to write here."); g._release_soon(); return
+	if k == 1:
+		g.hud.say("", "July 12th. A year.", 4.0)
+		g.hud.choose("A year", [{"text": "\"One more. Then we'll see.\"", "fn": func() -> void: p.stability = minf(1.0, p.stability + .06); p.urge *= .7; p.notes.append("A year since. If I can do one I can do two."); g.hud.say("", "I say it out loud. Somebody's radio is on across the hall.")}, {"text": "Don't think about it", "fn": func() -> void: g.hud.say("", "It's only a date. Tomorrow's only a date.")}], "The fan turns. I haven't, since. I have a job and a key and a neighbor.", false); return
+	if clean:
+		g.hud.say("", "July 12th. %s years since the first. %s" % [["", "", "Two", "Three", "Four", "Five"][mini(k, 5)], "None since." if p.kills == 0 else "A whole year since the last."], 5.0)
+		g.hud.choose("Another year", [{"text": "Let it be over", "fn": func() -> void: g.ending("quiet")}, {"text": "It isn't over", "fn": func() -> void: g.hud.say("", "It's only a date.")}], "Nothing in me says anything. I wait for it. Nothing.", false); return
+	if k >= 6 and p.kills > 0:
+		g.hud.choose("Six years", [{"text": "Let them stop looking", "fn": func() -> void: g.ending("cold")}, {"text": "Not yet", "fn": func() -> void: g.hud.say("", "Not yet.")}], "They moved the boxes to a basement on Flagler. I read that. A pipe burst down there in the spring.", false); return
+	g.hud.say("", "July 12th. I count them. I don't count them out loud.", 5.0); g._release_soon()

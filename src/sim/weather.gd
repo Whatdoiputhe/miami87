@@ -16,6 +16,7 @@ var wetness := 0.0     ## how wet outdoor surfaces are
 var wind := .2
 var temp_c := 28.0
 var total_mm := 0.0
+var gale := 0.0        ## a named storm overhead, 1 at its worst
 
 static func wet_season(month: int) -> bool:
 	return month >= 5 and month <= 10
@@ -38,6 +39,7 @@ func step(clock: SimClock, rng: RandomNumberGenerator, game_seconds: float) -> v
 		wind = clampf(wind + rng.randf_range(-.12, .12) + (.15 if state == STORM else -.02), .05, 1.0)
 		var season := cos((clock.date().month - 7.6) / 12.0 * TAU)
 		temp_c = 24.6 + 4.2 * season + 3.4 * cos((hr - 15.0) / 24.0 * TAU) - (3.0 if state >= RAIN else 0.0)
+	if gale > .3: state = STORM; wind = maxf(wind, .6 + .4 * gale)
 	var k := 1.0 - exp(-game_seconds / 420.0)
 	rain = lerpf(rain, [0.0, 0.0, .45, 1.0][state], k)
 	if rain < .004: rain = 0.0

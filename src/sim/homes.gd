@@ -20,7 +20,7 @@ const BATH := 1.75
 ## A unit is drawn as if its door were on the near wall: x runs along that wall, y runs inward.
 class Unit:
 	var p: Dictionary; var o: Vector2; var x: Vector2; var y: Vector2; var s: int; var w: float; var d: float
-	var n: int; var r: RandomNumberGenerator; var taste := ""; var keep: Array = []; var put: Array = []; var rooms: Array = []; var walls: Array = []; var flip := false
+	var n: int; var r: RandomNumberGenerator; var taste := ""; var keep: Array = []; var put: Array = []; var rooms: Array = []; var walls: Array = []; var flip := false; var his := false
 	func at(a: float, b: float) -> Vector2: return o + x * (w - a if flip else a) + y * b
 	func rot(q: float) -> float: return fposmod((-q if flip else q) + s, 4.0)
 
@@ -30,6 +30,7 @@ static func make(p: Dictionary, style: String, w: float, d: float, seed_: int) -
 	var t: Array = TASTE[style].duplicate()
 	for i in range(t.size() - 1, 0, -1): var j := r.randi_range(0, i); var q: String = t[i]; t[i] = t[j]; t[j] = q
 	var his := seed_ == 38 and style == "walkup"  # the rooms at the Seabreeze: a night clerk owns very little
+	p.his = his
 	var taste := func() -> String: return "poor" if his and p.units.size() == 2 else t[p.units.size() % t.size()]
 	match style:
 		"walkup": _walkup(p, w, d, r, taste)
@@ -166,7 +167,7 @@ static func unit(p: Dictionary, u0: float, v0: float, u1: float, v1: float, side
 	var n: int = p.units.size(); var items: int = p.items.size(); var spots: int = p.spots.size(); var walls: int = p.walls.size()
 	for go in 24:
 		p.items.resize(items); p.spots.resize(spots); p.walls.resize(walls)
-		var q := Unit.new(); q.p = p; q.s = side; q.n = n; q.r = r; q.taste = taste; q.flip = flip
+		var q := Unit.new(); q.p = p; q.s = side; q.n = n; q.r = r; q.taste = taste; q.flip = flip; q.his = p.get("his", false) and n == 2
 		q.o = [Vector2(u0, v0), Vector2(u1, v0), Vector2(u1, v1), Vector2(u0, v1)][side]
 		q.x = [Vector2(1, 0), Vector2(0, 1), Vector2(-1, 0), Vector2(0, -1)][side]; q.y = [Vector2(0, 1), Vector2(-1, 0), Vector2(0, -1), Vector2(1, 0)][side]
 		q.w = u1 - u0 if side % 2 == 0 else v1 - v0; q.d = v1 - v0 if side % 2 == 0 else u1 - u0
@@ -303,6 +304,7 @@ static func _bed(q: Unit, room: Rect2) -> void:
 	else: _spot(q, "bed", g.c.x, g.c.y, g.f, "lie")
 	_against(q, room, "nightstand", .42, .38, [g.f], {"taste": t}, .2)
 	_against(q, room, "dresser", 1.1, .48, [2, 1, 3, 0], {"taste": t})
+	if q.his: _against(q, room, "calendar", .4, .05, [2, 1, 3, 0], {}, .5, true)
 	match t:
 		"night": _against(q, room, "vanity", 1.0, .45, [1, 3, 2]); _against(q, room, "clothes", 1.3, .5, [2, 3, 1])
 		"young": _against(q, room, "weights", 1.2, .5, [3, 1, 0])

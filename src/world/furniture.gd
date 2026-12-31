@@ -315,6 +315,7 @@ static func put(s: Shape, b: Dictionary, i: Dictionary, r: RandomNumberGenerator
 		"caseboard":
 			s.box("i.wood", Vector3(0, 1.6, 0), Vector3(w, 1.3, d), T.call("8a6844"), "xXyYZ")
 			for k in 14: s.quad("i.label", Vector3(-1.3 + (k % 7) * .4, 1.2 + (k / 7) * .5, d * .5 + .01), Vector3(-1.08 + (k % 7) * .4, 1.2 + (k / 7) * .5, d * .5 + .01), Vector3(-1.08 + (k % 7) * .4, 1.5 + (k / 7) * .5, d * .5 + .01), Vector3(-1.3 + (k % 7) * .4, 1.5 + (k / 7) * .5, d * .5 + .01), T.call("ddd6c0", r.randf_range(.6, 1.0)))
+		"calendar": s.box("i.label", Vector3(0, 1.72, 0), Vector3(.34, .24, .012), T.call("2b4d66"), "xXyYzZ"); s.box("i.label", Vector3(0, 1.45, 0), Vector3(.34, .30, .012), T.call("ddd3b8"), "xXyYzZ"); for q in 5: s.box("i.label", Vector3(0, 1.36 + q * .045, .008), Vector3(.29, .004, .002), T.call("4a4034"), "Z")
 		"poster" when i.has("art"): _art(s, i.art, int(i.u * 7.0 + i.v * 13.0), T)
 		"poster": s.box("i.label", Vector3(0, 1.7, 0), Vector3(w, 1.2, .03), T.call("d8d0b8"), "xXyYzZ")
 	s.xf = old

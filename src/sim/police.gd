@@ -186,7 +186,7 @@ func _ambulance(sim: CitySim, dt: float) -> void:
 	a.t -= dt
 	match a.state:
 		"idle":
-			if a.t > -1.0: return
+			if a.t > -2.0: return
 			a.t = 0.0
 			for n in sim.people:
 				if n.alive and not n.gone and n.down() and n.incident >= 0 and sim.cases.incidents[n.incident].reported >= 0.0 and n.stash == "":

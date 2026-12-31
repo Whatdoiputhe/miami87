@@ -44,17 +44,20 @@ var called := false
 var call_kind := ""; var call_pos := Vector3.ZERO
 var memories: Array = []
 var fear := 0.0
+var grief := 0.0         ## someone of theirs is dead or missing
 var trust := 0.0         ## toward the player
 var knows_player := false
 var in_custody := false
 var log: Array = []
 
 var wounds: Array = []   ## {region, type, severity, time}
+var air := 1.0            ## breath left
 var blood := 1.0; var shock := 0.0; var trauma := "steady"
 var alive := true; var died := -1.0; var gone := false  ## gone: removed to hospital or morgue
 var stash := ""          ## body hidden: "", dumpster, trunk, ocean
 var found := false; var incident := -1
 var stagger := 0.0
+var choked := false
 
 const TRAUMA := ["steady", "hurt", "impaired", "collapsing", "unconscious", "dying", "dead"]
 
@@ -80,12 +83,19 @@ func wound(region: String, type: String, severity: float, now: float) -> bool:
 
 func bleed_rate() -> float:
 	var r := 0.0
-	for w: Dictionary in wounds: r += w.severity * {"blunt": .0006, "sharp": .0060, "ballistic": .0085, "fall": .0012}[w.type]
+	for w: Dictionary in wounds:
+		if w.type == "blunt" and w.region == "head" and w.severity > .5: r += (w.severity - .5) * .012  # inside, where nobody sees it
+		r += w.severity * {"blunt": .0006, "sharp": .0060, "ballistic": .0085, "fall": .0012}[w.type]
 	return r
 
 ## Advance injuries by real seconds. Returns true on the moment of death.
 func suffer(dt: float, now: float) -> bool:
-	if not alive or wounds.is_empty(): return false
+	if not alive: return false
+	if air < 1.0:
+		if not choked: air = minf(1.0, air + dt * .012)
+		if air <= 0.0: alive = false; died = now; trauma = "dead"; return true
+		if wounds.is_empty(): _grade(); return false
+	if wounds.is_empty(): return false
 	blood = maxf(0.0, blood - bleed_rate() * dt)
 	shock = maxf(0.0, shock - .004 * dt)
 	_grade()
@@ -95,7 +105,7 @@ func suffer(dt: float, now: float) -> bool:
 	return false
 
 func _grade() -> void:
-	var load := shock + (1.0 - blood) * 1.35
+	var load := shock + (1.0 - blood) * 1.35 + (1.0 - air) * 1.32
 	var g := 0
 	if load > .10: g = 1
 	if load > .38: g = 2

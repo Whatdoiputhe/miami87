@@ -3,8 +3,8 @@ extends Node
 
 const FILE := "user://settings.cfg"
 const DEFAULTS := {"scale": .75, "shadows": 1, "master": .9, "music": .7, "sens": 1.0, "invert": false, "fov": 68.0, "sub_size": 24, "gore": 1, "grain": 1.0, "fullscreen": false, "bright": 1.0, "vsync": true, "meters": false}
-const ACTIONS := {"forward": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D, "run": KEY_SHIFT, "sneak": KEY_CTRL, "use": KEY_E, "view": KEY_V, "light": KEY_F, "holster": KEY_H, "scrub": KEY_R, "notebook": KEY_N, "map": KEY_M, "watch": KEY_TAB, "handbrake": KEY_SPACE, "radio": KEY_Q, "attack": -1, "aim": -2}
-const NAMES := {"forward": "Walk forward / gas", "back": "Walk back / brake", "left": "Left", "right": "Right", "run": "Run", "sneak": "Move quietly", "use": "Use, talk, get in", "view": "First or third person", "light": "Flashlight", "holster": "Hands / weapon", "scrub": "Clean (hold)", "notebook": "Notebook", "map": "Map", "watch": "Look at watch", "handbrake": "Handbrake", "radio": "Car radio", "attack": "Strike / fire", "aim": "Aim"}
+const ACTIONS := {"forward": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D, "run": KEY_SHIFT, "sneak": KEY_CTRL, "use": KEY_E, "view": KEY_V, "light": KEY_F, "holster": KEY_H, "scrub": KEY_R, "notebook": KEY_N, "map": KEY_M, "watch": KEY_TAB, "handbrake": KEY_SPACE, "radio": KEY_Q, "deed": KEY_C, "attack": -1, "aim": -2}
+const NAMES := {"forward": "Walk forward / gas", "back": "Walk back / brake", "left": "Left", "right": "Right", "run": "Run", "sneak": "Move quietly", "use": "Use, talk, get in", "view": "First or third person", "light": "Flashlight", "holster": "Hands / weapon", "scrub": "Clean (hold)", "notebook": "Notebook", "map": "Map", "watch": "Look at watch", "handbrake": "Handbrake", "radio": "Car radio", "deed": "Act (when it is offered)", "attack": "Strike / fire", "aim": "Aim"}
 var v := DEFAULTS.duplicate()
 var keys := ACTIONS.duplicate()
 signal changed

@@ -91,7 +91,8 @@ func tick(dt: float) -> void:
 		if j.length() > .15: yaw -= j.x * 2.6 * dt * Settings.v.sens; pitch = clampf(pitch - j.y * 1.9 * dt * Settings.v.sens, -1.25, 1.2)
 		if Input.is_action_just_pressed("view"): first = not first
 		if Input.is_action_just_pressed("light") and not driving: torch.visible = not torch.visible; Sound.ui("tick", -8.0)
-	if driving: _drive(dt)
+	if deed: deed.step(dt)
+	elif driving: _drive(dt)
 	else: _walk(dt)
 	_camera(dt)
 	_body(dt)
@@ -331,7 +332,10 @@ var _mode := -1; var _ease := 0.0; var _from := Transform3D.IDENTITY
 func _camera(dt: float) -> void:
 	var mode := int(first) + 2 * int(driving); var last := cam.global_transform
 	if _mode >= 0 and mode != _mode and last.origin.distance_to(position) < 9.0: _from = last; _ease = 1.0
-	_mode = mode; _aim_camera(dt)
+	_mode = mode; _aim_camera(dt); shake = maxf(0.0, shake - dt * 2.2)
+	_scene = move_toward(_scene, 1.0 if deed else 0.0, dt / (.55 if deed else .7))
+	if _scene > 0.0:
+		var w := _scene * _scene * (3.0 - 2.0 * _scene); var j := shake * .02; cam.global_transform = cam.global_transform.interpolate_with(scene_cam, w); cam.global_position += Vector3(randf_range(-j, j), randf_range(-j, j), randf_range(-j, j)); cam.fov = lerpf(cam.fov, 50.0, w); human.visible = true; human.head_mesh.visible = w > .3 or not first
 	if _ease > 0.0:
 		_ease = maxf(0.0, _ease - dt / .38); var w := _ease * _ease * (3.0 - 2.0 * _ease)
 		cam.global_transform = cam.global_transform.interpolate_with(_from, w)
@@ -391,7 +395,7 @@ func _body(dt: float) -> void:
 	for w: Dictionary in st.wounds: if w.region == "leg": leg += w.severity
 	human.hurt_leg = minf(leg * 2.0, 1.0)
 	human.set_blood(st.blood * (1.0 if Settings.v.gore == 1 else .4))
-	human.look_target = Vector3.INF; human.anchored = first and st.dragging < 0 and not scrubbing
+	human.look_target = Vector3.INF; human.anchored = first and st.dragging < 0 and not scrubbing and _scene < .3
 	human.weapon = st.weapon if st.dragging < 0 and not scrubbing and pose == "" else "hands"; human.aim_pitch = pitch
 	human.ready_hand = control and st.weapon != "hands" and st.dragging < 0 and (first and not st.running or Input.is_action_pressed("aim"))
 	var go := human.global_transform.basis.orthonormalized().inverse() * velocity
@@ -405,6 +409,8 @@ func _body(dt: float) -> void:
 	if _breath <= 0.0 and st.stamina < .45: _breath = 1.7; Sound.ui("breath_hard", -16.0 + (0.5 - st.stamina) * 14.0)
 
 var scrubbing := false
+var deed: Deed            ## while it lasts, it decides where everybody is
+var scene_cam := Transform3D.IDENTITY; var _scene := 0.0; var shake := 0.0
 var pose := ""
 
 ## Held things are built for a hanging fist: fingers point down (-Y), the thumb forward (-Z).

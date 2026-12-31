@@ -16,6 +16,7 @@ var speed := 0.0
 var home := -1; var unit := 2
 var job_b := -1
 var inside_car := false; var running := false; var sneaking := false
+var tucked := ""         ## carried where a hand can find it, out of sight
 var weapon := "hands"; var weapon_out := false; var rounds := 0; var dragging := -1
 var wanted := false; var caught_t := 0.0; var last_stop := -1e9
 
@@ -37,6 +38,8 @@ var shifts := 0; var missed := 0; var warned := 0; var fired := false
 var on_shift := false; var shift_start := 0.0; var pay_due := 0.0; var worked_today := -1
 var rent_due_day := 5; var rent_late := 0; var evicted := false
 var kills := 0; var quiet := 0.0
+var last_kill := -2.9e7     ## when; before the game it was July 1986
+var urge := .35           ## 0 just after, 1 when it is all he can hear
 var records: Array = []   ## checks, cards and pawn slips: a paper trail
 var notes: Array = []
 var talked := {}
@@ -56,6 +59,10 @@ func carried_kg() -> float:
 	for i: String in items: k += items[i] * WEAPONS.get(i, {"kg": .4}).kg
 	return k
 
+## What his hand would come out with.
+func at_hand() -> String:
+	return tucked if weapon == "hands" and tucked != "" and items.get(tucked, 0) > 0 else weapon
+
 ## Does a carried weapon show? Depends on its bulk against what the outfit can cover.
 func shows(item: String) -> bool:
 	return items.get(item, 0) > 0 and WEAPONS[item].bulk > OUTFITS[outfit].hide
@@ -74,9 +81,9 @@ func pay(cost: float, by := "cash", what := "", now := 0.0) -> bool:
 func live(dt: float, gs: float, temp_c: float, sleeping := false) -> void:
 	var h := gs / 3600.0
 	hunger = clampf(hunger + h * (.055 if not sleeping else .02), 0.0, 1.0)
-	fatigue = clampf(fatigue + (h * .050 if not sleeping else -h * .125), 0.0, 1.0)
+	fatigue = clampf(fatigue + (h * .050 if not sleeping else -h * .125 * (1.0 - .45 * maxf(0.0, urge - .4))), 0.0, 1.0)
 	stress = clampf(stress - h * (.05 if not sleeping else .10) + h * .06 * maxf(0.0, hunger - .7), 0.0, 1.0)
-	stability = clampf(stability - h * .0035 - h * .010 * maxf(0.0, stress - .55) - h * .008 * maxf(0.0, fatigue - .75) + (h * .013 if sleeping else 0.0), 0.0, 1.0)
+	stability = clampf(stability - h * .0035 * (.55 + 1.3 * urge) - h * .010 * maxf(0.0, stress - .55) - h * .008 * maxf(0.0, fatigue - .75) + (h * .013 if sleeping else 0.0), 0.0, 1.0)
 	quiet = maxf(0.0, quiet - h / 60.0)
 	beard = minf(1.0, beard + h / 24.0 / 9.0)
 	var heat := maxf(0.0, temp_c - 29.0) * .02
@@ -101,6 +108,6 @@ func hurt(region: String, type: String, severity: float, now: float) -> void:
 
 ## Violence quiets him for a while, and each time the floor drops.
 func after_killing() -> void:
-	kills += 1; quiet = 1.0
-	stability = clampf(stability + .16 - .05 * kills, 0.0, maxf(.25, .95 - .11 * kills))
+	kills += 1; quiet = 1.0; urge = .02
+	stability = clampf(stability + .16 - .03 * kills, 0.0, maxf(.25, .95 - .06 * kills))
 	stress = minf(1.0, stress + .35)

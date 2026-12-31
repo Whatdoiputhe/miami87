@@ -14,6 +14,8 @@ var printed := {}           ## whose fingerprints are on file
 var orders: Array = []      ## pending actions: {kind, who, at, case}
 var arrested := -2          ## -2 nobody, -1 the player, else npc id
 var hours_free := 0.0
+var mistaken := 0           ## people they have had to let go
+var last_arrest := -1e9
 var last_hour := -1
 
 func open_incident(kind: String, time: float, pos: Vector3, b: int, victim: int, weapon: String) -> int:
@@ -41,9 +43,16 @@ static func flat() -> Dictionary:
 func assign_case(incident: int, sim: CitySim) -> void:
 	var inc: Dictionary = incidents[incident]
 	if inc.case >= 0: return
-	var c := {"id": cases.size(), "incidents": [incident], "beliefs": flat(), "trail": [], "suspects": [], "status": "open", "serial": false, "home": [0.0, 0.0, 0.0], "sketch": {}, "opened": sim.clock.seconds}
+	var c := {"id": cases.size(), "incidents": [incident], "beliefs": flat(), "trail": [], "suspects": [], "status": "open", "serial": false, "home": [0.0, 0.0, 0.0], "sketch": {}, "opened": sim.clock.seconds, "cold": false}
 	cases.append(c)
 	inc.case = c.id
+
+func _newest(c: Dictionary) -> float:
+	var t := -1e9
+	for i: int in c.incidents: t = maxf(t, maxf(incidents[i].time, incidents[i].reported))
+	return t
+
+func _side(c: Dictionary) -> bool: return CityMap.mainland(incidents[c.incidents[0]].pos)
 
 ## Shared features between two incidents, 0..1.
 func similarity(a: Dictionary, b: Dictionary, sim: CitySim) -> float:
@@ -59,7 +68,7 @@ func similarity(a: Dictionary, b: Dictionary, sim: CitySim) -> float:
 	s += .16 * (1.0 - smoothstep(1.0, 5.0, dh))
 	s += .16 * (1.0 - smoothstep(30.0, 160.0, a.pos.distance_to(b.pos)))
 	if (a.b >= 0) == (b.b >= 0): s += .06
-	s += .10 * (1.0 - smoothstep(3.0, 21.0, absf(a.time - b.time) / 86400.0))
+	s += .12 * (1.0 - smoothstep(4.0, 60.0, absf(a.time - b.time) / 86400.0))
 	return s
 
 func try_link(sim: CitySim, rng: RandomNumberGenerator) -> void:
@@ -70,7 +79,15 @@ func try_link(sim: CitySim, rng: RandomNumberGenerator) -> void:
 			var best := 0.0
 			for x: int in a.incidents:
 				for y: int in b.incidents: best = maxf(best, similarity(incidents[x], incidents[y], sim))
-			if rng.randf() < smoothstep(.42, .95, best) * detective.skill * .22:
+			# A new body gets everybody's old files out. After a month they go back in the drawer, and the drawer is
+			# opened on slow afternoons. Two departments across a bay do not read each other's mail.
+			var now := sim.clock.seconds; var fresh: float = minf(now - _newest(a), now - _newest(b)) / 86400.0
+			var chance: float = smoothstep(.42, .95, best) * detective.skill * (.46 if fresh < 30.0 else .014) * (2.0 if a.serial or b.serial else 1.0)
+			if _side(a) != _side(b) and not (a.serial or b.serial): chance *= .3
+			if rng.randf() < chance:
+				var years_old := fresh > 30.0 or absf(_newest(a) - _newest(b)) > 120.0 * 86400.0
+				if years_old and sim.media.stage >= 1: var v: Npc = sim.people[incidents[b.incidents[0]].victim]; sim.media.report("linked_old", {"name": v.name, "area": CityMap.area_at(incidents[b.incidents[0]].pos)})
+				a.cold = false
 				for y: int in b.incidents: a.incidents.append(y); incidents[y].case = a.id
 				b.status = "merged"
 				a.trail.append({"evidence": -1, "attr": "link", "text": "Linked incident %s to case %d (shared features %.2f)" % [str(b.incidents), a.id, best], "time": sim.clock.seconds})
@@ -101,50 +118,57 @@ func absorb(c: Dictionary, e: Dictionary, sim: CitySim) -> void:
 	c.home[0] += e.pos.x; c.home[1] += e.pos.z; c.home[2] += 1.0
 	e.used = true
 
-## Log-odds that a given person fits the case. key: npc id, or -1 for the player.
-func fit(c: Dictionary, key: int, sim: CitySim) -> float:
-	var at: Dictionary = sim.player.attrs() if key < 0 else sim.people[key].attrs
-	var s := 0.0
-	for a: String in Senses.ATTRS:
-		var bel: Array = c.beliefs[a]
-		# Clothes change daily and cars can be borrowed, so they count for less against a person.
-		var w: float = {"top": .25, "car": .45}.get(a, 1.0)
-		s += w * log(bel[at[a]] * bel.size())
-	if c.home[2] > 0.0:
-		var home := sim.home_pos(key)
-		var d := Vector2(home.x, home.z).distance_to(Vector2(c.home[0], c.home[1]) / c.home[2])
-		s += .8 * (1.0 - smoothstep(60.0, 260.0, d)) - .3
-	for e: Dictionary in evidence:
-		if not e.incident in c.incidents or e.ready > sim.clock.seconds: continue
+## Log-odds that a given person fits the case, for everybody at once. Key: npc id, or -1 for the player.
+func fits(c: Dictionary, keys: Array, sim: CitySim) -> Dictionary:
+	var out := {}; var table := {}; var at: Vector2; var placed: bool = c.home[2] > 0.0; var by := {}; var tips := {}; var stains := []; var lifted := []; var tools := 0.0
+	if placed: at = Vector2(c.home[0], c.home[1]) / c.home[2]
+	for a: String in Senses.ATTRS:  # clothes change daily and cars can be borrowed, so they count for less against a person
+		var w: float = {"top": .25, "car": .45}.get(a, 1.0); var bel: Array = c.beliefs[a]; table[a] = bel.map(func(x: float) -> float: return w * log(x * bel.size()))
+	for e: Dictionary in _about(c, sim):
 		match e.type:
-			"blood":
-				if e.data.has("abo"):
-					var t: String = sim.player.blood_type if key < 0 else sim.people[key].blood_type
-					s += e.quality * (1.4 if t == e.data.abo else -3.5)
-			"print":
-				if printed.has(str(key)): s += e.quality * (9.0 if e.data.owner == key else -.6)
-			"tool":
-				if key < 0 and sim.player.items.get("hammer", 0) > 0: s += .9 * e.quality
+			"blood": if e.data.has("abo"): stains.append(e)
+			"print": lifted.append(e)
+			"tool": tools += .9 * e.quality
 			"named":
-				if e.data.who == key: s += 7.0 * e.quality
-			"field":
-				if e.data.who == key: s += 2.4 * e.quality
-			"record":
-				if e.data.who == key: s += 2.0 * e.quality
-	if cleared.has(str(key)): s -= 3.0
-	return s
+				if e.data.get("tip", false): tips[e.data.who] = tips.get(e.data.who, 0.0) + 3.2 * e.quality
+				else: by[e.data.who] = by.get(e.data.who, 0.0) + 7.0 * e.quality
+			"field": by[e.data.who] = by.get(e.data.who, 0.0) + 2.4 * e.quality
+			"record": by[e.data.who] = by.get(e.data.who, 0.0) + 2.0 * e.quality
+	var new_test: bool = sim.clock.date().year >= 1989; var names: Array = table.keys(); var rows: Array = table.values(); var n := names.size()
+	for key: int in keys:
+		var look: Dictionary = sim.player.attrs() if key < 0 else sim.people[key].attrs; var s := 0.0; var filed := printed.has(str(key))
+		for i in n: s += rows[i][look[names[i]]]
+		if placed:
+			var hb: int = sim.player.home if key < 0 else sim.people[key].home; var home: Vector3 = sim.map.buildings[hb].door if hb >= 0 else sim.home_pos(key)
+			s += .8 * (1.0 - smoothstep(60.0, 260.0, Vector2(home.x, home.z).distance_to(at))) - .3
+		if not stains.is_empty():
+			var type: String = sim.player.blood_type if key < 0 else sim.people[key].blood_type
+			for e: Dictionary in stains: s += e.quality * ((10.0 if e.data.owner == key else -4.0) if new_test and filed else 1.4 if type == e.data.abo else -3.5)
+		if filed: for e: Dictionary in lifted: s += e.quality * (9.0 if e.data.owner == key else -.6)
+		if key < 0 and sim.player.items.get("hammer", 0) > 0: s += tools
+		s += by.get(key, 0.0) + 5.0 * (1.0 - exp(-tips.get(key, 0.0) / 5.0))  # the tenth caller adds less than the first
+		if cleared.has(str(key)): s -= 3.0
+		out[key] = s
+	return out
+
+static func last_day(sim: CitySim) -> int: return sim.clock.day_index()
+
+func _about(c: Dictionary, sim: CitySim) -> Array:
+	return evidence.filter(func(e: Dictionary) -> bool: return e.incident in c.incidents and e.ready <= sim.clock.seconds and e.type in ["blood", "print", "tool", "named", "field", "record"])
 
 func rank(c: Dictionary, sim: CitySim) -> Array:
-	var list := []
-	for n in sim.people:
-		if n.alive and not n.gone and n.job != "tourist": list.append([n.id, fit(c, n.id, sim)])
-	list.append([-1, fit(c, -1, sim)])
+	var sign := "%d/%d/%d/%d/%d" % [c.trail.size(), _about(c, sim).size(), cleared.size(), printed.size(), last_day(sim) / 10]
+	if c.get("ranked", ["", []])[0] == sign: return c.ranked[1]
+	var keys := [-1]; var list := []
+	for n in sim.people: if n.alive and not n.gone and n.job != "tourist": keys.append(n.id)
+	var sc := fits(c, keys, sim); for k: int in sc: list.append([k, sc[k]])
 	list.sort_custom(func(x: Array, y: Array) -> bool: return x[1] > y[1])
 	# Softmax against an "unknown outsider" who fits moderately well.
 	var total := exp(4.6)
 	for x: Array in list: total += exp(x[1])
 	for x: Array in list: x.append(exp(x[1]) / total)
-	return list
+	c.ranked = [sign, list.slice(0, 40)]
+	return c.ranked[1]
 
 ## One hour of detective work.
 func hour(sim: CitySim, rng: RandomNumberGenerator) -> void:
@@ -156,12 +180,17 @@ func hour(sim: CitySim, rng: RandomNumberGenerator) -> void:
 		absorb(case_of(e.incident), e, sim)
 		sim.emit("LEAD", e.pos, {"evidence": e.id})
 	if h < 8.0 or h > 20.0: return
-	try_link(sim, rng)
+	if int(h) == 14: try_link(sim, rng)
 	var serial := false
 	for c in cases: if c.serial: serial = true
-	hours_free += (1.0 + (1.5 if serial else 0.0) + sim.media.pressure * .8)
+	hours_free = minf(24.0, hours_free) + (1.0 + (1.5 if serial else 0.0) + sim.media.pressure * .8)
 	for c: Dictionary in cases:
 		if c.status != "open": continue
+		if c.cold and rng.randf() > .04: continue
+		if not c.cold and now - _newest(c) > (100.0 if c.serial else 38.0) * 86400.0 and rng.randf() < .01:
+			c.cold = true; var v: int = incidents[c.incidents[0]].victim
+			if v >= 0 and rng.randf() < .5: sim.media.report("cold", {"name": sim.people[v].name})
+			continue
 		if hours_free >= 3.0 and rng.randf() < .35:
 			hours_free -= 3.0
 			_canvass(c, sim, rng)
@@ -175,7 +204,7 @@ func _canvass(c: Dictionary, sim: CitySim, rng: RandomNumberGenerator) -> void:
 	var asked := 0
 	for n in sim.people:
 		if asked > 14: break
-		if not n.alive or n.gone or sim.home_pos(n.id).distance_to(inc.pos) > 95.0 or rng.randf() > .4: continue
+		if not n.alive or n.gone or n.home < 0 or sim.map.buildings[n.home].door.distance_squared_to(inc.pos) > 25000.0 or sim.home_pos(n.id).distance_to(inc.pos) > 95.0 or rng.randf() > .4: continue
 		asked += 1
 		sim.take_statement(n, inc.id, "canvass")
 
@@ -189,7 +218,7 @@ func _consider(c: Dictionary, sim: CitySim, rng: RandomNumberGenerator) -> void:
 	var threshold := .30 - .12 * minf(sim.media.pressure, 1.0)
 	if top[2] > threshold and seen == 0:
 		orders.append({"kind": "interview", "who": top[0], "at": sim.clock.seconds + rng.randf_range(2.0, 14.0) * 3600.0, "case": c.id})
-	elif top[2] > .80 - .22 * minf(sim.media.pressure, 1.0) and seen > 0:
+	elif top[2] > minf(.97, .80 - .22 * minf(sim.media.pressure, 1.0) + .07 * mistaken) and seen > 0 and (top[0] < 0 or sim.clock.seconds - last_arrest > 40.0 * 86400.0):
 		orders.append({"kind": "arrest", "who": top[0], "at": sim.clock.seconds + rng.randf_range(3.0, 20.0) * 3600.0, "case": c.id})
 
 ## Orders whose time has come. The player's are handed to the game as events.
@@ -210,7 +239,7 @@ func run_orders(sim: CitySim, rng: RandomNumberGenerator) -> void:
 			interviews.append({"who": n.id, "time": sim.clock.seconds, "result": "questioned"})
 			if rng.randf() < .5: cleared[str(n.id)] = true  # a solid alibi
 		else:
-			arrested = n.id; n.in_custody = true; n.hidden = true
+			last_arrest = sim.clock.seconds; arrested = n.id; n.in_custody = true; n.hidden = true
 			cases[o.case].status = "charged"
 			sim.emit("ARREST", n.pos, {"who": n.id, "case": o.case})
 
@@ -221,7 +250,7 @@ func new_violence(sim: CitySim) -> void:
 		n.in_custody = false; n.hidden = false; cleared[str(arrested)] = true
 		for c in cases: if c.status == "charged": c.status = "open"
 		sim.emit("RELEASED", n.pos, {"who": n.id})
-		arrested = -2
+		arrested = -2; mistaken += 1
 
 func describe(c: Dictionary) -> String:
 	var bits := []
