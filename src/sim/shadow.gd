@@ -33,7 +33,7 @@ func begin(sim: CitySim, c: int) -> void:
 		var q := Police.snap_road(b.door + Vector3(sin(k * TAU / 24.0), 0, cos(k * TAU / 24.0)) * 42.0); var d := absf(q.distance_to(b.door) - 36.0) + (30.0 if sim.map.barrier(q, b.door).walls > 0 else 0.0)
 		var on_ := CityMap.on_road(q); if on_.d > 9.0: continue
 		if d < best: best = d; post = q
-	car.pos = post; car.route = []; car.speed = 0.0
+	car.pos = post; car.speed = 0.0; sim.traffic.leave(KEY)
 	var o := CityMap.on_road(post); car.heading = 0.0 if o.span.axis == 0 else PI * .5
 	sim.cases.cases[c].trail.append({"evidence": -1, "attr": "watch", "text": "Two men in a plain car outside the Seabreeze", "time": sim.clock.seconds})
 	sim.emit("WATCHED", post, {})
@@ -42,7 +42,7 @@ func begin(sim: CitySim, c: int) -> void:
 func end(sim: CitySim, why: String) -> void:
 	if not on: return
 	if sim.years.passing and why != "moved": sim.years.write(sim, ["The gray car was gone this morning. There was a coffee cup where it had been.", "No car across the street. I looked four times."][sim.clock.day_index() % 2])
-	on = false; there = false; sees = false; last = sim.clock.seconds
+	sim.traffic.let_go(KEY); on = false; there = false; sees = false; last = sim.clock.seconds
 	if why == "nothing" and noted.is_empty() and slipped < 2: sim.cases.watched_clean += 1
 	sim.emit("UNWATCHED", car.pos, {"why": why, "noted": noted.size()})
 
@@ -62,22 +62,32 @@ func step(sim: CitySim, dt: float) -> void:
 	if not on: return
 	_t -= dt; var p := sim.player; var was := there; there = hours(sim) and not sim.coarse
 	if sim.police.pursuing: there = was; return
-	if there and not was: car.pos = post; car.route = []; car.speed = 0.0; lost = 0.0
-	if not there: sees = false; return
+	var tr := sim.traffic; var w := tr.keyed(KEY)
+	if not there: sees = false; if not w.is_empty(): tr.leave(KEY)
+	if not there: return
+	if w.is_empty():
+		w = tr.summon(sim.rng.traffic, KEY, post, "sedan", 7); if w.is_empty(): return
+		w.lat = tr.lanes[w.lane].room; w.lat_to = w.lat; w.still = true; w.v = 0.0; lost = 0.0
+	car.pos = w.pos; car.heading = w.heading; car.speed = w.v
 	var away: float = p.pos.distance_to(post); var d: float = car.pos.distance_to(p.pos); var inside := sim.map.building_at(p.pos) >= 0
 	if _t <= 0.0:
 		_t = 1.0; sees = can_see(sim); lost = 0.0 if sees or inside and d < 90.0 else lost + 1.0
 		if sim.player_active: _book(sim, d, inside)
 		if away > 52.0 and lost < 45.0:  # leave him room
 			var back: Vector3 = p.pos + (car.pos - p.pos).normalized() * (30.0 if p.inside_car else 26.0)
-			if d > 46.0 or not sees and not inside: car.route = Police.road_route(car.pos, Police.snap_road(back if d > 40.0 else p.pos))
-			elif d < 34.0: car.route = []
-		elif away <= 52.0 and car.pos.distance_to(post) > 4.0 and car.route.is_empty(): car.route = Police.road_route(car.pos, post)
+			if d > 46.0 or not sees and not inside: _after(sim, w, back if d > 40.0 else p.pos)
+			elif d < 34.0 and not p.inside_car: tr.pull_in(w)
+		elif away <= 52.0 and car.pos.distance_to(post) > 14.0 and (tr.arrived(w) or not w.has("goal")): _after(sim, w, post)
 		if lost >= 45.0 and lost < 46.0 and away > 52.0:
 			slipped += 1; sim.emit("SLIPPED", p.pos, {})
 			if p.speed > 12.0 or slipped > 1: _note(sim, "ran", .26, "the watch car, which he lost on purpose")
-			car.route = Police.road_route(car.pos, post)
-	sim.police._drive(car, dt, clampf(d * .34, 5.0, 19.0) if away > 52.0 else 8.0)
+			_after(sim, w, post)
+	w.vmax = clampf(d * .34, 5.0, 19.0) if away > 52.0 else 9.0
+
+const KEY := 100
+func _after(sim: CitySim, w: Dictionary, to: Vector3) -> void:
+	if w.has("goal") and (w.goal as Vector3).distance_to(CityMap.ground(to)) < 9.0: return
+	sim.traffic.send(w, CityMap.ground(to), false, 9.0)
 
 ## What goes in the book. Everything in it is something he did where they could see.
 func _book(sim: CitySim, d: float, inside: bool) -> void:

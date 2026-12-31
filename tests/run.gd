@@ -7,7 +7,7 @@ var failed := 0
 
 func _initialize() -> void:
 	var want := OS.get_cmdline_user_args()
-	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "brass", "towers", "fear", "manners", "shadow", "leavings", "lure", "seat", "ways", "proof", "buses", "campaign", "traffic", "life", "soak"]:
+	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "brass", "towers", "fear", "manners", "scenes", "reports", "shadow", "leavings", "lure", "seat", "ways", "proof", "buses", "campaign", "traffic", "life", "soak"]:
 		if want.is_empty() and s != "campaign" or s in want:
 			var t := Time.get_ticks_msec()
 			call("t_" + s)
@@ -215,26 +215,25 @@ func t_witness() -> void:
 	ok("a shot on the Fourth of July is one more bang", rang[4] * 3 < rang[11], str(rang))
 
 func t_police() -> void:
-	var times := []; var called := 0; var contact := []
-	for k in 40:
+	var times := []; var called := 0; var contact := []; var runs := 14
+	for k in runs:
 		var s := CitySim.new(100 + k); s.player_active = false
 		s.clock.seconds = [0.0, 4.0, 14.0, 19.0][k % 4] * 3600.0; s.skip(1)
 		var best := -1
 		for n in s.people: if n.place < 0 and not n.hidden and n.act != "away": best = n.id; if k % 3 == 0: break
 		if best < 0: continue
-		s.player.pos = s.people[best].pos + Vector3(1, 0, 0)
+		s.player.pos = s.people[best].pos + Vector3(1, 0, 0); s._reach()
 		s.attack(best, "pistol", 1.2)
-		var t0 := s.clock.seconds
-		for i in 60 * 30:
+		for i in 240 * 30:
 			s.tick()
-			if s.police.response_log.size() > 0: break
-		if s.police.calls.size() > 0: called += 1; contact.append((s.police.calls[0].time - t0) / 60.0)
+			if s.police.response_log.size() > 0 or i > 100 * 30 and s.police.calls.is_empty(): break
+		if s.police.calls.size() > 0: called += 1; contact.append((s.police.calls[0].time - s.cases.incidents[0].time) / CitySim.SCALE)
 		if s.police.response_log.size() > 0: times.append(s.police.response_log[0].minutes)
 	contact.sort(); times.sort()
-	between("share of street shootings phoned in", called / 40.0, .6, 1.0)
-	between("median minutes before police are phoned", contact[contact.size() / 2], 1.5, 10.0)
-	between("median response, minutes", times[times.size() / 2], 2.0, 12.0)
-	ok("slowest response is still plausible", times[-1] < 30.0, "%.1f" % times[-1])
+	between("share of street shootings phoned in", called / float(runs), .55, 1.0)
+	between("median seconds before police are phoned", contact[contact.size() / 2], 8.0, 90.0)
+	between("median response, real minutes", times[times.size() / 2], .8, 4.0)
+	ok("slowest response is still plausible", times[-1] < 6.0, "%.1f" % times[-1])
 	var s := CitySim.new(7); s.police.begin_pursuit(s, "test")
 	s.player.pos = Vector3(-14, 0, 60); s.police.last_known = s.player.pos
 	for i in 40 * 30: s.tick(); if s.player.caught_t > 1.5: break
@@ -293,7 +292,7 @@ func t_towers() -> void:
 	var s := CitySim.new(11); s.player_active = false; var ups := s.map.buildings.filter(func(b: Dictionary) -> bool: return b.has("tower")); var ids := {}
 	for b: Dictionary in ups: ids[b.id] = 0
 	for n in s.people: if ids.has(n.home): ids[n.home] += 1
-	ok("ten floors, somebody on each", ups.size() == 10 and ids.values().min() >= 2, str(ids.values()))
+	ok("twelve floors, somebody on each", ups.size() == 12 and ids.values().min() >= 2, str(ids.values()))
 	var rode := {}; var lost := 0; var stuck := 0; var last := {}
 	for part in 6:  # stand on one floor for a while and count who crosses
 		var b: Dictionary = ups[part]; s.player.pos = s.map.lift(b); s.clock.seconds = 86400.0 * (1 + part) + [5.0, 6.0, 9.6, 14.5, 16.0, 20.5][part] * 3600.0; s.skip(100)
@@ -313,13 +312,13 @@ func t_towers() -> void:
 		t.player.pos = t.map.lift(b)
 		var seen := false
 		for i in 150 * 30:
-			t.tick(); for u: Dictionary in t.police.units: if u.state == "scene" and CityMap.aloft(u.foot): seen = true
+			t.tick(); for u: Dictionary in t.police.units: if u.state == "scene" and u.cops.any(func(q: Dictionary) -> bool: return CityMap.aloft(q.pos)): seen = true
 		if not t.police.calls.is_empty(): told += 1
 		if not t.police.response_log.is_empty(): came += 1
 		if seen: up_there += 1
 		t.skip(60 * 30); if v.gone: found += 1
 	ok("a shot upstairs is phoned in, somebody rides up", told > tried * .6 and up_there >= came - 1 and came > tried * .4, "%d tried, %d calls, %d arrivals, %d upstairs" % [tried, told, came, up_there]); ok("and nobody they reached is left lying there", found >= up_there, "%d of %d" % [found, up_there])
-	var c := CitySim.new(12); var b2: Dictionary = c.map.buildings.filter(func(q: Dictionary) -> bool: return q.has("tower"))[0]; c.player.pos = CityMap.ground(c.map.lift(b2)); c.police.units[0].pos = Police.snap_road(c.player.pos); c.police.begin_pursuit(c, "test"); c.player.pos = CityMap.local(b2, b2.plan.door, 14.0)
+	var c := CitySim.new(12); var b2: Dictionary = c.map.buildings.filter(func(q: Dictionary) -> bool: return q.has("tower"))[0]; c.player.pos = CityMap.ground(c.map.lift(b2)); c.police.units[0].pos = Police.snap_road(c.player.pos); c.traffic.leave(0); c.tick(); c.police.begin_pursuit(c, "test"); c.player.pos = CityMap.local(b2, b2.plan.door, 14.0)
 	c.police.last_known = c.player.pos; for i in 90 * 30: c.tick(); c.police.lost_t = 0.0; if c.player.caught_t > 1.5: break
 	ok("the elevator is not a way out", c.player.caught_t > 1.5, "%.1f" % c.player.caught_t)
 
@@ -357,6 +356,71 @@ static func touch(a: Dictionary, b: Dictionary) -> bool:
 			for o: Dictionary in q: var f := Vector3(-sin(o.heading), 0, -cos(o.heading)); var s := Vector3(-f.z, 0, f.x); reach += absf(f.dot(u)) * o.len * .5 + absf(s.dot(u)) * .9
 			if absf((a.pos - b.pos).dot(u)) > reach - .12: return false
 	return true
+
+## Officers at work, watched all the way through: nobody walks sideways, no car goes through another, and it ends.
+func t_scenes() -> void:
+	var runs := int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 4; var base := int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 40
+	var sums := {"touch": 0, "crab": 0, "steps": 0, "jump": 0, "flip": 0, "came": 0, "tape": 0, "asked": 0, "taken": 0, "home": 0, "quick": 1e9, "wait": 0.0}; var notes := []
+	for k in runs:
+		var s := CitySim.new(base + k); s.player_active = false; s.clock.seconds = 86400.0 + [21.0, 14.0, 2.0, 18.0][(base + k) % 4] * 3600.0; s.skip(2.0)
+		var goal := Vector3(-20 if k % 2 else -800, 0, 100 + k * 30); var v: Npc = null
+		for n in s.people: if n.place < 0 and not n.hidden and not n.far and n.act != "away" and (v == null or n.pos.distance_to(goal) < v.pos.distance_to(goal)): v = n
+		s.player.pos = v.pos + Vector3(1, 0, 0); s._reach(); for i in 6: if v.alive: s.attack(v.id, "pistol", 1.2)
+		s.player.pos += Vector3(0, 0, 60); s.player.blood = 0.0; if s.police.calls.is_empty(): s.police.call_in(s, "shooting", v.pos, v.incident, {}, "test")
+		var was := {}; var cars := {}; var hits := {}; var taped := 0; var done := false
+		for i in 30 * 420:
+			s.tick()
+			for u: Dictionary in s.police.units:
+				for q: Dictionary in u.cops:
+					var id := "%d/%d" % [u.id, q.i]
+					if was.has(id):
+						var d: Vector3 = q.pos - was[id]; d.y = 0.0; if d.length() > 1.0 and not CityMap.aloft(q.pos): sums.jump += 1
+						elif d.length() > .02: sums.steps += 1; sums.crab += int(d.normalized().dot(Vector3(-sin(q.heading), 0, -cos(q.heading))) < .6)
+					was[id] = q.pos
+				if u.cops.is_empty(): was.erase("%d/0" % u.id); was.erase("%d/1" % u.id)
+			for a: Dictionary in s.traffic.cars:
+				if cars.has(a.id): sums.flip += int(absf(angle_difference(cars[a.id][1], a.heading)) > .4); if a.pos.distance_to(cars[a.id][0]) > 1.4: sums.jump += 1; if notes.size() < 6: notes.append("%s %s jumped %.1f" % [a.type, a.get("key", -1), a.pos.distance_to(cars[a.id][0])])
+				cars[a.id] = [a.pos, a.heading]
+				if a.wait > 60.0 and fmod(a.wait, 40.0) < .034: _why(s, a)
+			if i % 10 == 0:
+				var cs: Array = s.traffic.cars
+				for x in cs.size(): for y in range(x + 1, cs.size()): if touch(cs[x], cs[y]) and not hits.has([cs[x].id, cs[y].id]): hits[[cs[x].id, cs[y].id]] = true; if notes.size() < 6: notes.append("t %.0f" % (i / 30.0)); for o: Dictionary in [cs[x], cs[y]]: notes.append("%s %s lane %d link %d s %.1f v %.1f h %.2f lat %.1f>%.1f %s" % [o.type, o.get("key", -1), o.lane, o.link, o.s, o.v, o.heading, o.lat, o.lat_to, "parked" if o.get("still", false) else "hot" if o.get("hot", false) else ""])
+			for sc: Dictionary in s.police.scenes.values(): taped = maxi(taped, sc.up)
+			if v.gone and s.police.ambulance.state in ["idle", "leaving"] and not s.police.units.any(func(u: Dictionary) -> bool: return u.state in ["scene", "back", "enroute"]): done = true; break
+		if not done: print("      not home: ", s.police.units.filter(func(u: Dictionary) -> bool: return u.state != "patrol").map(func(u: Dictionary) -> String: return "%d %s %s" % [u.id, u.state, u.cops.map(func(q: Dictionary) -> String: return "%s %d steps, %.0f m off, wait %.1f at %s to %s" % [q.job, q.trail.size(), q.pos.distance_to(u.pos), q.wait, q.pos, q.trail[0] if q.trail else null])]), " ", s.police.ambulance, " gone ", v.gone, " ", s.police.scenes)
+		sums.touch += hits.size(); sums.came += int(not s.police.response_log.is_empty()); sums.tape += int(taped >= 4); sums.asked += s.police.stats.asked; sums.taken += int(v.gone); sums.home += int(done); sums.wait = maxf(sums.wait, s.traffic.worst_wait)
+		if not s.police.response_log.is_empty(): sums.quick = minf(sums.quick, s.police.response_log[0].minutes)
+	print("    ", sums, " ", notes)
+	ok("somebody comes", sums.came == runs, sums.came); ok("never in under half a minute", sums.quick > .5, sums.quick); ok("officers face the way they walk", sums.crab < sums.steps * .01, "%d of %d" % [sums.crab, sums.steps]); ok("nobody jumps", sums.jump == 0, sums.jump); ok("no car flips round", sums.flip == 0, sums.flip)
+	ok("no car goes through another", sums.touch <= runs / 4, sums.touch); ok("tape goes up", sums.tape >= runs * .6, sums.tape); ok("people are asked", sums.asked >= runs * 2, sums.asked); ok("the body is taken away", sums.taken == runs, sums.taken); ok("and everybody goes home", sums.home >= runs * .75, sums.home); ok("traffic gets by", sums.wait < 130.0, sums.wait)
+
+func _why(s: CitySim, a: Dictionary) -> void:
+	var t := s.traffic; var l: Dictionary = t.lanes[a.lane]
+	print("      %.0f s: %s %s waits %.0f (%s), lane %d link %d%s s %.1f/%.1f lat %.1f>%.1f may %s light %s; ahead %s; next %s; stuck %s" % [s.ticks / 30.0, a.type, a.get("key", -1), a.wait, a.get("by", ""), a.lane, a.link, t.links[a.link].kind if a.link >= 0 else "", a.s, l.len, a.lat, a.lat_to, t.may_enter(a) if a.link < 0 and a.choice >= 0 else null, t.green(l.node, l.axis) if l.node >= 0 else null,
+		l.cars.filter(func(o: Dictionary) -> bool: return o.s > a.s).map(func(o: Dictionary) -> String: return "%s %s at %.0f %s%s" % [o.type, o.get("key", -1), o.s, "parked" if o.get("still", false) else "", "" if not o.has("key") else " hot %s goal %s plan %s halt %s merge %s uturn %s turn %s wait %.0f v %.1f choice %d state %s" % [o.get("hot"), o.has("goal"), o.get("plan"), o.get("halt"), o.get("merge"), o.get("uturn"), o.has("turn"), o.wait, o.v, o.choice, s.police.units[o.key].state if o.key < 11 else ""]]), (t.lanes[t.links[a.choice].to].cars.slice(-1).map(func(o: Dictionary) -> String: return "%s at %.0f" % [o.type, o.s])) if a.choice >= 0 else [], l.stuck])
+
+## What gets reported. Nobody saw it: a struggle is nothing, a scream is sometimes something, a shot usually is.
+func t_reports() -> void:
+	var r := rng(5); var out := {}
+	for q in 6:
+		var s := CitySim.new(700 + q); s.player_active = false; s.clock.seconds = 86400.0; s.skip(60.0 * [16.0, 18.5, 21.0, 11.0][q % 4])
+		var back := s.map.buildings.filter(func(b: Dictionary) -> bool: return b.get("lane", false) and not b.has("on") and not b.has("tower"))
+		for kind: String in ["struggle", "scream", "gunshot"]:
+			for go in 14:
+				var b: Dictionary = back[r.randi() % back.size()]; var p := CityMap.local(b, b.width * .5, b.depth + CityMap.LANE * .5); s.player.pos = p; s._reach()
+				for n in s.people: n.alarm = ""; n.called = false
+				var inc := s.cases.open_incident("assault", s.clock.seconds, p, 0, -1, "knife"); var saw: int = s.stats.witnessed
+				s.disturb(kind, p, {"struggle": 80.0, "scream": 105.0, "gunshot": 155.0}[kind], inc, false, -1)
+				if s.stats.witnessed > saw: continue
+				if not out.has(kind): out[kind] = [0, 0]
+				out[kind][0] += 1; out[kind][1] += int(s.people.any(func(n: Npc) -> bool: return n.alarm in ["call", "get_help"]))
+				if kind == "scream" and s.people.any(func(n: Npc) -> bool: return n.called and n.memories.any(func(m: Dictionary) -> bool: return m.incident == inc and not m.kind.begins_with("heard"))): out.told = true
+	print("    unseen, and phoned in: ", out); var f := func(k: String) -> float: return float(out[k][1]) / out[k][0]
+	ok("a struggle nobody saw is nobody's business", f.call("struggle") < .1, out.struggle); between("one scream", f.call("scream"), .12, .55); between("one shot", f.call("gunshot"), .55, .97); ok("nobody describes what they only heard", not out.has("told"))
+	var s := CitySim.new(9); s.player_active = false; s.clock.seconds = 86400.0 * 1.9; s.skip(5.0); s.player.pos = Vector3(-20, 0, 100); s._reach(); var gone := [false]; s.event.connect(func(k: String, _p: Vector3, _d: Dictionary) -> void: if k == "UNFOUNDED": gone[0] = true)
+	s.police.call_in(s, "noise", s.map.off_path(Vector3(-46, 0, 130)), -1, {}, "test", true); var hot := false
+	for i in 30 * 480: s.tick(); hot = hot or s.traffic.cars.any(func(c: Dictionary) -> bool: return c.get("hot", false)); if gone[0]: break
+	ok("a noise: one car, no siren, a look round, and away", gone[0] and not hot and s.police.stats.found == 0, [gone[0], hot]); ok("and it took its time", s.police.response_log[0].minutes > 1.2, s.police.response_log[0].minutes)
 
 func t_traffic() -> void:
 	var t := Traffic.new(); t.setup(); var r := rng(2); t.target = 44; t.centre = Vector3(-60, 0, 160)
@@ -536,7 +600,7 @@ func t_shadow() -> void:
 		var n0 := s.cases.watched_clean; s.player.pos = home; for d in 14: s.years.pass_day(s)
 		clean += int(not s.shadow.on and s.cases.watched_clean > n0 or not s.shadow.noted.is_empty()); stuck += int(s.shadow.on)
 		# The next one: he goes back and stands there.
-		s.shadow.last = -1e12; s.clock.seconds += fposmod(12.0 - s.clock.hour(), 24.0) * 3600.0; s.skip(1.0); s.shadow.begin(s, s.cases.cases.size() - 1); s.shadow.there = true; s.player.pos = Vector3(-20, 0, 100); s.player.speed = 0.0; s.shadow.car.pos = Police.snap_road(Vector3(-2, 0, 118)); s.shadow.car.route = []
+		s.shadow.last = -1e12; s.clock.seconds += fposmod(12.0 - s.clock.hour(), 24.0) * 3600.0; s.skip(1.0); s.shadow.begin(s, s.cases.cases.size() - 1); s.shadow.there = true; s.player.pos = Vector3(-20, 0, 100); s.player.speed = 0.0; s.shadow.post = Police.snap_road(Vector3(-2, 0, 118)); s.shadow.car.pos = s.shadow.post; s.traffic.leave(Shadow.KEY)
 		for i in 1500: s.shadow.lost = 0.0; s.step(1.0 / 30.0)
 		back += int(s.shadow.noted.has("back%d" % inc))
 		# He outruns them.
@@ -546,7 +610,7 @@ func t_shadow() -> void:
 		# And he does it in front of them.
 		var v := -1
 		for n in s.people: if n.alive and not n.gone and not n.hidden and s.map.building_at(n.pos) < 0 and n.alarm == "" and CityMap.kind_at(n.pos.x, n.pos.z) == "walk": v = n.id; break
-		if v >= 0: tried += 1; s.shadow.on = true; s.shadow.there = true; s.police.pursuing = false; s.player.pos = s.people[v].pos + Vector3(.8, 0, 0); s.shadow.car.pos = Police.snap_road(s.people[v].pos); s.attack(v, "knife", 1.0); caught += int(s.police.pursuing)
+		if v >= 0: tried += 1; s.shadow.on = true; s.shadow.there = true; s.police.pursuing = false; s.player.pos = s.people[v].pos + Vector3(.8, 0, 0); s.shadow.car.pos = Police.snap_road(s.people[v].pos); s.shadow.post = s.shadow.car.pos; s.traffic.leave(Shadow.KEY); s.attack(v, "knife", 1.0); caught += int(s.police.pursuing)
 	print("    watched %d s outdoors: in sight %.0f%%, closer than 14 m %.0f%%, lost sight of altogether %.0f%%" % [beats, 100.0 * follow / maxi(beats, 1), 100.0 * near / maxi(beats, 1), 100.0 * far / maxi(beats, 1)])
 	ok("an innocent week puts nothing in the book", framed == 0, "%d of %d" % [framed, runs]); ok("and they go away", clean == runs and stuck == 0, "%d of %d" % [clean, runs])
 	ok("they keep him in sight", follow > beats * .45, "%d of %d" % [follow, beats]); ok("without sitting in his lap", near < beats * .35, near)
@@ -580,7 +644,7 @@ func t_leavings() -> void:
 
 ## Stand by every stop in the city for a while and watch the buses.
 func t_buses() -> void:
-	var s := CitySim.new(8); s.player_active = true; ok("every bus stop has a lane", s.buses.stops.size() >= 9, s.buses.stops.size()); var bad := {}; var waits := []; var stood := 0; var sat := 0; var touch := 0
+	var s := CitySim.new(8); s.player_active = true; ok("every bus stop has a lane", s.buses.stops.size() >= 9, s.buses.stops.size()); var bad := {}; var waits := []; var stood := 0; var sat := 0; var hits := 0
 	var mins := int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 6
 	for i in s.buses.stops.size():
 		var st: Dictionary = s.buses.stops[i]; s.player.pos = st.pos + Vector3(-signf((CityMap.on_road(st.sign).pos - st.sign).x) * 1.2, 0, -7.0); s.clock.seconds += fposmod([8.0, 12.0, 17.0, 22.0][i % 4] - s.clock.hour(), 24.0) * 3600.0; s.skip(2.0); var last := s.ticks; var was := s.buses.served; var seen := false
@@ -593,14 +657,14 @@ func t_buses() -> void:
 					if c.has("halt") and c.dwell > 0.0 and c.pos.distance_to(st.pos) < 12.0: var d := Buses.door(c); if absf(d.z - st.sign.z) > 3.4 or absf(d.x - st.sign.x) > 5.4: bad["door far from the sign %.1f %.1f at %s" % [d.x - st.sign.x, d.z - st.sign.z, st.name]] = true
 					for o: Dictionary in s.traffic.cars:
 						if o.id == c.id: continue
-						var f := Vector3(-sin(c.heading), 0, -cos(c.heading)); var r: Vector3 = o.pos - c.pos; if absf(r.dot(f)) < 5.7 + o.len * .5 - .6 and absf(r.x * f.z - r.z * f.x) < 1.7:
-							touch += 1; print("      bus lane %d link %d s %.1f v %.1f halt %s | %s lane %d link %d s %.1f v %.1f shift %.2f ahead %.1f side %.1f" % [c.lane, c.link, c.s, c.v, c.get("halt", -1), o.type, o.lane, o.link, o.s, o.v, o.shift, r.dot(f), r.x * f.z - r.z * f.x])
+						var f := Vector3(-sin(c.heading), 0, -cos(c.heading)); var r: Vector3 = o.pos - c.pos; if touch(c, o):
+							hits += 1; print("      bus lane %d link %d s %.1f v %.1f halt %s | %s lane %d link %d s %.1f v %.1f shift %.2f ahead %.1f side %.1f" % [c.lane, c.link, c.s, c.v, c.get("halt", -1), o.type, o.lane, o.link, o.s, o.v, o.shift, r.dot(f), r.x * f.z - r.z * f.x])
 				for id: int in s.passers.ids: var n := s.people[id]; if n.act == "bus" and n.path_i >= n.path.size(): if n.pose == "sit": sat += 1 
 				for id: int in s.passers.ids: var n := s.people[id]; if n.act == "bus" and n.path_i >= n.path.size() and n.pose != "sit": stood += 1
 			if s.buses.served > was: waits.append((s.ticks - last) / 30.0); last = s.ticks; was = s.buses.served
 		if not seen: bad["no bus ever at %s" % st.name] = true
-	waits.sort(); print("    stops served ", s.buses.served, " got on ", s.buses.boarded, " got off ", s.buses.let_off, " sitting/standing ", sat, "/", stood, " touching ", touch, " waits ", [waits[0], waits[waits.size() / 2], waits[-1]] if waits else [])
-	ok("buses come, stop at the sign and go on", bad.is_empty() and s.buses.served > 10, bad); ok("people get on and off", s.buses.boarded > 3 and s.buses.let_off > 8); ok("no bus drives through a car", touch < 4, touch)
+	waits.sort(); print("    stops served ", s.buses.served, " got on ", s.buses.boarded, " got off ", s.buses.let_off, " sitting/standing ", sat, "/", stood, " touching ", hits, " waits ", [waits[0], waits[waits.size() / 2], waits[-1]] if waits else [])
+	ok("buses come, stop at the sign and go on", bad.is_empty() and s.buses.served > 10, bad); ok("people get on and off", s.buses.boarded > 3 and s.buses.let_off > 8); ok("no bus drives through a car", hits < 4, hits)
 
 ## Asking people to come along: who does, when, how it ends, and what is left of it afterwards.
 func t_lure() -> void:

@@ -91,10 +91,10 @@ func car(key: String, type: String, color: int, pos: Vector3, yaw: float, dt: fl
 		var b := MeshInstance3D.new(); b.mesh = m.body; sprung.add_child(b); Mats.power(b, 0.0 if key[0] == "p" else 1.0); b.visibility_range_end = 230.0
 		var k := MeshInstance3D.new(); k.mesh = m.brake; k.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; sprung.add_child(k)
 		var bl := []; for q: ArrayMesh in m.blink: var i := MeshInstance3D.new(); i.mesh = q; i.visible = false; i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; sprung.add_child(i); bl.append(i)
-		if key[0] in ["t", "u"]: var dr := MeshInstance3D.new(); dr.mesh = CarArt.driver(type, key.hash()); dr.visibility_range_end = 45.0; dr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; sprung.add_child(dr)
+		var dr: MeshInstance3D = null; if key[0] in ["t", "u"]: dr = MeshInstance3D.new(); dr.mesh = CarArt.driver(type, key.hash()); dr.visibility_range_end = 45.0; dr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; sprung.add_child(dr)
 		var s := StaticBody3D.new(); s.collision_layer = 1 | 4; var cs := CollisionShape3D.new(); var bx := BoxShape3D.new(); bx.size = m.size * Vector3(.96, .9, .97); cs.shape = bx; cs.position.y = m.roof * .5; s.add_child(cs); n.add_child(s)
 		n.position = pos; n.rotation.y = yaw
-		c = {"node": n, "brake": k, "body": s, "type": type, "seen": 0, "sprung": sprung, "wheels": wh, "blink": bl, "roll": 0.0, "v": 0.0, "tilt": Vector2.ZERO}
+		c = {"node": n, "brake": k, "body": s, "type": type, "seen": 0, "sprung": sprung, "wheels": wh, "blink": bl, "roll": 0.0, "v": 0.0, "tilt": Vector2.ZERO, "driver": dr}
 		cars[key] = c
 	c = cars[key]; c.seen = _frame
 	var node: Node3D = c.node
@@ -429,6 +429,7 @@ func _traffic(dt: float, eye: Vector3) -> void:
 		var key := "t%d" % c.id
 		if c.pos.distance_to(eye) > 210.0: continue
 		var n := car(key, c.type, c.color, c.pos, c.heading, dt, c.brake, c.get("blink", 0) if c.link >= 0 or lanes_left(c) < 32.0 else 0)
+		var by: int = c.get("key", -1); if by >= 0 and cars[key].driver: cars[key].driver.visible = not (c.get("still", false) and (by == Police.MEDIC and sim.police.ambulance.medics.size() > 0 or by < sim.police.units.size() and not sim.police.units[by].cops.is_empty())); n.set_meta("dark", by == Shadow.KEY and c.v < .1)
 		var f := Vector3(-sin(c.heading), 0, -cos(c.heading))
 		if night: lights.append([n.position.distance_to(eye) - (8.0 if (eye - n.position).dot(f) > 0 else 0.0), n])
 		if c.brake and c.v > 7.0 and not c.get("skid", false) and sim.weather.wetness > .5: c.skid = true; Sound.at("skid", n.position, -10.0)
@@ -456,42 +457,71 @@ func _traffic(dt: float, eye: Vector3) -> void:
 func lanes_left(c: Dictionary) -> float: return sim.traffic.lanes[c.lane].len - c.s
 
 func _police(dt: float, eye: Vector3) -> void:
-	var b := 0; var loud := 1e9
-	if sim.shadow.there and sim.shadow.car.pos.distance_to(eye) < 260.0:
-		var w: Dictionary = sim.shadow.car; var n := car("tail", "sedan", 7, w.pos, w.heading, dt, w.speed < 1.0 and w.speed > .1); n.set_meta("dark", w.speed < .1)
-	for u: Dictionary in sim.police.units:
-		if u.pos.distance_to(eye) > 260.0: continue
-		var n := car("u%d" % u.id, "police", int(u.force == "city"), u.pos, u.get("car_heading", u.heading), dt, u.speed < 1.0)
-		if not u.get("on_foot", false): u.car_heading = u.heading
-		var hot: bool = u.state in ["enroute", "scene", "pursuit"]
-		if hot and b < 3:
-			beacons[b].visible = true; beacons[b].position = n.position + Vector3(0, 1.9, 0); beacons[b].light_color = Color(1, .08, .05) if fmod(_t * 2.6 + u.id * .3, 1.0) < .5 else Color(.12, .25, 1); b += 1
-		if u.state in ["enroute", "pursuit"]: loud = minf(loud, u.pos.distance_to(eye))
-		var afoot: bool = u.state == "scene" or u.get("on_foot", false)
-		if afoot: _officer(u, dt, eye)
-		elif officers.has(u.id): officers[u.id].queue_free(); officers.erase(u.id)
+	var b := 0; var loud := 1e9; var at_scene := {}; for u: Dictionary in sim.police.units: at_scene[u.id] = u.state in ["scene", "pursuit"] or u.state == "back" and u.get("after", "") != "patrol"
+	var lit := []
+	for c: Dictionary in sim.traffic.cars:
+		var k: int = c.get("key", -1); if k < 0 or k > Police.MEDIC or c.pos.distance_to(eye) > 240.0: continue
+		var hot: bool = c.get("hot", false)
+		if hot and not c.get("still", false): loud = minf(loud, c.pos.distance_to(eye))
+		if (hot or at_scene.get(k, c.get("still", false) and k == Police.MEDIC)) and cars.has("t%d" % c.id): lit.append([c.pos.distance_to(eye), c])
+	lit.sort_custom(func(x: Array, y: Array) -> bool: return x[0] < y[0])
+	for q: Array in lit:
+		if b >= 3: break
+		var n: Node3D = cars["t%d" % q[1].id].node; beacons[b].visible = true; beacons[b].position = n.position + Vector3(0, 1.9, 0); beacons[b].light_color = Color(1, .08, .05) if fmod(_t * 2.6 + q[1].id * .3, 1.0) < .5 else Color(.12, .25, 1); b += 1
 	for i in range(b, 3): beacons[i].visible = false
 	Sound.bed("siren", "siren", clampf(-6.0 - 20.0 * log(maxf(loud, 12.0) / 12.0) / log(10.0), -60.0, -6.0) - (10.0 if map.indoors(CityMap.under(eye)) else 0.0) if loud < 400.0 else -80.0)
-	var a: Dictionary = sim.police.ambulance
-	if a.state == "treating" or a.state == "coming" and a.t < 6.0:
-		var p := Police.snap_road(sim.people[a.patient].pos)
-		car("ambulance", "ambulance", 0, p + Vector3(0, 0, maxf(0.0, a.t) * 11.0 if a.state == "coming" else 0.0), 0.0, dt, a.state == "treating")
+	var here := {}
+	for u: Dictionary in sim.police.units:
+		for k: Dictionary in u.cops: if k.pos.distance_to(eye) < 150.0: var id := "%d/%d" % [u.id, k.i]; here[id] = true; _officer(id, k, u, dt)
+	for k: Dictionary in sim.police.ambulance.medics: if k.pos.distance_to(eye) < 150.0: var id := "m%d" % k.i; here[id] = true; _officer(id, k, {}, dt)
+	for id: String in officers.keys(): if not here.has(id): officers[id].queue_free(); officers.erase(id)
+	_gurney(); _tape(eye)
 
-func _officer(u: Dictionary, dt: float, eye: Vector3) -> void:
-	if not officers.has(u.id):
-		var h := Human.new(); add_child(h); h.dress({"body": "m_cop", "head": "m_cop", "skin": ["d59f7c", "7a4c32", "c48a62", "5a3522", "e0b08e"][u.id % 5], "top": "c9c2a8", "top2": "3a3a30", "bottom": "2c3a2c", "hair": "241a14", "shoe": "0e0e0e", "height": 1.80}); h.position = u.foot; officers[u.id] = h; h.weapon = "pistol"; h.set_meta("gun", Player.grip(h))
+func _officer(id: String, k: Dictionary, u: Dictionary, dt: float) -> void:
+	var medic := u.is_empty(); var fresh := not officers.has(id)
+	if fresh:
+		var n: int = k.of * 2 + k.i; var h := Human.new(); add_child(h); var look := {"body": "m_cop", "head": "m_cop", "skin": ["d59f7c", "7a4c32", "c48a62", "5a3522", "e0b08e"][n % 5], "top": "c9c2a8", "top2": "3a3a30", "bottom": "2c3a2c", "hair": ["241a14", "4a3422", "15110e"][n % 3], "shoe": "0e0e0e", "height": 1.74 + .03 * (n % 5)}
+		if medic: look.merge({"body": "m_tee", "head": ["m_short", "m_mullet", "m_slick", "m_glasses"][n % 4], "top": "e8e6e0", "top2": "e8e6e0", "bottom": "26304a"}, true)
+		h.dress(look); h.position = Vector3(k.pos.x, StreetArt.ground(k.pos) if k.pos.y < .5 else k.pos.y, k.pos.z); h.rotation.y = k.heading; officers[id] = h; h.weapon = "hands"; h.set_meta("gun", Player.grip(h)); h.habit = n
 		h.stepped.connect(func(_l: bool) -> void: Sound.step(StreetArt.surface(map, h.position), h.position, -10.0, sim.weather.wetness))
-	var h: Human = officers[u.id]
-	var before := h.position
-	h.position = h.position.lerp(Vector3(u.foot.x, StreetArt.ground(u.foot), u.foot.z), 1.0 - exp(-10.0 * dt))
-	var v := before.distance_to(h.position) / maxf(dt, .001)
-	h.rotation.y = lerp_angle(h.rotation.y, u.heading if v > .3 else atan2(-(eye.x - h.position.x), -(eye.z - h.position.z)), 1.0 - exp(-7.0 * dt))
-	var layer := 2 if map.indoors(h.position) else 1
-	h.body_mesh.layers = layer; h.head_mesh.layers = layer
-	var drawn: bool = u.state == "pursuit" and u.get("sees", false); var gun: MeshInstance3D = h.get_meta("gun")
-	if drawn != (gun.mesh != null): gun.mesh = Player.prop_mesh("pistol") if drawn else null; h.weapon = "pistol" if drawn else "hands"
+	var h: Human = officers[id]; var before := h.position; var on: bool = CityMap.aloft(k.pos) or k.pos.y > .5
+	h.position = h.position.lerp(Vector3(k.pos.x, k.pos.y if on else StreetArt.ground(k.pos), k.pos.z), 1.0 - exp(-12.0 * dt)); var v := Vector2(h.position.x - before.x, h.position.z - before.z).length() / maxf(dt, .001); if v > 9.0: v = 0.0
+	h.rotation.y = lerp_angle(h.rotation.y, k.heading, 1.0 - exp(-12.0 * dt))
+	var layer := 2 if map.indoors(h.position) else 1; h.body_mesh.layers = layer; h.head_mesh.layers = layer
+	var drawn: bool = not medic and u.state == "pursuit" and k.get("sees", false); var gun: MeshInstance3D = h.get_meta("gun"); var what := "pistol" if drawn else "flashlight" if not medic and k.act == "" and sim.clock.daylight() < .4 and k.job in ["look", "walk_search", "search", "chase"] else ""
+	if gun.get_meta("what", "") != what: gun.set_meta("what", what); gun.mesh = Player.prop_mesh(what) if what != "" else null; h.weapon = "pistol" if drawn else "hands"
 	h.ready_hand = drawn; h.aim_pitch = 0.0
-	h.act("aim" if u.state == "pursuit" and v < 1.0 and u.get("sees", false) else "" if v > .3 else "work"); h.animate(dt, v if v > .06 else 0.0)
+	h.act("aim" if drawn and v < .4 else k.act if v < .4 or k.act == "carry" else ""); h.animate(dt, v if v > .06 else 0.0)
+
+## Two rails, four wheels and a sheet.
+var _cot: Node3D
+func _gurney() -> void:
+	var g: Dictionary = sim.police.ambulance.gurney
+	if g.is_empty(): if _cot: _cot.visible = false
+	if g.is_empty(): return
+	if _cot == null:
+		var s := Shape.new(); var steel := Shape.tint("a8acae")
+		for e: float in [-.28, .28]: s.rod("metal", Vector3(e, .78, -.98), Vector3(e, .78, .98), .018, .018, 6, steel); for z: float in [-.7, .7]: s.rod("metal", Vector3(e, .78, z), Vector3(e, .10, -z * .8), .014, .014, 5, steel); s.rod("trimmat", Vector3(e - .02, .08, z), Vector3(e + .02, .08, z), .08, .08, 9, Shape.tint("1c1c1e"))
+		s.box("trimmat", Vector3(0, .82, 0), Vector3(.54, .08, 1.9), Shape.tint("d8d4c8")); _cot = s.node(3); add_child(_cot)
+		var c := MeshInstance3D.new(); c.mesh = cloth(); c.scale = Vector3(.8, 1.0, 1.46); c.position = Vector3(0, .80, -.86); var m := StandardMaterial3D.new(); m.cull_mode = BaseMaterial3D.CULL_DISABLED; m.roughness = 1.0; m.albedo_color = Color("dedbd0"); c.material_override = m; _cot.add_child(c)
+	_cot.visible = true; _cot.position = Vector3(g.pos.x, StreetArt.ground(g.pos) if g.pos.y < .5 else g.pos.y, g.pos.z); _cot.rotation.y = g.heading
+
+## Yellow tape, a side at a time as somebody walks it round.
+var _tapes := {}
+func _tape(eye: Vector3) -> void:
+	for id: int in sim.police.scenes:
+		var s: Dictionary = sim.police.scenes[id]; if s.tape.is_empty() or s.pos.distance_to(eye) > 120.0 or _tapes.has(id) and _tapes[id][1] == s.up: continue
+		if _tapes.has(id): _tapes[id][0].queue_free()
+		var g := Shape.new(); var yellow := Shape.tint("f0c420"); var n: int = s.tape.size()
+		for i in mini(s.up, n): var p: Vector3 = s.tape[i]; g.rod("metal", p, p + Vector3(0, 1.04, 0), .02, .02, 5, Shape.tint("5a5a58")); g.rod("trimmat", p, p + Vector3(0, .05, 0), .14, .12, 8, Shape.tint("26262a"))
+		for i in (n if s.up >= n else maxi(s.up - 1, 0)):
+			var a: Vector3 = s.tape[i] + Vector3(0, .98, 0); var z: Vector3 = s.tape[(i + 1) % n] + Vector3(0, .98, 0)
+			for k in 6:  # it sags, and twists over once or twice
+				var t0 := k / 6.0; var t1 := (k + 1) / 6.0; var p := a.lerp(z, t0) - Vector3(0, .5 * t0 * (1.0 - t0), 0); var q := a.lerp(z, t1) - Vector3(0, .5 * t1 * (1.0 - t1), 0); var w := Vector3(0, .038, 0)
+				g.quad("trimmat", p - w, q - w, q + w, p + w, yellow); g.quad("trimmat", q - w, p - w, p + w, q + w, yellow)
+				if k % 2 == 0: var m := p.lerp(q, .5); var d := (q - p).normalized() * .16; var o := d.cross(Vector3.UP).normalized() * .004; g.quad("trimmat", m - d - w * .5 + o, m + d - w * .5 + o, m + d + w * .5 + o, m - d + w * .5 + o, Shape.tint("1c1c1c")); g.quad("trimmat", m + d - w * .5 - o, m - d - w * .5 - o, m - d + w * .5 - o, m + d + w * .5 - o, Shape.tint("1c1c1c"))
+		var node := g.node(); add_child(node); _tapes[id] = [node, s.up]
+	for id: int in _tapes.keys(): if not sim.police.scenes.has(id) or sim.police.scenes[id].tape.is_empty(): _tapes[id][0].queue_free(); _tapes.erase(id)
 
 ## Nearest standing or fallen person along a view ray. Used for aiming.
 func hit_scan(from: Vector3, dir: Vector3, reach: float) -> Dictionary:

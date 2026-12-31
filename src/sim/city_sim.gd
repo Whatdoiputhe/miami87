@@ -164,7 +164,7 @@ func tick() -> void:
 ## Skip ahead (sleep, a shift). Same schedules, injuries, police and detective, minus the walking.
 func skip(game_minutes: float, sleeping := false) -> void:
 	if not lure.idle(): lure.part(self, true)
-	coarse = true; for c: Dictionary in manners.chats.duplicate(): manners._part(self, c)
+	coarse = true; police.off_road(self); for c: Dictionary in manners.chats.duplicate(): manners._part(self, c)
 	var left := game_minutes
 	while left > 0.0 and over == "":
 		var m := minf(left, 5.0)
@@ -259,14 +259,19 @@ func _density() -> void:
 func _road_users() -> void:
 	var o := []
 	if player_active and map.building_at(player.pos) < 0: o.append(player.pos)
-	if not player.inside_car: o.append(player.car_pos)
+	traffic.unblock()
+	if not player.inside_car and not traffic.block(CityMap.ground(player.car_pos)): o.append(player.car_pos)
 	for n in people:
 		if n.place < 0 and not n.far and not n.hidden and not n.gone and n.speed > .1:
 			for a in CityMap.AVENUES:
 				if absf(n.pos.x - a.x) < a.w * .5: o.append(n.pos)
 			for s in CityMap.STREETS:
 				if absf(n.pos.z - s.z) < CityMap.STREET_W * .5: o.append(n.pos)
-	for u in police.units: if u.state in ["scene", "pursuit"]: o.append(u.pos)
+	var shut := []
+	for s: Dictionary in police.scenes.values():
+		if s.body >= 0 and not people[s.body].gone and CityMap.kind_at(s.pos.x, s.pos.z) == "road" and s.pos.y < 1.0: traffic.block(s.pos, 8.0); shut.append(s.pos)  # round it, one at a time
+	for u in police.units: for k: Dictionary in u.cops: if not shut.any(func(p: Vector3) -> bool: return p.distance_to(k.pos) < 5.5): o.append(k.pos)
+	for k: Dictionary in police.ambulance.medics: o.append(k.pos)
 	traffic.obstacles = o
 
 ## --- everyday life ---
@@ -643,16 +648,20 @@ func disturb(kind: String, pos: Vector3, db: float, incident: int, by_player: bo
 		var d := n.pos.distance_to(pos)
 		if d > 420.0: continue
 		var bar: Dictionary = map.barrier(n.pos, pos) if d < 160.0 else {"walls": 1 if n.place >= 0 else 0, "clear": false}
+		var again: Array = n.get_meta("heard", [-2, 0]); var rank: int = {"struggle": 1, "scream": 2, "break_in": 2, "gunshot": 3}.get(kind, 0)
 		var heard: bool = rng.witness.randf() < Senses.p_hear(Senses.heard_db(db, d, bar.walls + (1 if n.hidden else 0)), ambient(n.pos) + (14.0 if n.act == "sleep" else 0.0))
 		var q := 0.0
 		if bar.clear and not n.hidden and not (n.act == "sleep" and not heard):
 			var angle := absf(angle_difference(n.heading, atan2(-(pos.x - n.pos.x), -(pos.z - n.pos.z))))
 			if heard: angle *= .35  # people turn toward a noise
 			q = Senses.view_quality(d, lum, weather.rain, angle, .8)
+		if q <= .08 and incident >= 0 and again[0] == incident and again[1] >= rank and (rank < 3 or rng.witness.randf() > .3): continue  # they have made up their mind what that is
+		if heard and incident >= 0: n.set_meta("heard", [incident, maxi(rank, again[1] if again[0] == incident else 0)])
 		if q > .08 or heard: crowd.append([n, d, q, heard])
+	var ears := []; var faint: float = .2 if kind == "struggle" else .08  # two people close together in the dark could be anything
 	for c: Array in crowd:
 		var n: Npc = c[0]
-		if c[2] > .08 and kind != "noise":
+		if c[2] > faint and kind != "noise":
 			witnesses += 1
 			var at := Senses.observe(rng.witness, player.attrs(), c[2], .75, player.weapon != "hands", lum) if by_player else {}
 			remember(n, kind, pos, at, c[2], .75, incident)
@@ -665,11 +674,26 @@ func disturb(kind: String, pos: Vector3, db: float, incident: int, by_player: bo
 			n.note(clock, "heard %s at %.0f m, took it for %s" % [kind, c[1], "trouble" if sure > .5 else "nothing much"])
 			if sure > .5:
 				remember(n, "heard_" + kind, pos, {}, .5, .3, incident)
-				var sev := .55 if kind == "gunshot" else .32
-				if rng.witness.randf() < Senses.p_call(n.civic, n.empathy, mini(2, crowd.size()) if n.place >= 0 and n.place == n.home else crowd.size(), sev): _start_call(n, {"gunshot": "shooting", "break_in": "burglary"}.get(kind, "noise"), pos)
-				elif n.place < 0 and n.alarm == "" and c[1] < 70.0: frighten(n, pos, .5, "noise", false, crowd.size())
+				ears.append(c)
+				if n.place < 0 and n.alarm == "" and c[1] < 70.0 and kind != "struggle": frighten(n, pos, .5 if kind == "gunshot" else .25, "", false, crowd.size())
 	stats.witnessed += witnesses
+	if not ears.is_empty(): _who_rings(kind, pos, ears, incident)
 	return witnesses
+
+## Everybody who heard it and thought it was trouble waits for somebody else to ring. So one or two do, or nobody.
+func _who_rings(kind: String, pos: Vector3, ears: Array, incident := -1) -> void:
+	var r: RandomNumberGenerator = rng.witness; var worry := 0.0; var most := 0.0
+	for c: Array in ears: worry += c[0].fear * .5 + c[0].civic * .5
+	var odds: float = {"gunshot": .86, "break_in": .6, "scream": .42, "struggle": .07}.get(kind, .02) * (1.0 - exp(-ears.size() / 5.0)) * clampf(.62 + .8 * worry / ears.size(), .5, 1.35)
+	if incident >= 0:  # the second scream changes few minds that the first one did not
+		var inc: Dictionary = cases.incidents[incident]; var before: int = inc.get("ears_" + kind, 0); inc["ears_" + kind] = before + 1; if before > 0: odds *= .2
+	for go in 3:
+		if r.randf() > odds: return
+		var pick: Npc = null; most = 0.0
+		for c: Array in ears: var n: Npc = c[0]; if n.alarm not in ["call", "get_help"] and not n.called: var w: float = (.2 + n.civic) * (1.6 if n.place == n.home and n.place >= 0 else .7) * r.randf(); if w > most: most = w; pick = n
+		if pick == null: return
+		_start_call(pick, {"gunshot": "shooting", "break_in": "burglary"}.get(kind, "noise"), map.off_path(pos + Vector3(r.randf_range(-1, 1), 0, r.randf_range(-1, 1)) * minf(16.0, pick.pos.distance_to(pos) * .22)) if map.building_at(pos) < 0 else pos)
+		odds *= .35
 
 ## Hearing a bang is not knowing it was a shot. Returns confidence that it meant trouble.
 func _interpret(n: Npc, kind: String, d: float) -> float:
@@ -688,6 +712,7 @@ func frighten(n: Npc, pos: Vector3, severity: float, call_kind: String, armed: b
 	n.call_kind = call_kind; n.call_pos = pos
 	_release(n)
 	if r != "get_help" and r != "freeze" and rng.witness.randf() < Senses.p_call(n.civic, n.empathy, crowd, severity) * .6: r = "get_help"
+	if call_kind == "": r = "freeze" if d > 25.0 or n.bold > .6 else "flee"  # only heard it: stops dead and listens, or gets away from there
 	if r == "get_help": _start_call(n, call_kind, pos); return
 	n.alarm = r
 	n.hidden = false
@@ -735,10 +760,10 @@ func _phone_in(n: Npc) -> void:
 	n.called = true; stats.calls += 1
 	var desc := {}; var inc := -1
 	for m: Dictionary in n.memories:
-		if m.kind != "sighting" and m.pos.distance_to(n.call_pos) < 60.0:
+		if m.kind != "sighting" and not m.kind.begins_with("heard") and m.pos.distance_to(n.call_pos) < 60.0:
 			if not m.attrs.is_empty(): desc = m.attrs
 			inc = maxi(inc, m.incident)
-	police.call_in(self, n.call_kind, n.call_pos, inc, desc, n.name)
+	police.call_in(self, n.call_kind, n.call_pos, inc, desc, n.name, inc < 0, n.id)
 
 ## Out of bed, listening.
 func wake(n: Npc) -> void:
@@ -771,12 +796,15 @@ func _alarmed(n: Npc, dt: float) -> void:
 			if n.path_i >= n.path.size(): n.alarm = "call"; n.alarm_t = 0.0; n.pose = "phone"; n.speed = 0.0
 		"call":
 			n.pose = "phone"; n.hidden = false
-			if n.alarm_t > 7.0:
+			if n.alarm_t > 11.0 + n.id % 9:  # finding the number, waiting for somebody to pick up, saying it twice
 				_phone_in(n); n.pose = ""; n.alarm = "wait"; n.alarm_t = 0.0
 		"flee", "hide":
-			if n.path_i >= n.path.size() and n.alarm_t > 25.0: _calm(n)
+			if n.path_i >= n.path.size() and n.alarm_t > 25.0:
+				if not n.called and n.memories.any(func(m: Dictionary) -> bool: return m.kind == "attack" and clock.seconds - m.time < 3000.0) and Unease.mark(n.id, 91) < .9: _start_call(n, "assault", n.call_pos)  # got away, and tells somebody
+				else: _calm(n)
 		"freeze":
 			n.pose = "freeze"
+			if n.alarm_t > 5.0 and n.call_kind == "" and n.pos.distance_to(n.alarm_pos) > 25.0: _calm(n); return  # nothing more. He walks on, a little quicker
 			if n.alarm_t > 5.0: n.alarm = "flee"; n.pose = ""; _go(n, _away(n, n.alarm_pos), 4.0 if n.age < 60 else 2.1)
 		"fight":
 			if player.pos.distance_to(n.pos) > 1.2 and n.alarm_t < 14.0 and int(n.alarm_t * 2.0) != int((n.alarm_t - dt) * 2.0): _go(n, player.pos, 3.7)
@@ -794,7 +822,10 @@ func _alarmed(n: Npc, dt: float) -> void:
 				if hit: player.hurt(["arm", "torso", "leg", "torso"][rng.witness.randi() % 4], "ballistic", rng.witness.randf_range(.22, .45), clock.seconds); trace("blood", player.pos, -1, .8, {"abo": player.blood_type, "owner": -1})
 				disturb("gunshot", n.pos, 152.0, -1, false, -1); emit("HOUSE_SHOT", n.pos, {"who": n.id, "hit": hit})
 		"wait":
-			if n.alarm_t > 45.0: _calm(n)
+			if n.alarm_t > 40.0 + 170.0 * n.civic: _calm(n)  # says it will wait for them, and mostly does
+		"held":  # an officer has a couple of questions
+			n.speed = 0.0; n.path.clear(); n.pose = "talk" if n.alarm_t > 0.0 and fmod(n.alarm_t + n.id, 5.0) < 3.0 else ""
+			n.heading = lerp_angle(n.heading, atan2(-(n.alarm_pos.x - n.pos.x), -(n.alarm_pos.z - n.pos.z)), 1.0 - exp(-5.0 * dt)); if n.alarm_t > 24.0: _calm(n)
 
 func _calm(n: Npc) -> void:
 	n.alarm = ""; n.pose = ""; n.until = clock.seconds; n.path.clear(); n.path_i = 0
@@ -839,7 +870,7 @@ func attack(victim: int, weapon: String, power := 1.0, region := "") -> Dictiona
 	if weapon == "pistol": disturb("gunshot", player.pos, w.db, inc, true, victim)
 	else: disturb("struggle", n.pos, w.db + 8.0, inc, true, victim)
 	if not n.down():
-		if r.randf() < .75: scream(n)
+		if r.randf() < (.16 if n.get_meta("cried", -1) == inc else .6): n.set_meta("cried", inc); scream(n)  # once, mostly: then there is no breath for it
 		var close := n.pos.distance_to(player.pos) < 2.2
 		if close and r.randf() < .18 + .45 * n.bold * (1.3 if n.age < 60 else .5):
 			hurt_back = {"severity": r.randf_range(.04, .14), "type": "blunt"}
@@ -957,7 +988,7 @@ func _seated() -> void:
 	if player.inside_car and player.speed > 4.0: return
 	var bloody: bool = not v.wounds.is_empty(); var lum := light(v.pos); if lum < .06: return
 	for u: Dictionary in police.units:
-		if u.state == "scene" and u.foot.distance_to(v.pos) < 14.0 and rng.police.randf() < .25 and not police.pursuing: police.begin_pursuit(self, "blood"); return  # they have come to look, so they look
+		if u.cops.any(func(k: Dictionary) -> bool: return k.pos.distance_to(v.pos) < 14.0) and rng.police.randf() < .25 and not police.pursuing: police.begin_pursuit(self, "blood"); return  # they have come to look, so they look
 		if u.pos.distance_to(v.pos) < 9.0 and rng.police.randf() < (.10 if bloody else .02) * (.4 + .6 * lum) and not police.pursuing: police.begin_pursuit(self, "blood"); return
 	for m in people:
 		if m.far or m.hidden or m.down() or m.alarm != "" or m.act == "sleep" or m.pos.distance_squared_to(v.pos) > 20.0 or not sees(m, v.pos) or rng.witness.randf() > (.05 if bloody else .010) * (.3 + .7 * lum): continue
@@ -1078,7 +1109,8 @@ func _bodies_age() -> void:
 			if near: find_body(near, v)
 
 ## First officers and the examiner. Careless officers lose things; time and weather already have.
-func work_scene(incident: int, careful: float) -> void:
+## watched: officers have been round it on foot, asked who they asked, and are still waiting for the ambulance.
+func work_scene(incident: int, careful: float, watched := false) -> void:
 	var inc: Dictionary = cases.incidents[incident]
 	var r: RandomNumberGenerator = rng.police
 	inc.scene_done = true
@@ -1089,6 +1121,7 @@ func work_scene(incident: int, careful: float) -> void:
 			var span: Array = CaseFile.LAB_DAYS.get(t.type, [1.0, 3.0])
 			cases.add_evidence(t.type, t.quality * lerpf(.7, 1.0, careful), clock.seconds, t.pos, incident, {"blood": "blood at the scene", "print": "a latent print", "casing": "a shell casing", "object": "an object left behind", "footprint": "a bloody shoe print", "tool": "tool marks on a door frame"}.get(t.type, t.type) + (" from a man's ten, %s" % PlayerState.SOLES.get(t.get("pair", ""), "no tread to speak of") if t.type == "footprint" else ": " + str(t.what) if t.type == "object" and t.has("what") else ""), t.duplicate(), r.randf_range(span[0], span[1]) * 86400.0)
 	for n in people:
+		if watched and not n.called: continue
 		if n.alive and not n.gone and n.pos.distance_to(inc.pos) < 60.0: take_statement(n, incident, "scene")
 		elif n.called and n.alive: take_statement(n, incident, "caller")
 	# Whoever else happened to be around gets a name in a notebook, guilty or not.
@@ -1097,7 +1130,8 @@ func work_scene(incident: int, careful: float) -> void:
 		var n: Npc = around[r.randi() % around.size()]
 		cases.add_evidence("field", r.randf_range(.35, 1.0), clock.seconds, inc.pos, incident, "a patrol notebook: %s was nearby" % n.name, {"who": n.id})
 	var v: Npc = people[inc.victim] if inc.victim >= 0 else null
-	if v and not v.alive: claim(incident)
+	if v and not v.alive:
+		if not watched: claim(incident)
 	elif v and v.alive: media.report("assault", {"area": CityMap.area_at(inc.pos), "age": v.age, "where": map.street_name_at(inc.pos), "pos": inc.pos})
 
 ## A body with police standing over it: named, photographed, taken away.

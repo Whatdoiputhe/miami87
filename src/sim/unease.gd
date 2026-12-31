@@ -214,8 +214,8 @@ func _post(sim: CitySim) -> void:
 		for u: Dictionary in sim.police.units:
 			if u.state == "patrol" and u.force == Police.force_at(post.pos) and u.pos.distance_to(post.pos) < bd: bd = u.pos.distance_to(post.pos); post.unit = u.id
 		if post.unit < 0: return
-		var u: Dictionary = sim.police.units[post.unit]; u.state = "post"; u.route = Police.road_route(u.pos, post.pos)
+		var u: Dictionary = sim.police.units[post.unit]; u.state = "post"; u.post = post.pos
 	var p := sim.player; var u: Dictionary = sim.police.units[post.unit]; if u.state != "post": post.unit = -1; return
-	if post.done or not p.inside_car or not u.route.is_empty(): return
+	if post.done or not p.inside_car or u.cops.is_empty(): return
 	var d: float = p.pos.distance_to(post.pos)
 	if d < 13.0: post.done = true; sim.emit("CHECKPOINT", post.pos, {"ran": p.speed > 9.5})

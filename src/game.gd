@@ -1073,7 +1073,7 @@ func seized() -> void:
 	if player.deed: player.deed.finish()  # hands on his collar in the middle of it
 	var p := sim.player; player.drop()
 	if p.wanted or p.kills > 0 and (p.blood > .15 or p.dragging >= 0 or sim.identity_pressure() > .15) or sim.people.any(func(n: Npc) -> bool: return n.incident >= 0 and n.pain() > .3 and sim.clock.seconds - sim.cases.incidents[n.incident].time < 7200.0): ending("arrested"); return
-	sim.police.pursuing = false; for u: Dictionary in sim.police.units: if u.state == "pursuit": u.state = "patrol"; u.on_foot = false; u.route = []
+	sim.police.pursuing = false; for u: Dictionary in sim.police.units: if u.state == "pursuit": sim.police._back(sim, u, "patrol")
 	hud.say("Officer", "Hands on the hood."); _sees_shoes()
 	if p.items.get("pistol", 0) > 0: sim.cases.guns.append(p.gun)
 	p.gloves = false; for w: String in ["pistol", "knife", "hammer"]: p.items.erase(w)
