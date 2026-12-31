@@ -13,6 +13,8 @@ var sun := DirectionalLight3D.new()
 var rooms: Array[Dictionary] = []    ## per building: {id, far, front, inside, doors, lights...}; most of it only exists near the player
 var doors: Array[Dictionary] = []    ## every door leaf standing right now
 var lamps: Array[OmniLight3D] = []
+var posts: Array[MeshInstance3D] = []
+var _posts_on := true
 var halos: Array[MeshInstance3D] = []
 var signals: Array = []
 var rain: GPUParticles3D
@@ -255,7 +257,7 @@ func _outdoors() -> void:
 	for at in map.lamps:
 		var p := map.off_path(at, .5); var q := CityMap.on_road(p); var toward := (Vector3(q.pos.x, 0, q.pos.z) - Vector3(p.x, 0, p.z)).normalized() if q.d < 14.0 else Vector3(1, 0, 0)
 		toward = Vector3(signf(toward.x), 0, 0) if absf(toward.x) > absf(toward.z) else Vector3(0, 0, signf(toward.z))
-		var n := MeshInstance3D.new(); n.mesh = lamp_mesh; n.position = Vector3(p.x, 0, p.z); n.rotation.y = atan2(-toward.z, toward.x); n.visibility_range_end = 190.0; add_child(n)
+		var n := MeshInstance3D.new(); n.mesh = lamp_mesh; n.position = Vector3(p.x, 0, p.z); n.rotation.y = atan2(-toward.z, toward.x); n.visibility_range_end = 190.0; add_child(n); posts.append(n)
 		solids.solid(Vector3(p.x, 1.5, p.z), Vector3(.24, 3, .24))
 		var l := OmniLight3D.new(); l.position = Vector3(p.x, 6.9, p.z) + toward * 1.75; l.light_color = Color(1.0, .60, .25); l.omni_range = 16.5; l.omni_attenuation = .75; l.light_cull_mask = 1; l.light_specular = 1.4; l.visible = false
 		l.distance_fade_enabled = true; l.distance_fade_begin = 75.0; l.distance_fade_length = 25.0; add_child(l); lamps.append(l)
@@ -528,10 +530,10 @@ func _light(dt: float) -> void:
 	sun.look_at_from_position(l * 50.0, Vector3.ZERO, Vector3.UP if absf(l.y) < .99 else Vector3.RIGHT)
 	var warm := smoothstep(0.0, .45, elev)
 	sun.light_color = Color(1.0, lerpf(.50, .95, warm), lerpf(.22, .84, warm)) if use_sun else Color(.45, .55, .85)
-	sun.light_energy = (1.45 * smoothstep(0.0, .12, elev) if use_sun else .055) * (1.0 - .82 * w.cloud) + flash * 1.6
-	var night := Color(.30, .29, .42); var noon := Color(.52, .62, .74); var rose := Color(.46, .34, .40)
+	sun.light_energy = (1.22 * smoothstep(0.0, .12, elev) if use_sun else .055) * (1.0 - .82 * w.cloud) + flash * 1.6
+	var night := Color(.30, .29, .42); var noon := Color(.590, .632, .690); var rose := Color(.46, .34, .40)
 	var amb := night.lerp(noon, day).lerp(rose, dusk * .7)
-	env.ambient_light_color = amb; env.ambient_light_energy = lerpf(1.32, .95, day) * (1.0 - .25 * w.cloud * day) + flash * .5
+	env.ambient_light_color = amb; env.ambient_light_energy = lerpf(1.32, 1.85, day) * (1.0 - .25 * w.cloud * day) + flash * .5
 	# Eyes get used to a dark room in a few seconds, and stop being used to it at once.
 	var room_dark := day < .5 and map.building_at(_eye) >= 0 and not _lit_near(_eye)
 	_wide = move_toward(_wide, 1.0 if room_dark else 0.0, dt * (.28 if room_dark else 1.6)); env.ambient_light_energy *= 1.0 + 1.5 * _wide * _wide
@@ -544,6 +546,9 @@ func _light(dt: float) -> void:
 	RenderingServer.global_shader_parameter_set("lit_share", share); RenderingServer.global_shader_parameter_set("day", day); RenderingServer.global_shader_parameter_set("wetness", w.wetness); RenderingServer.global_shader_parameter_set("sky_tint", haze.lerp(Color(.3, .5, .8), .4 * day))
 	(Mats.get_mat("leaf") as ShaderMaterial).set_shader_parameter("wind", w.wind); (Mats.get_mat("foliage") as ShaderMaterial).set_shader_parameter("wind", w.wind)
 	var on := day < .34
+	if on != _posts_on:
+		_posts_on = on
+		for q in posts: q.set_instance_shader_parameter("power", 1.0 if on else .04)
 	for i in range(_n % 4, lamps.size(), 4) if _n > 8 else range(lamps.size()):
 		var near := lamps[i].position.distance_squared_to(_eye) < 10000.0
 		lamps[i].visible = on and near; lamps[i].light_energy = (3.4 if lamps[i].has_meta("bulb") else 8.0) * (1.0 if i % 17 != 5 else (.2 if fmod(_t * .9 + i, 4.0) < .5 else 1.0)); halos[i].visible = on

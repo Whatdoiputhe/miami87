@@ -15,6 +15,7 @@ uniform float moves = 0.0;        // 1: rides on something, so no world-anchored
 instance uniform float power = 1.0;  // room lighting: tubes and lamps go dark with it
 instance uniform float dent = 0.0;     // bent bodywork, worst at the nose
 global uniform float wetness;
+global uniform float day;
 global uniform vec4 sky_tint : source_color;
 varying vec3 wpos;
 varying vec3 wnor;
@@ -46,7 +47,7 @@ void fragment() {
 	SPECULAR = mix(.4, .75, wet);
 	NORMAL_MAP = mix(texture(normal_tex, uv).rgb, vec3(.5, .5, 1.0), wet * puddle * flat_up);
 	NORMAL_MAP_DEPTH = bump;
-	AO = indoor_ambient;
+	AO = indoor_ambient * mix(1.0, .56, day * (1.0 - outdoors) * (1.0 - moves));  // the sky does not come in through the wall
 	float glow = 1.0 - COLOR.a;
 	float fres = pow(1.0 - clamp(dot(normalize(NORMAL), VIEW), 0.0, 1.0), 4.0);
 	vec3 up = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, normalize(NORMAL)), 0.0)).xyz;

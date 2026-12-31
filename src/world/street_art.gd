@@ -67,7 +67,7 @@ static func ground_square(q: Rect2) -> Shape:
 	for v: float in [228.0, 236.0, 241.0, 281.0, 286.0]: if q.position.x < -640.0: cut.call(zs, q.position.y, q.end.y, v)
 	xs.sort(); zs.sort()
 	var tone := 1.0 + .05 * sin(q.position.x * 1.7 + q.position.y * .9)
-	var looks := {"road": ["asphalt", Shape.tint("6a686e", tone)], "bridge": ["asphalt", Shape.tint("76747a")], "span": ["concrete", Shape.tint("b0a89a")], "walk": ["concrete", Shape.tint("a39c90", tone)], "grass": ["grass", Shape.tint("4f7a38")], "alley": ["asphalt", Shape.tint("8a8480")], "dirt": ["sand", Shape.tint("7a6e58", .8)], "quay": ["concrete", Shape.tint("8e887c")]}
+	var looks := {"road": ["asphalt", Shape.tint("888680", tone)], "bridge": ["asphalt", Shape.tint("8c8a86")], "span": ["concrete", Shape.tint("b0a89a")], "walk": ["concrete", Shape.tint("a39c90", tone)], "grass": ["grass", Shape.tint("4f7a38")], "alley": ["asphalt", Shape.tint("8a8480")], "dirt": ["sand", Shape.tint("7a6e58", .8)], "quay": ["concrete", Shape.tint("8e887c")]}
 	for i in xs.size() - 1:
 		for j in zs.size() - 1:
 			var x0: float = xs[i]; var x1: float = xs[i + 1]; var z0: float = zs[j]; var z1: float = zs[j + 1]; var c := Vector2((x0 + x1) * .5, (z0 + z1) * .5); var k := CityMap.kind_at(c.x, c.y)
@@ -255,7 +255,7 @@ static func lamp() -> Shape:
 	var s := Shape.new(); var c := Shape.tint("7f8480")
 	s.rod("metal", Vector3.ZERO, Vector3(0, .5, 0), .14, .11, 8, c); s.rod("metal", Vector3(0, .5, 0), Vector3(0, 7.2, 0), .085, .055, 8, c)
 	s.tube("metal", [Vector3(0, 7.15, 0), Vector3(.5, 7.45, 0), Vector3(1.5, 7.5, 0)], .035, c); s.box("metal", Vector3(1.75, 7.47, 0), Vector3(.7, .14, .26), c)
-	s.box("label", Vector3(1.8, 7.385, 0), Vector3(.45, .04, .2), Shape.tint("ffb868", 1.0, .97), "xXyzZ")
+	s.box("label", Vector3(1.8, 7.385, 0), Vector3(.45, .04, .2), Shape.tint("ffc890", 1.0, .97), "xXyzZ")
 	return s
 
 static func payphone() -> Shape:
@@ -299,7 +299,7 @@ static func small(kind: String) -> Shape:
 		"hydrant":
 			s.rod("metal", Vector3.ZERO, Vector3(0, .55, 0), .12, .11, 9, Shape.tint("c8a02c")); s.rod("metal", Vector3(0, .55, 0), Vector3(0, .72, 0), .14, .04, 9, Shape.tint("c8a02c")); s.rod("metal", Vector3(-.2, .42, 0), Vector3(.2, .42, 0), .055, .055, 7, Shape.tint("a88420")); s.solids.append([Transform3D(Basis.IDENTITY, Vector3(0, .4, 0)), Vector3(.3, .8, .3)])
 		"mailbox": s.box("metal", Vector3(0, .75, 0), Vector3(.5, .75, .5), Shape.tint("24447a")); s.rod("metal", Vector3(-.25, 1.12, 0), Vector3(.25, 1.12, 0), .25, .25, 14, Shape.tint("24447a")); for x: float in [-.2, .2]: for z: float in [-.2, .2]: s.box("metal", Vector3(x, .19, z), Vector3(.05, .38, .05), Shape.tint("1c3258")); s.box("i.label", Vector3(0, .85, .255), Vector3(.3, .16, .01), Shape.tint("e4e0d4"), "Z"); s.solids.append([Transform3D(Basis.IDENTITY, Vector3(0, .6, 0)), Vector3(.5, 1.2, .5)])
-		"stop": s.rod("metal", Vector3.ZERO, Vector3(0, 2.6, 0), .035, .035, 6, Shape.tint("8a8e88")); s.box("metal", Vector3(0, 2.4, 0), Vector3(.5, .6, .03), Shape.tint("2a5a8a")); StrokeFont.draw(s, "i.label", "BUS", Vector3(0, 2.45, .02), .18, .016, Shape.tint("f0ece0")); StrokeFont.draw(s, "i.label", "BUS", Vector3(0, 2.45, -.02), .18, .016, Shape.tint("f0ece0"))
+		"stop": s.rod("metal", Vector3.ZERO, Vector3(0, 2.6, 0), .035, .035, 6, Shape.tint("8a8e88")); s.box("metal", Vector3(0, 2.4, 0), Vector3(.5, .6, .03), Shape.tint("2a5a8a")); StrokeFont.draw(s, "i.label", "BUS", Vector3(0, 2.45, .02), .18, .016, Shape.tint("f0ece0")); s.xf = Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO); StrokeFont.draw(s, "i.label", "BUS", Vector3(0, 2.45, .02), .18, .016, Shape.tint("f0ece0")); s.xf = Transform3D.IDENTITY
 		"domino":
 			s.box("i.wood", Vector3(0, .74, 0), Vector3(1.0, .05, 1.0), Shape.tint("e0d4b8")); s.rod("metal", Vector3.ZERO, Vector3(0, .74, 0), .06, .06, 7, Shape.tint("3a3c3a")); for k in 9: s.box("i.label", Vector3(-.3 + (k % 5) * .13, .775, -.1 + (k / 5) * .16 + (k % 2) * .05), Vector3(.05, .016, .1) if k % 2 else Vector3(.1, .016, .05), Shape.tint("f0ece0"))
 			for k in 4: var a := k * PI * .5; var c := Vector3(sin(a), 0, cos(a)) * .85; s.box("wood", c + Vector3(0, .44, 0), Vector3(.42, .05, .42), Shape.tint("8a5a34")); for e: float in [-.17, .17]: for q: float in [-.17, .17]: s.box("wood", c + Vector3(e, .22, q), Vector3(.04, .44, .04), Shape.tint("6a4428"))

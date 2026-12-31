@@ -2,6 +2,7 @@ class_name Clutter
 extends RefCounted
 ## What people leave outdoors: the working river, the ground under the highway, and lots nobody mows.
 
+const FLAT := [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
 static func item(kind: String, r: RandomNumberGenerator) -> Shape:
 	var s := Shape.new(); var t := func(h: String, k := 1.0) -> Color: return Shape.tint(h, k)
 	match kind:
@@ -50,7 +51,13 @@ static func item(kind: String, r: RandomNumberGenerator) -> Shape:
 			for i in 15: var a := r.randf() * TAU; var d := sqrt(r.randf()) * 1.5; var z := r.randf_range(.10, .38); s.xf = Transform3D(Basis(Vector3(r.randf(), r.randf(), r.randf()).normalized(), r.randf() * 3.0), Vector3(cos(a) * d, z * .32, sin(a) * d)); s.box("concrete" if i % 3 else "brick", Vector3.ZERO, Vector3(z * 1.4, z * .7, z), t.call("a8a294" if i % 3 else "8a4a38"))
 			s.xf = Transform3D.IDENTITY
 		"weeds":
-			for i in 22: var a := r.randf() * TAU; var d := sqrt(r.randf()) * 2.6; var h := r.randf_range(.18, .55); s.spray(Vector3(cos(a) * d, h * .42, sin(a) * d), h, Vector3(cos(a) * .3, 1, sin(a) * .3), r, t.call(["6a7a3a", "7f7a3c", "566a30"][i % 3], r.randf_range(.6, .95)), .5)
+			for i in 17:  # tufts: blades from one root, longest in the middle, bent by their own weight
+				var a := r.randf() * TAU; var d := sqrt(r.randf()) * 2.5; var root := Vector3(cos(a) * d, -.02, sin(a) * d); var h := r.randf_range(.16, .46); var col: Color = t.call(["6f7d3c", "8c8446", "5c7032", "a09458"][i % 4], r.randf_range(.8, 1.1))
+				for b in 8:
+					var g := b * TAU / 8.0 + r.randf() * .6; var out := Vector3(cos(g), 0, sin(g)); var side := Vector3(-out.z, 0, out.x) * r.randf_range(.010, .018); var l := h * r.randf_range(.65, 1.0); var fall := r.randf_range(.15, .55); var o := root + out * .02
+					var mid := o + Vector3(0, l * .62, 0) + out * l * fall * .35; var tip := o + Vector3(0, l * (1.0 - fall * .35), 0) + out * l * fall; var c0 := Color(col.r * .55, col.g * .55, col.b * .55, 1.0); var c1 := Color(col.r, col.g, col.b, .8)
+					s.quad("leaf", o - side, o + side, mid + side * .8, mid - side * .8, c0, FLAT, c1); s.quad("leaf", mid - side * .8, mid + side * .8, tip + side * .1, tip - side * .1, c1, FLAT, Color(col.r * 1.15, col.g * 1.1, col.b, .6))
+				if i % 6 == 0: for b in 3: var st := root + Vector3(r.randf_range(-.05, .05), 0, r.randf_range(-.05, .05)); s.rod("trimmat", st, st + Vector3(r.randf_range(-.06, .06), h * 1.7, r.randf_range(-.06, .06)), .004, .003, 3, t.call("7a6a3a")); s.box("trimmat", st + Vector3(0, h * 1.7, 0), Vector3(.03, .03, .03), t.call(["e0c840", "e8e4da", "b87ab0"][i % 3]))
 		"bollard": s.rod("metal", Vector3.ZERO, Vector3(0, .46, 0), .15, .12, 10, t.call("2a2c2e")); s.rod("metal", Vector3(0, .46, 0), Vector3(0, .58, 0), .20, .18, 10, t.call("2a2c2e")); s.solid(Vector3(0, .3, 0), Vector3(.35, .6, .35))
 		"fire":  # a drum with holes punched in it
 			s.rod("metal", Vector3.ZERO, Vector3(0, .84, 0), .28, .29, 12, t.call("4a3226"), false); s.rod("neon", Vector3(0, .78, 0), Vector3(0, .79, 0), .26, .26, 12, Shape.tint("ff8a30", 1.0, .8)); s.solid(Vector3(0, .42, 0), Vector3(.6, .84, .6))
@@ -88,6 +95,6 @@ static func layout(map: CityMap, r: RandomNumberGenerator) -> Dictionary:
 	for k in 700:  # the edges of things, and lots waiting for somebody to build
 		var p := Vector3(r.randf_range(CityMap.WEST + 3.0, -650.0), 0, r.randf_range(CityMap.NORTH + 4.0, CityMap.SOUTH - 4.0)) if k % 5 < 4 else Vector3(r.randf_range(-390.0, 100.0), 0, r.randf_range(-22.0, 352.0)); var kind := CityMap.kind_at(p.x, p.z)
 		if kind not in ["lot", "grass", "dirt"] or not free_.call(p, 1.2): continue
-		var poor := CityMap.area_at(p) in ["Overtown", "Little Havana", "the River", "Downtown"]; if not poor and k % 3: continue
+		var poor := kind != "grass" and CityMap.area_at(p) in ["Overtown", "Little Havana", "the River", "Downtown"]; if not poor and k % 3: continue
 		out.append([["weeds", "weeds", "weeds", "rubble", "weeds", "tires"][r.randi() % 6] if poor else "weeds", p, r.randf() * TAU])
 	return {"items": out, "lights": lights}

@@ -8,4 +8,4 @@ void vertex() {
 	dead = step(.5, dent) * step(VERTEX.x, 0.0) * step(VERTEX.z, 0.0);
 	VERTEX.z += dent * (.35 + .65 * smoothstep(.6, -2.0, VERTEX.z)) * .13 * smoothstep(-1.2, -2.2, VERTEX.z);
 }
-void fragment() { ALBEDO = COLOR.rgb * .6; ROUGHNESS = .2; EMISSION = COLOR.rgb * gain * power * (1.0 - dead) * (1.0 - smoothstep(.3, .6, day)); }
+void fragment() { ALBEDO = mix(COLOR.rgb * .6, vec3(.42, .40, .35) * (.4 + .6 * dot(COLOR.rgb, vec3(.33))), .8 * day); ROUGHNESS = .2; EMISSION = COLOR.rgb * gain * power * (1.0 - dead) * (1.0 - smoothstep(.3, .6, day)); }

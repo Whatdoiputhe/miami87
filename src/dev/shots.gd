@@ -305,6 +305,22 @@ func rot() -> void:  # an hour, half a day, three days, a week
 		n.died = sim.clock.seconds - q[1] * 3600.0; var c: Vector3 = g.actors.people[id].doll.p[Human.CHEST]; var d: Vector3 = (g.player.position - c); d.y = 0.0; d = d.normalized()
 		_eye(c + d * 1.5 + Vector3(0, .9 - c.y, 0), c); for i in 70: await get_tree().process_frame
 		_eye(c + d * 1.5 + Vector3(0, .9 - c.y, 0), c); g.hud.close(); g.hud.hush(); print(q[0], " ", sim.decay(n), " rigid ", g.actors.people[id].doll.rigid, " air ", g._rot); await snap(q[0], 4)
+func pages() -> void:  # every menu, for looking at in odd windows
+	await at(12.0, Vector3(73.5, 0, 110), 0.0); g.sim.skip(5.0)
+	for q: Array in [["settings", func() -> void: g.settings_menu(func() -> void: pass)], ["controls", func() -> void: g.controls_menu(func() -> void: pass)], ["pause", g.pause_menu], ["notebook", g.notebook], ["calendar", g.calendar], ["map", g.hud.map_sheet.bind(g.sim)]]:
+		g.hud.close(); g.state = "play"; (q[1] as Callable).call(); await snap(q[0], 6)
+	g.hud.close(); g.talk(g.sim.people[40].id); await snap("talkmenu", 6)
+func patrol(a := "1") -> void:  # patrol:seed;x;z;reach;hour  sixteen things somebody walking there would see
+	var q := a.split(";"); var r := RandomNumberGenerator.new(); r.seed = int(q[0]); var c := Vector3(float(q[1]), 0, float(q[2])); var reach := float(q[3]); var sheet := Image.create(4 * 480, 4 * 270, false, Image.FORMAT_RGB8); var k := 0
+	await at(float(q[4]), c, 0.0); g.sim.weather.rain = 0.0; g.sim.player.pos = c; g.sim.skip(6.0); g.sim.player_active = false
+	while k < 16:
+		var p := g.sim._on_walk(r, c + Vector3(r.randf_range(-reach, reach), 0, r.randf_range(-reach, reach))); if g.sim.map.building_at(p) >= 0: continue
+		var yaw: float = r.randi_range(0, 3) * PI * .5 + r.randf_range(-.5, .5); g.player.place(p, yaw); g.player.yaw = yaw; g.player.pitch = r.randf_range(-.10, .10); g.player.first = true; g.world.settle(p); g.hud.close(); g.hud.hush()
+		for i in 12: await get_tree().process_frame
+		RenderingServer.render_loop_enabled = true; for i in 3: await get_tree().process_frame
+		await RenderingServer.frame_post_draw; var im := get_tree().root.get_texture().get_image(); RenderingServer.render_loop_enabled = false
+		im.convert(Image.FORMAT_RGB8); im.resize(480, 270, Image.INTERPOLATE_BILINEAR); sheet.blit_rect(im, Rect2i(0, 0, 480, 270), Vector2i(k % 4 * 480, k / 4 * 270)); print(k, " ", snappedf(p.x, .1), ",", snappedf(p.z, .1), ",", snappedf(rad_to_deg(yaw), 1)); k += 1
+	sheet.save_png("%s_%s.png" % [out, q[0]])
 func fear() -> void:  # what a frightened town looks like
 	var sim := g.sim; await at(20.4, Vector3(73.5, 0, 118), PI); sim.clock.seconds += 86400.0 * 30.0; Mood.frighten(sim, 3); sim.last_media_day = sim.clock.day_index(); sim.unease.day(sim); sim.skip(8); sim.player_active = true
 	var v: Dictionary = sim.unease.gathering; g.player.place(v.pos + Vector3(3.6, 0, 3.4), PI * .25); g.player.pitch = -.12; g.player.first = true; await snap("vigil", 70); g.hud.close(); g.hud.hush()
