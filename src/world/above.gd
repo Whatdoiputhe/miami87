@@ -95,7 +95,75 @@ func step(dt: float, eye_: Vector3, inside: bool) -> void:
 		if not plane.get_meta("heard") and x - eye.x < 640.0: plane.set_meta("heard", true); Sound.ui("plane", -21.0 if not inside else -33.0)
 		for i in range(1, 5): var l: MeshInstance3D = plane.get_child(i); l.visible = night and (i != 3 or fmod(_t, 1.1) < .12)
 		if x < -1500.0: _fly = -1.0
-	_helicopter(dt, night, inside)
+	_helicopter(dt, night, inside); _fireworks(dt, inside)
+
+const COLOURS := ["ff5a48", "ffd070", "78d8ff", "a8ff90", "ff90e0", "fff4e0", "c8a0ff", "ffb040"]
+var show: MultiMeshInstance3D
+var shells: Array = []   ## {p, v, t, up, c, kind, i, n, seed, big, heard}
+var glow: OmniLight3D
+var _next := 0.0
+const SPARKS := 151  ## the last one is the light on its own smoke
+const SHELLS := 9
+
+static func _spot() -> GradientTexture2D:
+	var g := Gradient.new(); g.colors = PackedColorArray([Color.WHITE, Color(1, 1, 1, .55), Color(1, 1, 1, 0)]); g.offsets = PackedFloat32Array([0, .3, 1]); var t := GradientTexture2D.new(); t.gradient = g; t.width = 32; t.height = 32; t.fill = GradientTexture2D.FILL_RADIAL; t.fill_from = Vector2(.5, .5); t.fill_to = Vector2(1, .5); return t
+
+func _fireworks(dt: float, inside: bool) -> void:
+	var k := sim.clock.fireworks() if sim.weather.rain < .4 else 0.0
+	if k <= 0.0 and shells.is_empty():
+		if show != null: show.queue_free(); show = null; glow.queue_free(); glow = null
+		return
+	if show == null:
+		show = MultiMeshInstance3D.new(); var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; var q := QuadMesh.new(); q.size = Vector2(1, 1); var s := StandardMaterial3D.new(); s.albedo_texture = _spot()
+		s.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; s.blend_mode = BaseMaterial3D.BLEND_MODE_ADD; s.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED; s.billboard_keep_scale = true; s.vertex_color_use_as_albedo = true; s.disable_fog = true; s.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		q.material = s; mm.mesh = q; mm.instance_count = SPARKS * SHELLS; show.multimesh = mm; show.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; show.custom_aabb = AABB(Vector3(-3000, -50, -3000), Vector3(6000, 900, 6000)); add_child(show)
+		for i in mm.instance_count: mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * .001), Vector3(0, -40, 0)))
+		glow = OmniLight3D.new(); glow.omni_range = 420.0; glow.shadow_enabled = false; glow.light_energy = 0.0; add_child(glow)
+	_next -= dt
+	if _next <= 0.0 and shells.size() < SHELLS and k > 0.0:
+		var used := shells.map(func(x: Dictionary) -> int: return x.i); var slot := 0
+		while used.has(slot): slot += 1
+		var big := k >= 1.0 and _r.randf() < .85
+		var from := Vector3(-330.0 + _r.randf_range(-30, 30), 0, 160.0 + _r.randf_range(-40, 40)) if big else Vector3(eye.x + _r.randf_range(-260, 260), 5, eye.z + _r.randf_range(-260, 260))  # barge on the bay, or a neighbour's roof
+		if big and _r.randf() < .4: from = Vector3(262.0, 0, 130.0 + _r.randf_range(-50, 50))
+		if not big and from.distance_to(eye) < 70.0: from = eye + (from - eye).normalized() * 90.0
+		shells.append({"p": from, "v": Vector3(_r.randf_range(-7, 7), _r.randf_range(82, 104) if big else _r.randf_range(52, 66), _r.randf_range(-7, 7)), "t": 0.0, "up": _r.randf_range(2.1, 2.7) if big else _r.randf_range(1.3, 1.7), "c": Color(COLOURS[_r.randi() % 8]), "c2": Color(COLOURS[_r.randi() % 8]), "kind": _r.randi() % 4, "i": slot, "seed": _r.randi(), "big": big, "heard": 0, "lag": 0.0})
+		if not big and from.distance_to(eye) < 260.0: Sound.at("rocket", from, 2.0, _r.randf_range(.9, 1.2), 14.0)
+		_next = _r.randf_range(.25, .9) if k >= 1.0 else _r.randf_range(1.6, 5.0) / maxf(k, .1) * .4
+	var lit := 0.0; var mm := show.multimesh; var up := Vector3(0, -9.8, 0)
+	for s: Dictionary in shells.duplicate():
+		s.t += dt; var a: float = s.t - s.up; var life := (3.4 if s.kind == 2 else 2.3) if s.big else 1.5; var o: int = s.i * SPARKS
+		var top: Vector3 = s.p + s.v * minf(s.t, s.up) + Vector3(0, -17.0, 0) * minf(s.t, s.up) ** 2 * .9
+		if a >= 0.0 and s.heard == 0: s.heard = 1; s.lag = top.distance_to(eye) / 343.0
+		if s.heard == 1:  # you see it, then you hear it
+			s.lag -= dt
+			if s.lag <= 0.0: s.heard = 2; var far := top.distance_to(eye); Sound.ui("firework" if s.kind != 1 or not s.big else "firework_crackle", clampf(-2.0 - 14.0 * log(maxf(far, 90.0) / 90.0) / log(10.0) - (3.0 if not s.big else 0.0) - (11.0 if inside else 0.0), -30.0, -2.0), _r.randf_range(.8, 1.1) if s.big else _r.randf_range(1.2, 1.5))
+		if a > life:
+			for j in SPARKS: mm.set_instance_transform(o + j, Transform3D(Basis().scaled(Vector3.ONE * .001), Vector3(0, -40, 0)))
+			if s.heard == 2 or a > life + 3.0: shells.erase(s)
+			continue
+		var rr := RandomNumberGenerator.new(); rr.seed = s.seed; var size := maxf(top.distance_to(eye) * .0098, .5); var speed: float = (rr.randf_range(66, 92) if s.big else 24.0)
+		if a >= 0.0: lit = maxf(lit, maxf(0.0, 1.0 - a * 1.6) * (1.0 if s.big else .3)); if a < .4: glow.position = top; glow.light_color = s.c
+		for j in SPARKS:
+			var d := Vector3(rr.randfn(), rr.randfn(), rr.randfn()).normalized(); var w := rr.randf(); var at := Vector3(0, -40, 0); var c: Color = s.c; var z := size
+			if a < 0.0:
+				if j > 7: z = .001
+				else: at = s.p + s.v * maxf(0.0, s.t - j * .035) + Vector3(0, -17.0, 0) * maxf(0.0, s.t - j * .035) ** 2 * .9; c = Color("ffcf88") * (1.0 - j * .11); z = size * .6
+			else:
+				var e := a; match int(s.kind):
+					0: w = 1.0                                     # a round one
+					1: w = .35 + .65 * w                            # full, and it crackles
+					2: w = .55 + .45 * w; e = a                     # a willow, hanging
+					3: d.y *= .12; d = d.normalized(); w = 1.0 if j % 3 else .55; if j % 3 == 0: c = s.c2  # a ring with a heart
+				var trail := (j % 5) * .05 if s.kind != 1 else 0.0; e = maxf(0.0, e - trail)
+				var drag := (1.0 - exp(-2.1 * e)) / 2.1; at = top + d * speed * w * drag * (1.35 if s.kind == 2 else 1.0) + up * (e * e * (.42 if s.kind == 2 else .20))
+				var f := clampf(1.0 - a / life, 0.0, 1.0); c = Color.WHITE.lerp(c, smoothstep(0.0, .28, a)) * (f ** .8) * (1.0 - trail * 4.0); if s.kind == 2: c = Color("ffc860") * (f ** .6)
+				if s.kind == 1 and a > .8: c = Color.WHITE * (f if sin(_t * 41.0 + j * 7.3) > .55 else .08)
+				z = size * (1.0 - .4 * a / life)
+			c *= 2.2
+			if j == SPARKS - 1: at = top + up * a * .3; z = (speed * .9) if a >= 0.0 else .001; c = (s.c as Color) * .40 * maxf(0.0, 1.0 - a * .8) if a > .05 else Color.WHITE * .8
+			mm.set_instance_transform(o + j, Transform3D(Basis().scaled(Vector3.ONE * z), at)); c.a = 1.0; mm.set_instance_color(o + j, c)
+	glow.light_energy = lit * 2.2 * (0.0 if inside else 1.0)
 
 func _helicopter(dt: float, night: bool, inside: bool) -> void:
 	var m := sim.media; var chase := sim.police.pursuing and sim.player.kills > 0; var patrol := night and m.stage >= 3 and sim.weather.rain < .4 and int(sim.clock.seconds / 2400.0) % 7 == 3

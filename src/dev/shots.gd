@@ -270,6 +270,30 @@ func bedtime() -> void:  # out of bed and back into it
 func k_spot(b: Dictionary, c: Vector3) -> int:
 	for i in b.plan.spots.size(): if g.sim.map.spot_pos(b, i).distance_to(c) < .1: return i
 	return -1
+func clothes() -> void:  # what people wear to work, and to the sand
+	g.sim.player_active = false; var strip := Image.create(3 * 640, 2 * 360, false, Image.FORMAT_RGB8); var k := 0
+	for q: Array in [["diner", 12.5], ["clinic", 11.0], ["garage", 10.5], ["mart", 11.5], ["hotel", 11.0], ["beach", 13.5]]:
+		await at(q[1], Vector3(73.5, 0, 110), 0.0); g.sim.skip(3.0); var n: Npc = null
+		if q[0] == "beach": g.player.place(Vector3(112, 0, 150), -PI * .5); g.sim.skip(1.0); g.sim.passers.beat(g.sim, true)
+		for m in g.sim.people: if m.alive and not m.hidden and (m.act == "work" and m.place >= 0 and m.place == m.work and g.sim.map.buildings[m.work].kind == q[0] or q[0] == "beach" and m.act == "beach" and m.pos.distance_to(g.player.position) < 40.0 and m.pose != "lie"): n = m; break
+		if n == null: print("nobody at ", q[0]); k += 1; continue
+		var best := Vector3.INF; var bd := 1e9
+		for i in 24:
+			var p := n.pos + Vector3(sin(i * PI / 12.0), 0, cos(i * PI / 12.0)) * (3.2 if i % 2 else 2.4); if g.sim.map.building_at(p) != n.place or g.sim.map.barrier(p, n.pos).walls > 0 or not g.sim.map.roomy(p): continue
+			var a := absf(angle_difference(n.heading, atan2(-(p.x - n.pos.x), -(p.z - n.pos.z)))); if a < bd: bd = a; best = p
+		if best == Vector3.INF: best = n.pos + Vector3(0, 0, 2.5)
+		_eye(best, n.pos + Vector3(0, 1.0, 0)); g.world.settle(best); g.actors.forget(); for i in 40: await get_tree().process_frame
+		_eye(best, n.pos + Vector3(0, 1.0, 0)); g.hud.close(); g.hud.hush(); RenderingServer.render_loop_enabled = true; for i in 3: await get_tree().process_frame
+		await RenderingServer.frame_post_draw; var im := get_tree().root.get_texture().get_image(); RenderingServer.render_loop_enabled = false; print(q[0], " ", n.job, " ", n.act, " ", Wardrobe.key(g.sim, n))
+		im.convert(Image.FORMAT_RGB8); im.resize(640, 360); strip.blit_rect(im, Rect2i(0, 0, 640, 360), Vector2i(k % 3 * 640, k / 3 * 360)); k += 1
+	strip.save_png("%s_clothes.png" % out)
+func rockets() -> void:  # the Fourth, and midnight on the last day of the year
+	var c := g.sim.clock
+	for q: Array in [["bay", 7, 4, 21.3, Vector3(-128, 0, 150), Vector3(-330, 80, 160)], ["ocean", 7, 4, 21.4, Vector3(112, 0, 118), Vector3(330, 80, 130)], ["street", 12, 31, 23.98, Vector3(70, 0, 170), Vector3(200, 60, 140)]]:
+		await at(20.0, q[4], 0.0); c.seconds = 86400.0 * 5; while c.date().month != q[1] or c.date().day != q[2]: c.seconds += 86400.0
+		c.seconds += (q[3] - c.hour()) * 3600.0; g.sim.weather.rain = 0.0; g.sim.last_media_day = c.day_index(); _eye(q[4], q[5]); g.world.settle(q[4])
+		for i in 150: await get_tree().process_frame
+		_eye(q[4], q[5]); g.hud.close(); g.hud.hush(); g.visit = {}; await snap(q[0], 4); print(q[0], " ", c.fireworks(), " shells ", g.above.shells.size())
 func fear() -> void:  # what a frightened town looks like
 	var sim := g.sim; await at(20.4, Vector3(73.5, 0, 118), PI); sim.clock.seconds += 86400.0 * 30.0; Mood.frighten(sim, 3); sim.last_media_day = sim.clock.day_index(); sim.unease.day(sim); sim.skip(8); sim.player_active = true
 	var v: Dictionary = sim.unease.gathering; g.player.place(v.pos + Vector3(3.6, 0, 3.4), PI * .25); g.player.pitch = -.12; g.player.first = true; await snap("vigil", 70); g.hud.close(); g.hud.hush()

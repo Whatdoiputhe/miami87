@@ -110,6 +110,13 @@ put("amb_rain", loop(rain, 1), .5)
 put("amb_wind", loop(lp(white(16), 420) * wander(16, .2, 1.4, .7), 2), .4)
 th = lp(white(7), 130) * np.interp(t_(7), [0, .3, 1.2, 7], [0, 1, .6, 0]) * wander(7, .3, 1, 5)
 put("thunder", th + mix(7, (0, bp(white(.8), 200, 2500) * env(.8, .01, 7) * .25)), .9)
+boom = lp(white(2.6), 95) * env(2.6, .004, 2.6) * 3.2 + bp(white(2.6), 90, 700) * env(2.6, .002, 9) * 1.0 + lp(white(2.6), 260) * np.interp(t_(2.6), [0, .15, .4, 2.6], [0, .0, .35, 0]) * .5
+put("firework", boom, .9)
+crackle = boom * .8 + np.zeros_like(boom)
+for _ in range(150):
+    i = int(R.uniform(.45, 2.2) * SR); n = int(.012 * SR); crackle[i:i + n] += hp(white(.012), 1800)[:n] * np.exp(-np.arange(n) / SR * 420) * R.uniform(.2, .9)
+put("firework_crackle", crackle, .9)
+wz = 1.5; f0 = np.interp(t_(wz), [0, .3, wz], [900, 2300, 1500]); put("rocket", (bp(white(wz), 1200, 6000) * .6 + np.sin(2 * np.pi * np.cumsum(f0) / SR) * .22) * np.interp(t_(wz), [0, .04, .9, wz], [0, 1, .5, 0]), .5)
 hum = lambda d, f: sum(np.sin(2 * np.pi * f * k * t_(d)) / k ** 1.1 for k in (1, 2, 3, 4, 6, 8, 12))
 put("hum_fluoro", hum(4, 120) + hp(white(4), 3000) * .04 + np.sin(2 * np.pi * 7200 * t_(4)) * .02, .22)
 put("hum_fridge", lp(hum(5, 60), 500) + lp(white(5), 300) * .6, .3)

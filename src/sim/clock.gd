@@ -39,6 +39,16 @@ func weekday() -> int:
 func is_weekend() -> bool:
 	return weekday() == 0 or weekday() == 6
 
+## How much is going up over the city: 0 none, .3 a few people with a few rockets, 1 the show over the bay.
+func fireworks() -> float:
+	var h := hour(); var d := date(); var k: int = d.month * 100 + d.day
+	if k == 704: return 1.0 if h > 21.0 and h < 21.75 else .45 if h > 20.3 else .12 if h > 19.0 else 0.0
+	if k == 705: return .30 if h < 1.5 else 0.0
+	if k == 703 or k == 1230: return .10 if h > 20.5 else 0.0
+	if k == 1231: return 1.0 if h > 23.96 else .30 if h > 21.0 else 0.0
+	if k == 101: return 1.0 if h < .55 else .40 if h < 1.3 else .15 if h < 2.5 else 0.0
+	return 0.0
+
 func holiday() -> String:
 	return HOLIDAYS.get("%d-%d" % [date().month, date().day], "")
 

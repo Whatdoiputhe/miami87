@@ -124,6 +124,7 @@ func ambient(p: Vector3) -> float:
 	var b := map.building_at(p)
 	var loud := 0.0
 	if b >= 0 and lit(b): loud = {"club": 92.0, "bar": 72.0, "diner": 60.0, "laundry": 62.0}.get(map.buildings[b].kind, 40.0)
+	var show := clock.fireworks(); if show > 0.0 and weather.rain < .4: loud = maxf(loud, (46.0 + 26.0 * show) - (14.0 if b >= 0 else 0.0))
 	return Senses.ambient_db(clock.hour(), weather.rain * (.35 if b >= 0 else 1.0), loud)
 
 ## --- time ---
@@ -646,7 +647,7 @@ func disturb(kind: String, pos: Vector3, db: float, incident: int, by_player: bo
 func _interpret(n: Npc, kind: String, d: float) -> float:
 	var s: float = {"gunshot": .46, "scream": .50, "break_in": .55, "struggle": .34, "noise": .15}.get(kind, .2)
 	s += .30 * n.fear + .22 * (n.suspicion - .5) + .22 * (1.0 - smoothstep(10.0, 120.0, d))
-	if clock.date().month == 7 and clock.date().day <= 5 and kind == "gunshot": s -= .25  # fireworks week
+	if kind == "gunshot": s -= .30 if clock.fireworks() > 0.0 else .25 if clock.date().month == 7 and clock.date().day <= 5 else 0.0  # one more bang
 	return s + rng.witness.randf_range(-.18, .18)
 
 func frighten(n: Npc, pos: Vector3, severity: float, call_kind: String, armed: bool, crowd := 1, victim := -1) -> void:

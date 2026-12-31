@@ -193,6 +193,17 @@ func t_witness() -> void:
 	for o: String in PlayerState.OUTFITS:
 		s.player.outfit = o; seen[s.player.attrs().top] = true
 	s.player.hair = 0; ok("a changed appearance is what new witnesses see", seen.size() == 8 and s.player.attrs().hair == 0, seen.size())
+	var rang := {}
+	for day in [4, 11]:
+		rang[day] = 0
+		for q in 6:
+			var f := CitySim.new(300 + q); f.clock.seconds = 86400.0 * 3
+			while f.clock.date().month != 7 or f.clock.date().day != day: f.clock.seconds += 86400.0
+			f.clock.seconds += (21.3 - f.clock.hour()) * 3600.0; f.weather.rain = 0.0; f.skip(1.0)
+			for k in 5:
+				f.disturb("gunshot", Vector3(70 - k * 45, 0, 60 + k * 30), 152.0, -1, false, -1)
+				for n in f.people: if n.alarm == "call": rang[day] += 1; n.alarm = ""
+	ok("a shot on the Fourth of July is one more bang", rang[4] * 3 < rang[11], str(rang))
 
 func t_police() -> void:
 	var times := []; var called := 0; var contact := []
