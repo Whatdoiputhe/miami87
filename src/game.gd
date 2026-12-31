@@ -86,7 +86,7 @@ func begin() -> void:
 	_start()
 	hud.black = 1.0
 	for l: String in ["June 12th, 1987. A Friday.", "I pay sixty dollars a week for a room four blocks from the water.", "I work nights at the Night Owl. Ten until six. People buy cigarettes and don't look at my face.", "Something in me has been quiet for eleven months.", "I would like it to stay quiet. I should say that somewhere. I would like it to."]: hud.say("", l, 4.2)
-	await wait(9.0); hud.black_want = 0.0
+	await wait(8.6); player.yaw = player.open_yaw(); player.human.rotation.y = player.yaw; player.pitch = -.06; await wait(.4); hud.black_want = 0.0
 	hint("walk", "%s to move, mouse to look, %s to use things, %s for the notebook." % ["W A S D" if Settings.keys.forward == KEY_W else "Your movement keys", Settings.key_name("use"), Settings.key_name("notebook")], 9.0)
 
 func _start() -> void:

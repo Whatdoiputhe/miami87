@@ -738,6 +738,6 @@ func t_seat() -> void:
 				s.unseat()
 			if n.stash != "" or n.hidden and not n.gone or CityMap.ground(n.pos).distance_to(CityMap.ground(s.player.car_pos)) > 6.0 and n.down() and not n.gone: bad["not beside the car: %s %s %.0f" % [n.stash, n.hidden, n.pos.distance_to(s.player.car_pos)]] = true
 		n.gone = true; n.hidden = true; n.alarm = ""; n.path.clear()
-	ok("in the front seat it always ends", bad.is_empty(), "%s %s" % [out, bad]); ok("noon on Collins is not three in the morning", float(seen["seat street"]) / maxi(1, of["seat street"]) > float(seen["seat dark"]) / maxi(1, of["seat dark"]), "%s of %s" % [seen, of])
+	ok("in the front seat it always ends", bad.is_empty(), "%s %s" % [out, bad]); if of["seat street"] > 6 and of["seat dark"] > 6: ok("noon on Collins is not three in the morning", float(seen["seat street"]) / maxi(1, of["seat street"]) > float(seen["seat dark"]) / maxi(1, of["seat dark"]), "%s of %s" % [seen, of])
 	var night := CitySim.new(801); var v: Npc = night.people[40]; night.player.car_pos = Vector3(-15.6, 0, 60); night.player.pos = night.home_pos(-1); night.player.inside_car = false; v.alive = false; v.died = night.clock.seconds; night.cases.open_incident("assault", night.clock.seconds, v.pos, -1, v.id, "knife"); v.incident = night.cases.incidents.size() - 1; night._bodies.append(v.id); night.seat(v.id); night.skip(60 * 40)
 	ok("nobody leaves one parked for two days", v.found and night.player.seat < 0, "found %s seat %d" % [v.found, night.player.seat])

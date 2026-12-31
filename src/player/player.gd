@@ -380,9 +380,27 @@ func _aim_camera(dt: float) -> void:
 		var side := .46 if not aiming else .52
 		var shoulder := _clear(pivot, pivot + b * Vector3(side, .08, 0))
 		_boom = lerpf(_boom, 1.15 if aiming else 2.35, 1.0 - exp(-8.0 * dt))
-		cam.global_transform = Transform3D(b, _clear(shoulder, shoulder + b * Vector3(0, 0, _boom)) + tremor)
+		cam.global_transform = Transform3D(b, _clear_in(shoulder, shoulder + b * Vector3(0, 0, _boom)) + tremor)
 		if cam.global_position.distance_to(pivot) < .55: human.visible = false
 	torch.global_transform = Transform3D(b, cam.global_position - b.z * .3 + b * Vector3(.18, -.15, 0)) if first else Transform3D(b, position + Vector3(0, 1.35, 0) - b.z * .35)
+
+## The same, and not from behind a lampshade: standing lamps stop nobody, but they fill a picture.
+func _clear_in(a: Vector3, b: Vector3) -> Vector3:
+	var c := _clear(a, b); var bi := sim.map.building_at(position); if bi < 0: return c
+	var pb := sim.map.buildings[bi]; var qa := CityMap.to_local(pb, a); var qc := CityMap.to_local(pb, c); var cut := 1.0; var long := qa.distance_to(qc); if long < .05: return c
+	for i: Dictionary in pb.plan.items:
+		if i.k != "floorlamp" or absf(i.u - qa.x) > 4.0 or absf(i.v - qa.y) > 4.0: continue
+		var l := Vector2(i.u, i.v) - qa; var along := l.dot(qc - qa) / (long * long); if along < .08 or along > 1.0 + .3 / long: continue
+		if absf(l.cross((qc - qa) / long)) < .34: cut = minf(cut, along - .34 / long)
+	return a.lerp(c, maxf(cut, .12))
+
+## The way to face in a room where there is most to see and most room behind him.
+func open_yaw() -> float:
+	var eye := position + Vector3(0, 1.55, 0); var best := yaw; var top := -1.0
+	for k in 16:
+		var y := k * TAU / 16.0; var ahead := Basis(Vector3.UP, y) * Vector3.FORWARD; var score := minf(2.6, eye.distance_to(_clear_in(eye, eye - ahead * 2.6))) + .3 * minf(6.0, eye.distance_to(_clear(eye, eye + ahead * 6.0)))
+		if score > top: top = score; best = y
+	return best
 
 func _clear(a: Vector3, b: Vector3) -> Vector3:
 	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, b + (b - a).normalized() * .18, 1))
