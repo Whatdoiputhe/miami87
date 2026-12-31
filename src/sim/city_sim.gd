@@ -434,6 +434,7 @@ func _arrive(n: Npc) -> void:
 		elif s.t == "seat": n.pose = "eat" if n.act == "eat" and n.id % 2 == 0 else "sit"
 		elif s.t.begins_with("home"): n.pose = "sit" if n.id % 2 == 0 and n.spot % 3 == 1 else ""
 		elif s.t == "work": n.pose = "work" if n.id % 2 == 0 else ""
+		if n.pose == "lie": n.pos = map.spot_pos(b, n.spot); n.set_meta("bed", [n.place, n.spot])
 	else:
 		n.place = map.building_at(n.pos)
 		if n.act == "bus" and n.has_meta("stop"): n.heading = buses.stops[n.get_meta("stop")].f + (Unease.mark(n.id, 5) - .5) * .8; n.pose = "sit" if n.pos.distance_to(buses.stops[n.get_meta("stop")].pos) < .9 else ""
@@ -457,8 +458,15 @@ func _go(n: Npc, to: Vector3, speed: float) -> void:
 		n.ride = {"to": to, "until": 0.0, "speed": speed}
 		if b >= 0: to = curb
 		else: to = _on_walk(rng.people, n.pos) if CityMap.kind_at(n.pos.x, n.pos.z) != "walk" else n.pos
-	if n.pose in ["sit", "eat", "lie"] and n.alarm == "" and not coarse and not n.far: n.stagger = 1.1 if n.pose != "lie" else 2.6  # nobody leaves a chair already walking
+	if n.pose in ["sit", "eat", "lie"] and n.alarm == "" and not coarse and not n.far: n.stagger = 1.1 if n.pose != "lie" else 3.0  # nobody leaves a chair already walking
+	var bed := {}
+	if n.pose == "lie" and n.alarm == "" and not coarse and not n.far and n.has_meta("bed"): var at_: Array = n.get_meta("bed"); if map.spot_pos(map.buildings[at_[0]], at_[1]).distance_to(n.pos) < .3: bed = map.bedside(map.buildings[at_[0]], at_[1], to)
 	n.path = map.route(n.pos, to); n.path_i = 0; n.speed = speed; n.pose = ""; n.hidden = false
+	if not bed.is_empty() and n.path.size() > 0:  # out the side of it, not through the headboard
+		n.pos = bed.floor; n.path[0] = bed.floor; n.set_meta("rose", ticks)
+	var aim: Array = n.get_meta("aim", [-1, -1])
+	if n.act == "sleep" and aim[0] >= 0 and n.path.size() > 1 and not coarse and not n.far:
+		bed = map.bedside(map.buildings[aim[0]], aim[1], n.path[-2]); if not bed.is_empty(): n.path[-1] = bed.floor
 	if not n.far and n.alarm == "" and not coarse:  # nobody walks the exact middle of a pavement
 		var e := (Unease.mark(n.id, 61) - .42) * 2.1
 		for i in range(1, n.path.size() - 1):

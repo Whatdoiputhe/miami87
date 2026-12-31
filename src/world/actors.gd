@@ -157,10 +157,10 @@ func _pick(eye: Vector3) -> void:
 			people[id].h.queue_free(); people[id].blob.queue_free(); people.erase(id)
 	for id: int in want:
 		if not people.has(id):
-			var n := sim.people[id]; var h := Human.new(); h.dress(n.look); add_child(h)
+			var n := sim.people[id]; var h := Human.new(); h.dress(Wardrobe.of(sim, n, Wardrobe.key(sim, n))); add_child(h)
 			h.position = Vector3(n.pos.x, _height(n), n.pos.z); h.rotation.y = n.heading; h.animate(.01, 0.0)
 			var b := blob(); add_child(b)
-			var v := {"h": h, "pos": n.pos, "speed": 0.0, "doll": null, "blob": b, "was": n.down(), "pool": null, "murmur": randf() * 9.0, "off": Vector3.ZERO, "prop": Player.grip(h), "held": ""}; h.habit = id
+			var v := {"h": h, "pos": n.pos, "speed": 0.0, "doll": null, "blob": b, "was": n.down(), "pool": null, "murmur": randf() * 9.0, "off": Vector3.ZERO, "prop": Player.grip(h), "held": "", "dress": Wardrobe.key(sim, n)}; h.habit = id
 			people[id] = v
 			h.stepped.connect(func(_l: bool) -> void:
 				if h.position.distance_to(_ear()) < 16.0: steps += 1; Sound.step(StreetArt.surface(map, h.position), h.position, -15.0 + minf(v.speed, 5.0) * 1.6, sim.weather.wetness))
@@ -180,6 +180,28 @@ func _height(n: Npc) -> float:
 				for i: Dictionary in b.plan.items:
 					if i.k == "stool" and absf(i.u - s.u) < .3 and absf(i.v - s.v) < .3: return .20
 	return y
+
+## Nobody goes from flat to walking. Legs over the side, a while with the face in the hands, and up; and the same thing backwards at night.
+func _bedtime(n: Npc, v: Dictionary, h: Human, a: String, dt: float) -> String:
+	var lying: bool = v.get("lying", a == "lie"); if n.pose == "lie" and n.act == "sleep" and not lying: a = "lie"  # still sliding in from the walk over
+	var up_: bool = lying and a != "lie" and v.has("lie_at"); var down_: bool = not lying and a == "lie" and v.get("up_for", 0.0) > .8 and n.act == "sleep" and n.spot >= 0
+	if not v.has("bed_t") and n.alarm == "" and n.has_meta("bed") and (up_ or down_):
+		var b := map.buildings[n.get_meta("bed")[0]]; var spot: int = n.get_meta("bed")[1]
+		var bed := map.bedside(b, spot, n.pos if lying else h.position) if spot >= 0 and spot < b.plan.spots.size() else {}
+		if not bed.is_empty() and h.position.distance_to(bed.c) < 1.9: v.bed = bed; v.bed_t = 0.0; v.bed_up = lying; v.bed_from = [h.position, h.rotation.y]
+	v.lying = a == "lie"; v.up_for = 0.0 if a == "lie" else v.get("up_for", 0.0) + dt
+	if a == "lie": v.lie_at = h.position
+	if not v.has("bed_t"): return a
+	if n.alarm != "" or n.down() or v.bed_t > (3.0 if v.bed_up else 2.3) or v.bed_up and n.pos.distance_to(v.bed.floor) > .5: v.erase("bed_t"); return a
+	v.bed_t += dt; var t: float = v.bed_t; var g := StreetArt.ground(v.bed.c); var lay := Vector3(v.bed.c.x, .36, v.bed.c.z); var seat: Vector3 = v.bed.c + v.bed.side * (v.bed.edge - .20); seat.y = g + .06; var floor_ := Vector3(v.bed.floor.x, g, v.bed.floor.z)
+	var out_: float = atan2(-v.bed.side.x, -v.bed.side.z); var act_ := "sit"
+	if v.bed_up:
+		var k := smoothstep(.6, 1.25, t); var u := smoothstep(2.2, 2.8, t); h.position = lay.lerp(seat, k).lerp(floor_, u); h.rotation.y = lerp_angle(v.bed.yaw, out_, k); act_ = "sit" if t < 2.25 else ""
+		if t < .7: h.rise()  # knees up first, then the shoulders
+	else:
+		var k := smoothstep(.18, .75, t); var u := smoothstep(1.35, 2.2, t); h.position = (v.bed_from[0] as Vector3).lerp(seat, k).lerp(lay, u); h.rotation.y = lerp_angle(lerp_angle(v.bed_from[1], out_, smoothstep(0.0, .45, t)), v.bed.yaw, u); act_ = "" if t < .25 else "sit" if t < 1.45 else "lie"
+	if act_ == "lie": h.fold()
+	v.speed = 0.0; v.off = Vector3.ZERO; return act_
 
 func shove(id: int, push: Vector3) -> void:
 	if people.has(id) and people[id].doll == null: _fall(id, people[id], push)
@@ -243,6 +265,8 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 	var yaw := n.heading
 	if id == talking: yaw = atan2(-(sim.player.pos.x - h.position.x), -(sim.player.pos.z - h.position.z)) if n.pose not in ["sit", "eat"] else yaw
 	h.rotation.y = lerp_angle(h.rotation.y, yaw, 1.0 - exp(-8.0 * dt))
+	if (_frame + id) % 40 == 0 and n.alarm == "" and (far > 24.0 or (h.position - eye).dot(-get_viewport().get_camera_3d().global_basis.z) < -.5):  # nobody is seen changing
+		var dk := Wardrobe.key(sim, n); if dk != v.dress: v.dress = dk; h.dress(Wardrobe.of(sim, n, dk))
 	h.scared = 1.0 if n.alarm in ["flee", "hide", "freeze", "struggle"] else n.fear * .4
 	h.narrow = inside or n.has_meta("chat")
 	h.elderly = 1.0 if n.age > 72 else .5 if n.age > 62 else 0.0
@@ -266,6 +290,7 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 		v.jab = v.get("jab", .4) - dt
 		if v.jab < 0.0: v.jab = randf_range(.7, 1.5); h.action_time = 0.0
 		if h.action_time < h.swing_time: a = "swing"
+	a = _bedtime(n, v, h, a, dt)
 	h.act(a)
 	var held: String = {"phone": "handset", "smoke": "cigarette", "eat": "fork", "sweep": "broom", "mop": "mop", "wipe": "rag"}.get(a, "") if far < 25.0 else ""
 	if n.act == "vigil" and n.place < 0 and a == "" and v.speed < .3 and not gripped and h.deed.is_empty() or v.get("candle", false) and n.act == "vigil" and v.speed < .3:
@@ -293,7 +318,7 @@ func _person(id: int, v: Dictionary, dt: float, eye: Vector3) -> void:
 	if a == "smoke" and far < 14.0 and fx:
 		v.puff = v.get("puff", randf() * 3.0) - dt
 		if v.puff < 0.0: v.puff = randf_range(2.2, 4.0); fx.burst("smoke", h.position + Vector3(0, 1.58 * h.height, 0) + Vector3(-sin(h.rotation.y), 0, -cos(h.rotation.y)) * .16, Vector3(-sin(h.rotation.y), .5, -cos(h.rotation.y)), .7)
-	_covers(n, v, h, inside)
+	if not v.has("bed_t"): _covers(n, v, h, inside)
 	if n.act == "beach" and v.speed == 0.0 and not v.has("kit") and h.action == "lie": _kit(n, v, h)
 	elif v.has("kit") and n.act != "beach": v.kit.queue_free(); v.erase("kit")
 	v.murmur -= dt

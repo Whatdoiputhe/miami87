@@ -347,6 +347,9 @@ func _pose(bone: int, q: Quaternion) -> void:
 func flinch() -> void: _flinch = 1.0
 
 ## Get up off the floor instead of appearing on both feet.
+## Between lying and sitting there is no standing.
+func fold() -> void: _blend["sit"] = 1.0
+
 func rise() -> void: _blend["lie"] = 1.0
 
 var _speaks := 0.0; var _agree := 0.0

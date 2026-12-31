@@ -734,3 +734,20 @@ func market() -> void:
 		var money := sim.player.money; var h0 := sim.clock.hour(); var kills := sim.media.killings; await g.shift(); var got := sim.player.money - money
 		if got < 25.0: bad += 1; print("   ", b.name, " from ", h0, " to ", sim.clock.hour(), " $", got, " state ", g.state, " missed ", sim.player.missed, " notes ", sim.player.notes.slice(-2), " served ", g.night)
 	ok(bad == 0, "40 nights, %d cut short" % bad)
+
+## Every line from every stop, and the driver who will not take him.
+func bus() -> void:
+	var sim := g.sim; await _until(12.0); var bad := {}; var rides := 0; var n := sim.buses.stops.size(); var mins := []
+	for k in 60:
+		var a := k % n; var z := (k * 7 + 3) % n; if a == z or sim.buses.stops[a].pos.distance_to(sim.buses.stops[z].pos) < 120.0: continue
+		if g.state != "play": await over(); await fresh(); sim = g.sim
+		calm(); sim.police.pursuing = false; sim.player.blood = 0.0; sim.player.money = 20.0; await put(sim.buses.stops[a].sign + Vector3(0, 0, 1.0)); g._look(); if not g.acts.any(func(x: Dictionary) -> bool: return x.text == "Wait for the bus"): bad["no prompt at %s" % sim.buses.stops[a].name] = true
+		if not Buses.running(sim.clock.hour()): await _until(9.0)
+		var t := sim.clock.seconds; await g._ride_bus(a, z); rides += 1; mins.append((sim.clock.seconds - t) / 60.0); await frames(5); var p := g.player.position
+		if g.state != "play": bad["state %s" % g.state] = true
+		if p.distance_to(sim.buses.stops[z].sign) > 3.0: bad["let off %.0f m from %s" % [p.distance_to(sim.buses.stops[z].sign), sim.buses.stops[z].name]] = true
+		if sim.map.building_at(p) >= 0 or p.y < -.3 or p.y > .5: bad["let off in a wall at %s %s" % [sim.buses.stops[z].name, p]] = true
+		if absf(sim.player.money - 19.25) > .02 and sim.player.money > 19.25 - .02: bad["fare %.2f" % (20.0 - sim.player.money)] = true
+	mins.sort(); print("    minutes ", mins[0], " ", mins[mins.size() / 2], " ", mins[-1])
+	ok(bad.is_empty() and rides > 40, "%d bus rides %s" % [rides, bad]); calm(); var p0: Vector3 = sim.buses.stops[0].sign; await put(p0); sim.player.blood = .6; var calls := sim.police.calls.size(); await g._ride_bus(0, 5); await frames(3)
+	ok(g.player.position.distance_to(p0) < 3.0 and sim.police.calls.size() > calls, "the driver does not take a man with blood on him, and says so to somebody")

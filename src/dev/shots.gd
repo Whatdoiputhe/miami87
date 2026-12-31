@@ -247,6 +247,29 @@ func kills(list := "") -> void:
 				im.convert(Image.FORMAT_RGB8); im.resize(480, 270); strip.blit_rect(im, Rect2i(0, 0, 480, 270), Vector2i(n % 4 * 480, n / 4 * 270)); n += 1
 			if not is_instance_valid(d): break
 		strip.save_png("%s_%s.png" % [out, k]); print(k, " offered ", offer, " ", g.sim.people[id].trauma)
+func bedtime() -> void:  # out of bed and back into it
+	await at(3.0, Vector3(73.5, 0, 110), 0.0); g.sim.skip(5.0); var k := 0
+	for n in g.sim.people:
+		if n.act != "sleep" or n.place < 0 or n.spot < 0 or n.age > 60 or k >= 3: continue
+		var b := g.sim.map.buildings[n.place]; var bed := g.sim.map.bedside(b, n.spot, n.pos + Vector3(1, 0, 0)); if bed.is_empty() or k == 1 and n.sex == 0: continue
+		var cam: Vector3 = bed.c + bed.side * 2.3 + (bed.side as Vector3).rotated(Vector3.UP, PI * .5) * .9
+		if g.sim.map.building_at(cam) != b.id or g.sim.map.barrier(cam, bed.c).walls > 0 or not g.sim.map.roomy(cam): continue
+		_eye(cam, bed.c + Vector3(0, .7, 0)); g.world.settle(cam); g.sim.player_active = false; for i in 30: await get_tree().process_frame
+		var strip := Image.create(6 * 320, 2 * 240, false, Image.FORMAT_RGB8); n.fear = 0.0; n.alarm = ""
+		for way in 2:
+			g.sim._release(n)
+			if way == 0: n.act = "home"; n.until = g.sim.clock.seconds + 9999.0; n.set_meta("aim", [-1, -1]); g.sim._go(n, bed.floor + bed.side * .5, 1.0)
+			else: n.act = "sleep"; n.until = g.sim.clock.seconds + 99999.0; n.set_meta("aim", [b.id, k_spot(b, bed.c)]); g.sim._go(n, bed.c, 1.0)
+			for f in 6:
+				for i in 15: await get_tree().process_frame
+				_eye(cam, bed.c + Vector3(0, .7, 0)); g.hud.hush(); print(k, way, f, " ", n.act, " ", n.pose, " ", n.pos, " alarm ", n.alarm, " bed_t ", g.actors.people[n.id].get("bed_t", -1.0) if g.actors.people.has(n.id) else -9)
+				RenderingServer.render_loop_enabled = true; await get_tree().process_frame; await RenderingServer.frame_post_draw; var im := get_tree().root.get_texture().get_image(); RenderingServer.render_loop_enabled = false
+				im.convert(Image.FORMAT_RGB8); im.resize(426, 240); strip.blit_rect(im, Rect2i(53, 0, 320, 240), Vector2i(f * 320, way * 240))
+			if way == 0: for i in 60: await get_tree().process_frame
+		strip.save_png("%s_bed%d.png" % [out, k]); k += 1
+func k_spot(b: Dictionary, c: Vector3) -> int:
+	for i in b.plan.spots.size(): if g.sim.map.spot_pos(b, i).distance_to(c) < .1: return i
+	return -1
 func fear() -> void:  # what a frightened town looks like
 	var sim := g.sim; await at(20.4, Vector3(73.5, 0, 118), PI); sim.clock.seconds += 86400.0 * 30.0; Mood.frighten(sim, 3); sim.last_media_day = sim.clock.day_index(); sim.unease.day(sim); sim.skip(8); sim.player_active = true
 	var v: Dictionary = sim.unease.gathering; g.player.place(v.pos + Vector3(3.6, 0, 3.4), PI * .25); g.player.pitch = -.12; g.player.first = true; await snap("vigil", 70); g.hud.close(); g.hud.hush()

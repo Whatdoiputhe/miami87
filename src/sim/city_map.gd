@@ -549,6 +549,20 @@ func _make_furniture() -> void:
 ## --- sight, light, walls ---
 ## How many walls stand between two points, and whether one can see through.
 ## Is there space here for a pair of shoulders, or would a wall push him out the other side?
+## Where feet go down beside a bed: {side, edge, floor}, or nothing when it is walled in on both sides.
+func bedside(b: Dictionary, spot: int, toward: Vector3) -> Dictionary:
+	var c := spot_pos(b, spot); var yaw := heading(b, b.plan.spots[spot].f); var r := Vector3(cos(yaw), 0, -sin(yaw)); var q := to_local(b, c); var best := {}
+	for e: float in ([1.0, -1.0] if (toward - c).dot(r) >= 0.0 else [-1.0, 1.0]):  # the near side of the mattress, or the side the door is on
+		var side := r * e; var to := to_local(b, c + side) - q; var edge := .5
+		for i: Dictionary in b.plan.items:
+			if i.k not in ["bed", "mattress"]: continue
+			var w: float = i.w; var d: float = i.d; if int(i.get("r", 0)) % 2 == 1: w = i.d; d = i.w
+			if absf(q.x - i.u) > w * .5 or absf(q.y - i.v) > d * .5: continue
+			edge = (w * .5 - (q.x - i.u) * signf(to.x)) / absf(to.x) if absf(to.x) > absf(to.y) else (d * .5 - (q.y - i.v) * signf(to.y)) / absf(to.y); break
+		if edge > 1.3: continue
+		var at := c + side * (edge + .32); if (best.is_empty() or edge < best.edge - .3) and building_at(at) == b.id and roomy(at, .2) and barrier(c, at).walls == 0: best = {"side": side, "edge": edge, "floor": at, "c": c, "yaw": yaw}
+	return best
+
 func roomy(p: Vector3, r := .33) -> bool:
 	for k in 8: if barrier(p, p + Vector3(sin(k * PI * .25), 0, cos(k * PI * .25)) * r).walls > 0: return false
 	return true
