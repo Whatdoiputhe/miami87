@@ -438,6 +438,7 @@ func goods() -> void:
 
 func carseat() -> void:
 	await at(21.0, Vector3(-27.7, 0, 60), 0.0); var s: CitySim = g.sim; g.auto_hold = true; s.player.car_pos = Vector3(-15.6, 0, 60); s.player.car_heading = 0.0; g.player.car.position = s.player.car_pos; g.player.car.rotation.y = 0.0; g.player.first = true; var k := 0
+	if OS.has_environment("REDUCED"): Settings.v.gore = 0
 	for w: String in (OS.get_environment("WHICH").split(",") if OS.has_environment("WHICH") else ["knife", "hands"]):
 		var n: Npc = null; for q in s.people: if q.alive and not q.minor and not q.hidden and q.home >= 0 and q.id % 3 == k % 3 and q.act not in ["gone", "away"]: n = q
 		k += 1; s.player.items[w] = 1; s.player.rounds = 6; s.player.weapon = w; if not g.player.driving: g.player.enter_car()
