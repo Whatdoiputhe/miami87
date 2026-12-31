@@ -93,6 +93,7 @@ func _doors(part: int) -> void:
 		for w: Array in ways:
 			n += 1; var to: Vector3 = w[1] - w[0]; to.y = 0; var got := false
 			for go in 6:  # somebody may be coming out: try again
+				if g.hud.busy(): g.hud._take(0); await frames(60); g.hud.close()  # an officer wants a word
 				await put(w[0], atan2(-to.x, -to.z)); Input.action_press("run"); await press("forward", int(maxf(0, to.length() - 1.0) / 4.6 * 30.0)); Input.action_release("run"); await press("forward", 48)
 				got = g.sim.map.building_at(p.position) == b.id or Vector2(p.position.x - w[1].x, p.position.z - w[1].z).dot(Vector2(to.x, to.z).normalized()) > .2
 				if got: break
