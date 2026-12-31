@@ -5,7 +5,6 @@ extends RefCounted
 
 const TICK := 1.0 / 30.0
 const SCALE := 20.0        ## game seconds per real second
-const RESIDENTS := 260
 const STREAMS := ["people", "weather", "police", "traffic", "witness", "case", "media", "world"]
 
 signal event(kind: String, pos: Vector3, data: Dictionary)
@@ -13,7 +12,7 @@ signal event(kind: String, pos: Vector3, data: Dictionary)
 var seed_value := 87
 var clock := SimClock.new()
 var weather := Weather.new()
-var map := CityMap.new()
+var map := CityMap.shared()
 var people: Array[Npc] = []
 var police := Police.new()
 var cases := CaseFile.new()
@@ -43,7 +42,7 @@ func _init(seed_ := 87) -> void:
 	player.job_b = map.named("Night Owl Mart").id
 	player.pos = home_pos(-1)
 	player.car_pos = Vector3(-15.2, 0, 72.0)
-	people = Population.generate(map, rng.people, RESIDENTS, {"home": player.home, "unit": player.unit})
+	people = Population.generate(map, rng.people, 0, {"home": player.home, "unit": player.unit})
 	for n in people:
 		n.knows_player = n.home == player.home or n.work == player.job_b
 	map.warm()
@@ -51,9 +50,10 @@ func _init(seed_ := 87) -> void:
 	traffic.setup()
 	weather.step(clock, rng.weather, 0.0)
 	for n in people: _settle(n)
-	for i in 60: traffic.spawn(rng.traffic, rng.traffic.randi() % traffic.lanes.size(), rng.traffic.randf_range(5, 60))
-	traffic.cars.resize(mini(traffic.cars.size(), 24))
-	for l in traffic.lanes: l.cars = l.cars.filter(func(c: Dictionary) -> bool: return c in traffic.cars)
+	traffic.centre = player.pos
+	for i in 200:
+		var k: int = rng.traffic.randi() % traffic.lanes.size(); var l: Dictionary = traffic.lanes[k]; var at: float = rng.traffic.randf_range(5, maxf(6.0, l.len - 12.0))
+		if l.a.lerp(l.b, at / l.len).distance_to(player.pos) < 280.0 and traffic.cars.size() < 24: traffic.spawn(rng.traffic, k, at)
 	_density()
 
 func emit(kind: String, pos: Vector3, data: Dictionary) -> void:
@@ -68,7 +68,7 @@ func emit(kind: String, pos: Vector3, data: Dictionary) -> void:
 func home_pos(who: int) -> Vector3:
 	var b: int = player.home if who < 0 else people[who].home
 	var u: int = player.unit if who < 0 else people[who].unit
-	if b < 0: return Vector3(CityMap.alley_x(who % 2), 0, 40.0 + who % 280)
+	if b < 0: return _alley(who)
 	var bd := map.buildings[b]
 	if u >= 0:
 		for i in (range(bd.plan.spots.size() - 1, -1, -1) if who < 0 else range(bd.plan.spots.size())): if bd.plan.spots[i].t == "home%d" % u: return map.spot_pos(bd, i)
@@ -77,14 +77,19 @@ func home_pos(who: int) -> Vector3:
 func is_open(b: Dictionary) -> bool:
 	var h := clock.hour()
 	match b.kind:
-		"mart", "hotel", "apts", "police", "clinic": return true
+		"mart", "hotel", "apts", "police", "clinic", "gas", "depot": return true
+		"church": return h >= 8.0 and h < 20.0
+		"bank": return h >= 9.0 and h < 16.0 and not clock.is_weekend() and clock.holiday() == ""
+		"garage": return h >= 8.0 and h < 18.0 and clock.weekday() != 0
+		"warehouse": return h >= 6.0 and h < 17.0 and not clock.is_weekend()
+		"gym": return h >= 7.0 and h < 22.0
 		"diner": return h >= 6.0 or h < 1.0
 		"cafe": return h >= 7.0 and h < 22.5
 		"bar": return h >= 15.0 or h < 3.5
 		"club": return h >= 20.0 or h < 4.5
 		"laundry": return h >= 6.0 and h < 23.0
 		"office": return h >= 8.0 and h < 18.0 and not clock.is_weekend()
-	return h >= 9.0 and h < 20.0 and clock.holiday() == ""
+	return h >= 9.0 and h < 19.3 and clock.holiday() == ""
 
 func lit(b: int) -> bool:
 	return is_open(map.buildings[b])
@@ -111,7 +116,13 @@ func tick() -> void:
 	var gs := TICK * SCALE
 	clock.seconds += gs
 	weather.step(clock, rng.weather, gs)
-	for i in range(ticks % 3, people.size(), 3): _person(people[i], TICK * 3.0)
+	for i in range(ticks % 3, people.size(), 3):  # people streets away are thought about eight times less often
+		var n := people[i]
+		if n.far and n.alarm == "" and n.wounds.is_empty():
+			if (i / 3 + ticks / 3) % 8 == 0: _person(n, TICK * 24.0)
+		else: _person(n, TICK * 3.0)
+	if ticks % 15 == 0: _reach()
+	traffic.centre = player.pos
 	traffic.wet = weather.wetness
 	if ticks % 6 == 0: _road_users()
 	traffic.step(TICK, rng.traffic)
@@ -145,6 +156,13 @@ func skip(game_minutes: float, sleeping := false) -> void:
 	coarse = false
 	for n in people:
 		if n.alive and not n.gone and n.alarm == "": _settle(n)
+
+func _reach() -> void:
+	for n in people: n.far = n.pos.distance_squared_to(player.pos) > 170.0 * 170.0
+
+func _alley(who: int) -> Vector3:
+	var i := who % CityData.ALLEYS.size(); var l: Dictionary = CityData.ALLEYS[i]
+	return map.off_path(Vector3(l.x + (2.0 if who % 4 < 2 else -2.0), 0, l.z0 + 28.0 + fmod(who * 37.0, l.z1 - l.z0 - 50.0)))
 
 func _hourly() -> void:
 	var h := int(clock.unix() / 3600)
@@ -184,7 +202,7 @@ func _road_users() -> void:
 	if player_active and map.building_at(player.pos) < 0: o.append(player.pos)
 	if not player.inside_car: o.append(player.car_pos)
 	for n in people:
-		if n.place < 0 and not n.hidden and not n.gone and n.speed > .1:
+		if n.place < 0 and not n.far and not n.hidden and not n.gone and n.speed > .1:
 			for a in CityMap.AVENUES:
 				if absf(n.pos.x - a.x) < a.w * .5: o.append(n.pos)
 			for s in CityMap.STREETS:
@@ -195,7 +213,7 @@ func _road_users() -> void:
 ## --- everyday life ---
 func _choose(n: Npc) -> Dictionary:
 	if n.gone or n.in_custody: return {"act": "gone", "place": n.home, "types": [], "hours": 6.0}
-	var p := Population.plan(n, clock.hour(), clock.is_weekend() or clock.holiday() != "", rng.people, weather.rain < .15, n.fear)
+	var p := Population.plan(n, clock.hour(), clock.is_weekend() or clock.holiday() != "", rng.people, weather.rain < .15, n.fear, clock.weekday())
 	var act: String = p[0]
 	# Free time bends toward whatever is most lacking.
 	if act in ["home", "stroll", "shop"] and n.needs.hunger > .8: act = "eat"
@@ -204,30 +222,47 @@ func _choose(n: Npc) -> Dictionary:
 	match act:
 		"home", "sleep":
 			b = n.home
-			types = ["bed%d" % n.unit] if act == "sleep" and n.unit >= 0 else ["home%d" % n.unit] if n.unit >= 0 else ["upstairs"]
+			types = ["bed%d" % n.unit] if act == "sleep" and n.unit >= 0 else _around(n) if n.unit >= 0 else ["upstairs"]
 			if b < 0: act = "alley"
 		"lobby": b = n.home if n.home >= 0 and map.buildings[n.home].kind == "hotel" else _some(["hotel"], n); types = ["seat"]
 		"work":
 			b = n.work; types = ["work", "staff"]
-			if b < 0 or not is_open(map.buildings[b]): act = "stroll"; b = -1
+			if b < 0 or not is_open(map.buildings[b]): act = "home"; b = n.home; types = ["home%d" % n.unit] if n.unit >= 0 else ["upstairs"]
 		"eat": b = _some(["diner", "cafe"], n); types = ["seat", "queue"]
 		"bar": b = _some(["bar"], n); types = ["seat", "wander"]
 		"club": b = _some(["club"], n); types = ["dance", "seat"]
-		"shop": b = _some(["mart", "thrift", "pharmacy", "hardware", "laundry", "records", "barber", "pawn"], n); types = ["browse", "queue", "seat"]
-		"records": b = _some(["records"], n); types = ["browse"]
-	if act in ["eat", "bar", "club", "shop", "records", "lobby"] and b < 0:
+		"shop": b = _some(["mart", "thrift", "pharmacy", "hardware", "laundry", "records", "barber", "pawn", "books", "electronics"], n); types = ["browse", "queue", "seat"]
+		"records": b = _some(["records", "books"], n); types = ["browse"]
+		"laundry": b = _some(["laundry"], n); types = ["seat", "browse"]
+		"church": b = _some(["church"], n); types = ["pew"]
+		"gym": b = _some(["gym"], n); types = ["browse", "seat"]
+		"visit":
+			for id: int in n.friends:
+				var f := people[id]
+				if b < 0 and f.household != n.household and f.alive and not f.gone and f.unit >= 0 and f.act == "home" and f.place == f.home and f.pos.distance_to(n.pos) < 260.0: b = f.home; types = ["home%d" % f.unit]
+			if b < 0: act = "stroll" if clock.hour() < 21.0 and weather.rain < .15 else "home"
+			if act == "home": b = n.home; types = ["home%d" % n.unit] if n.unit >= 0 else ["upstairs"]
+	if act in ["eat", "bar", "club", "shop", "records", "lobby", "laundry", "church", "gym"] and b < 0:
 		act = "stroll" if weather.rain < .15 else "home"
 		if act == "home": b = n.home; types = ["home%d" % n.unit] if n.unit >= 0 else ["upstairs"]
 	if act == "eat": n.needs.hunger = 0.0
 	n.needs.hunger = minf(1.0, n.needs.hunger + .1 * p[1])
 	return {"act": act, "place": b, "types": types, "hours": p[1]}
 
+## At home people move between rooms: mostly sitting, cooking or eating, now and then the bathroom, the phone or the yard.
+func _around(n: Npc) -> Array:
+	var r: float = rng.people.randf(); var h := "home%d" % n.unit
+	if r < .08: return ["bath%d" % n.unit, h]
+	if r < .14: return ["call%d" % n.unit, h]
+	if r < .22 and clock.daylight() > .3: return ["court", "shared", h]
+	return [h]
+
 func _some(kinds: Array, n: Npc) -> int:
 	var best := -1; var score := -1e9
 	for k: String in kinds:
 		for b: int in map.by_kind.get(k, []):
 			if not is_open(map.buildings[b]): continue
-			var s: float = rng.people.randf() * 120.0 - n.pos.distance_to(map.buildings[b].door) * .5
+			var s: float = rng.people.randf() * 120.0 - n.pos.distance_to(map.buildings[b].door) * .7
 			if s > score: score = s; best = b
 	return best
 
@@ -262,22 +297,38 @@ func _target(n: Npc, c: Dictionary) -> Vector3:
 		return map.spot_pos(map.buildings[c.place], s)
 	n.set_meta("aim", [-1, -1])
 	match c.act:
+		"beach" when CityMap.mainland(n.pos) and rng.people.randf() < .8: return Vector3(-661.0 + r.randf_range(-9, 9), 0, r.randf_range(-120, 220))
+		"domino" when n.pos.x < -800.0 and n.pos.z > 100.0: var d: Dictionary = map.domino[n.id % map.domino.size()]; var q := (n.id / 5) % 4; n.set_meta("seat", [d.pos, q]); return d.pos + Vector3(0, 0, .95).rotated(Vector3.UP, q * PI * .5)
 		"beach": return map.beach_spots[r.randi() % map.beach_spots.size()] + Vector3(r.randf_range(-2, 2), 0, r.randf_range(-2, 2))
-		"bench": return map.benches[r.randi() % map.benches.size()].pos + Vector3(0, 0, r.randf_range(-.5, .5))
-		"alley": return Vector3(CityMap.alley_x(n.id % 2) + (2.0 if n.id % 4 < 2 else -2.0), 0, 28.0 + (n.id * 37) % 280)
+		"bench": return _bench(n, r).pos + Vector3(0, 0, r.randf_range(-.5, .5))
+		"alley": return _alley(n.id)
 	n.until = clock.seconds + 1200.0
-	return _on_walk(r)
+	return _on_walk(r, n.pos)
 
-func _on_walk(r: RandomNumberGenerator) -> Vector3:
-	var a: Dictionary = CityMap.AVENUES[r.randi() % 3]
-	return Vector3(a.x + (1 if r.randf() < .5 else -1) * (a.w * .5 + CityMap.WALK * .5 + r.randf_range(-.8, .8)), 0, r.randf_range(6, 324))
+func _bench(n: Npc, r: RandomNumberGenerator) -> Dictionary:
+	var best: Dictionary = map.benches[0]; var bd := 1e9
+	for b: Dictionary in map.benches:
+		var d: float = b.pos.distance_to(n.pos) + r.randf() * 160.0
+		if d < bd: bd = d; best = b
+	return best
+
+## A point on a sidewalk within a few blocks.
+func _on_walk(r: RandomNumberGenerator, near: Vector3) -> Vector3:
+	for go in 8:
+		var p := near + Vector3(r.randf_range(-150, 150), 0, r.randf_range(-150, 150)); var on := CityMap.on_road(p)
+		if on.d > 60.0 or CityMap.in_water(on.pos.x, on.pos.z, 3.0): continue
+		var s: Dictionary = on.span; var e := 1.0 if r.randf() < .5 else -1.0; var half: float = CityMap.STREET_W * .5
+		if s.axis == 0: half = CityMap.ave(s.name).w * .5
+		var q: Vector3 = on.pos + (Vector3(e, 0, 0) if s.axis == 0 else Vector3(0, 0, e)) * (half + CityMap.WALK * .5 + r.randf_range(-.8, .8))
+		if q.x > CityMap.WEST + 6.0 and q.z > (CityMap.NORTH + 8.0 if q.x < -600.0 else -14.0) and q.z < (CityMap.SOUTH - 8.0 if q.x < -600.0 else 344.0) and CityMap.kind_at(q.x, q.z) in ["walk", "span"]: return q
+	var g := map.graph.get_point_position(map.graph.get_closest_point(Vector2(near.x, near.z))); return Vector3(g.x, 0, g.y)
 
 ## Put someone where their schedule says they are, without a journey.
 func _settle(n: Npc) -> void:
 	_release(n)
 	var c := _choose(n)
 	n.pos = _target(n, c)
-	n.path.clear(); n.speed = 0.0
+	n.path.clear(); n.speed = 0.0; n.ride = {}
 	_arrive(n)
 
 func _arrive(n: Npc) -> void:
@@ -290,19 +341,41 @@ func _arrive(n: Npc) -> void:
 		var b := map.buildings[n.place]; var s: Dictionary = b.plan.spots[n.spot]
 		n.heading = CityMap.heading(b, s.f)
 		if s.t in ["upstairs", "staff"]: n.hidden = true
+		elif s.has("p"): n.pose = s.p if s.p != "lie" or n.act == "sleep" else "sit"
 		elif s.t.begins_with("bed"): n.pose = "lie"
+		elif s.t == "pew": n.pose = "sit"
 		elif s.t == "seat": n.pose = "eat" if n.act == "eat" and n.id % 2 == 0 else "sit"
 		elif s.t.begins_with("home"): n.pose = "sit" if n.id % 2 == 0 and n.spot % 3 == 1 else ""
 		elif s.t == "work": n.pose = "work" if n.id % 2 == 0 else ""
 	else:
 		n.place = map.building_at(n.pos)
-		if n.act == "bench": n.pose = "sit"; n.heading = -PI * .5
+		if n.act == "bench": n.pose = "sit"; n.heading = _bench_heading(n.pos)
+		elif n.act == "domino" and n.has_meta("seat"): n.pose = "sit"; var d: Vector3 = n.get_meta("seat")[0] - n.pos; n.heading = atan2(-d.x, -d.z); n.remove_meta("seat")
 		elif n.act == "alley": n.pose = "sit"
 		elif n.act == "beach": n.pose = "lie" if n.id % 3 == 0 and clock.daylight() > .4 else ""; n.heading = -PI * .5
 		elif n.id % 3 == 0: n.pose = "smoke"
 
+func _bench_heading(p: Vector3) -> float:
+	for b: Dictionary in map.benches: if b.pos.distance_squared_to(p) < 1.0: return b.f
+	return -PI * .5
+
+## Beyond a few blocks nobody walks: out to the curb, into a car or a bus, and out again at the other end.
 func _go(n: Npc, to: Vector3, speed: float) -> void:
+	n.ride = {}
+	if n.alarm == "" and (n.pos.distance_to(to) > 300.0 or CityMap.mainland(n.pos) != CityMap.mainland(to)):
+		var b := map.building_at(n.pos); var curb: Vector3 = n.pos if b < 0 else map.way_in(map.buildings[b], n.pos).outside
+		n.ride = {"to": to, "until": 0.0, "speed": speed}
+		if b >= 0: to = curb
+		else: to = _on_walk(rng.people, n.pos) if CityMap.kind_at(n.pos.x, n.pos.z) != "walk" else n.pos
 	n.path = map.route(n.pos, to); n.path_i = 0; n.speed = speed; n.pose = ""; n.hidden = false
+
+func _ride(n: Npc) -> void:
+	if n.ride.until <= 0.0:
+		n.hidden = true; n.place = -2; n.speed = 0.0; n.ride.until = clock.seconds + n.pos.distance_to(n.ride.to) / 11.0 * SCALE + 240.0
+	elif clock.seconds > n.ride.until:
+		var to: Vector3 = n.ride.to; var b := map.building_at(to); var speed: float = n.ride.speed; n.ride = {}; n.hidden = false
+		n.pos = to if b < 0 else map.way_in(map.buildings[b], to).outside
+		n.place = -1; _go(n, to, speed)
 
 func gait_speed(n: Npc) -> float:
 	return (1.42 if n.age < 60 else .98) * (1.0 + (n.bold - .5) * .25) * (1.12 if weather.rain > .2 else 1.0)
@@ -315,6 +388,7 @@ func _person(n: Npc, dt: float) -> void:
 	n.stagger = maxf(0.0, n.stagger - dt)
 	if n.alarm != "": _alarmed(n, dt)
 	elif n.in_custody: return
+	elif not n.ride.is_empty() and n.path_i >= n.path.size(): _ride(n)
 	elif n.path_i >= n.path.size() and clock.seconds > n.until:
 		_release(n)
 		var c := _choose(n)
@@ -340,11 +414,18 @@ func _walk(n: Npc, dt: float) -> void:
 		if d <= left: n.pos = g; left -= d; n.path_i += 1
 		else: n.pos += to / d * left; left = 0.0
 	if n.path_i >= n.path.size():
+		if not n.ride.is_empty() and n.alarm == "": return
 		if n.alarm == "": _arrive(n)
 		else: n.speed = 0.0; n.place = map.building_at(n.pos)
 	else: n.place = -2 if n.hidden else map.building_at(n.pos) if ticks % 9 < 3 else n.place
 
 func _at_curb(n: Npc, to: Vector3) -> bool:
+	if n.far: return false
+	for s in CityMap.STREETS:
+		var dz: float = n.pos.z - s.z
+		if n.pos.x > s.x0 - 30.0 and n.pos.x < s.x1 and absf(dz) < CityMap.STREET_W * .5 + 1.9 and absf(dz) > CityMap.STREET_W * .5 and to.z * dz < -1.0:
+			for c: Dictionary in traffic.cars:
+				if absf(c.pos.z - s.z) < CityMap.STREET_W * .5 and c.v > 1.0 and absf(c.pos.x - n.pos.x) < 20.0 and (n.pos.x - c.pos.x) * -sin(c.heading) > -2.0: return true
 	for a in CityMap.AVENUES:
 		var dx: float = n.pos.x - a.x
 		if absf(dx) < a.w * .5 + 1.9 and absf(dx) > a.w * .5 and to.x * dx < -1.0:
@@ -470,7 +551,7 @@ func frighten(n: Npc, pos: Vector3, severity: float, call_kind: String, armed: b
 func _away(n: Npc, pos: Vector3) -> Vector3:
 	var best := n.pos; var s := -1e9
 	for i in 7:
-		var p := _on_walk(rng.witness)
+		var p := _on_walk(rng.witness, n.pos)
 		var v := p.distance_to(pos) - p.distance_to(n.pos) * .55
 		if v > s: s = v; best = p
 	return best
@@ -478,9 +559,10 @@ func _away(n: Npc, pos: Vector3) -> Vector3:
 func _shelter(n: Npc, pos: Vector3) -> Vector3:
 	var best := -1; var s := 1e9
 	for b in map.buildings:
-		if b.kind != "apts" and not is_open(b): continue
+		if b.rect.get_center().distance_squared_to(Vector2(n.pos.x, n.pos.z)) > 160000.0 or b.kind != "apts" and not is_open(b): continue
 		var d: float = b.door.distance_to(n.pos) + maxf(0.0, 25.0 - b.door.distance_to(pos)) * 3.0
 		if d < s: s = d; best = b.id
+	if best < 0: return _away(n, pos)
 	return CityMap.local(map.buildings[best], map.buildings[best].plan.door, 2.0)
 
 func _start_call(n: Npc, kind: String, pos: Vector3) -> void:

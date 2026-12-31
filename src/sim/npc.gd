@@ -1,6 +1,6 @@
 class_name Npc
 extends RefCounted
-## One resident of South Beach. All adults; "minor" exists only so the damage guard can be tested.
+## One resident of the city. All adults; "minor" exists only so the damage guard can be tested.
 
 var id := 0
 var name := ""
@@ -11,6 +11,12 @@ var job := ""            ## archetype
 var lang := "en"
 var home := -1; var unit := -1; var work := -1
 var household := -1
+var tie := ""            ## what they are to the others behind that door: spouse, parent, child, roommate
+var taste := ""          ## kind of household: see Homes.TASTE
+var week := {}           ## weekday (0 Sunday) -> [start hour, length] of that day's shift
+var devout := .4
+var far := false         ## out of the player's reach: thought about less often
+var ride := {}           ## {to, until}: in a car or on a bus
 var friends: Array = []
 var bold := .5; var empathy := .5; var suspicion := .5; var social := .5; var civic := .5
 var attrs := {}          ## what witnesses would see: see Senses.ATTRS

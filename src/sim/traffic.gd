@@ -11,43 +11,38 @@ var time := 0.0
 var wet := 0.0
 var target := 26
 var obstacles: Array = []   ## positions of people and cars standing in the road
-var entries: Array = []
 var next_id := 0
+var at_node := {}          ## connectors through each junction
+var into := {}             ## lanes arriving at each junction
+var centre := Vector3.ZERO ## cars only exist around here: far streets are empty until somebody looks
+const NEAR := 150.0
+const FAR := 330.0
 var worst_wait := 0.0
 const TYPES := ["sedan", "sedan", "wagon", "coupe", "pickup", "taxi", "van", "compact"]
 
 func setup() -> void:
 	var by_from := {}
-	var add := func(a: Vector3, b: Vector3, from: int, to: int, axis: int, dir: int, v: float) -> int:
+	var add := func(a: Vector3, b: Vector3, from: int, to: int, axis: int, dir: int, v: float, outer: bool) -> int:
 		var id := lanes.size()
-		lanes.append({"a": a, "b": b, "len": a.distance_to(b), "node": to, "from": from, "axis": axis, "dir": dir, "speed": v, "sib": -1, "next": [], "cars": []})
-		if from >= 0:
-			if not by_from.has(from): by_from[from] = []
-			by_from[from].append(id)
-		else: entries.append(id)
+		lanes.append({"a": a, "b": b, "len": a.distance_to(b), "node": to, "from": from, "axis": axis, "dir": dir, "speed": v, "sib": -1, "next": [], "cars": [], "outer": outer})
+		if from >= 0: by_from.get_or_add(from, []).append(id)
+		if to >= 0: into.get_or_add(to, []).append(id)
 		return id
-	var stop_s := 4.5 + 4.6
-	for a in 3:
-		var av: Dictionary = CityMap.AVENUES[a]
-		for lane: int in av.lanes:
-			var off := 1.9 + lane * 3.3
-			for i in 5:  # gaps between streets, including both map edges
-				var z0: float = CityMap.NORTH - 24.0 if i == 0 else CityMap.STREETS[i - 1].z + stop_s
-				var z1: float = CityMap.SOUTH + 24.0 if i == 4 else CityMap.STREETS[i].z - stop_s
-				add.call(Vector3(av.x - off, 0, z0), Vector3(av.x - off, 0, z1), -1 if i == 0 else a * 4 + i - 1, -1 if i == 4 else a * 4 + i, 0, 1, av.speed)
-				add.call(Vector3(av.x + off, 0, z1), Vector3(av.x + off, 0, z0), -1 if i == 4 else a * 4 + i, -1 if i == 0 else a * 4 + i - 1, 0, -1, av.speed)
-	for s in 4:
-		var z: float = CityMap.STREETS[s].z
-		for i in 3:
-			var x0: float = CityMap.WEST - 20.0 if i == 0 else CityMap.AVENUES[i - 1].x + CityMap.AVENUES[i - 1].w * .5 + 4.6
-			var x1: float = CityMap.AVENUES[i].x - CityMap.AVENUES[i].w * .5 - 4.6
-			add.call(Vector3(x0, 0, z + 2.2), Vector3(x1, 0, z + 2.2), -1 if i == 0 else (i - 1) * 4 + s, i * 4 + s, 1, 1, 9.0)
-			add.call(Vector3(x1, 0, z - 2.2), Vector3(x0, 0, z - 2.2), i * 4 + s, -1 if i == 0 else (i - 1) * 4 + s, 1, -1, 9.0)
+	var r := CityMap.roads()
+	for s: Dictionary in r.spans:
+		if s.axis == 0:
+			var stop := CityMap.STREET_W * .5 + 4.6; var z0: float = s.p + (stop if s.from >= 0 else 0.0); var z1: float = s.q - (stop if s.to >= 0 else 0.0); var pair := [[], []]
+			for lane: int in s.lanes:
+				var off := 1.9 + lane * 3.3
+				pair[0].append(add.call(Vector3(s.line - off, 0, z0), Vector3(s.line - off, 0, z1), s.from, s.to, 0, 1, s.speed, lane == 1))
+				pair[1].append(add.call(Vector3(s.line + off, 0, z1), Vector3(s.line + off, 0, z0), s.to, s.from, 0, -1, s.speed, lane == 1))
+			if s.lanes == 2: for q: Array in pair: lanes[q[0]].sib = q[1]; lanes[q[1]].sib = q[0]
+		else:
+			var x0: float = s.p + (r.nodes[s.from].w * .5 + 4.6 if s.from >= 0 else 0.0); var x1: float = s.q - r.nodes[s.to].w * .5 - 4.6
+			add.call(Vector3(x0, 0, s.line + 2.2), Vector3(x1, 0, s.line + 2.2), s.from, s.to, 1, 1, s.speed, false)
+			add.call(Vector3(x1, 0, s.line - 2.2), Vector3(x0, 0, s.line - 2.2), s.to, s.from, 1, -1, s.speed, false)
 	for i in lanes.size():
 		var l: Dictionary = lanes[i]
-		for j in lanes.size():
-			var m: Dictionary = lanes[j]
-			if i != j and l.axis == m.axis and l.dir == m.dir and l.from == m.from and l.node == m.node and absf(l.a.x - m.a.x) + absf(l.a.z - m.a.z) < 4.0: l.sib = j
 		if l.node < 0: continue
 		for j: int in by_from[l.node]:
 			var m: Dictionary = lanes[j]
@@ -58,17 +53,13 @@ func setup() -> void:
 			if dot < .5: kind = "right" if d0.cross(d1).y < 0.0 else "left"
 			var lateral: Vector3 = m.a - l.b
 			if kind == "straight" and absf(lateral.dot(Vector3(d0.z, 0, -d0.x))) > 1.0: continue
-			if l.sib >= 0:  # inner lane turns left, outer lane turns right
-				var outer: bool = absf(l.a.x - CityMap.AVENUES[l.node / 4].x) > 3.5
-				if (kind == "left" and outer) or (kind == "right" and not outer): continue
-			if kind != "straight" and m.sib >= 0:
-				var m_outer: bool = absf(m.a.x - CityMap.AVENUES[l.node / 4].x) > 3.5
-				if (kind == "left") == m_outer: continue
+			if l.sib >= 0 and ((kind == "left" and l.outer) or (kind == "right" and not l.outer)): continue  # inner lane turns left, outer lane right
+			if kind != "straight" and m.sib >= 0 and (kind == "left") == m.outer: continue
 			var mid: Vector3 = l.b + d0 * absf(lateral.dot(d0)) if kind != "straight" else (l.b + m.a) * .5
 			var length := 0.0; var prev: Vector3 = l.b
 			for t in 10:
 				var q := _bez(l.b, mid, m.a, (t + 1) / 10.0); length += prev.distance_to(q); prev = q
-			l.next.append(links.size())
+			l.next.append(links.size()); at_node.get_or_add(l.node, []).append(links.size())
 			links.append({"p0": l.b, "p1": mid, "p2": m.a, "len": length, "to": j, "kind": kind, "node": l.node, "from": i, "cars": []})
 
 static func _bez(a: Vector3, b: Vector3, c: Vector3, t: float) -> Vector3:
@@ -76,7 +67,7 @@ static func _bez(a: Vector3, b: Vector3, c: Vector3, t: float) -> Vector3:
 
 func green(node: int, axis: int) -> int:
 	## 2 green, 1 yellow, 0 red
-	var t := fposmod(time + (node % 4) * 9.0 + (node / 4) * 5.0, CYCLE)
+	var t := fposmod(time + (node % 5) * 8.0 + (node / 5) * 5.0, CYCLE)
 	if axis == 0: return 2 if t < 17.0 else 1 if t < 20.0 else 0
 	return 2 if t >= 21.5 and t < 33.0 else 1 if t >= 33.0 and t < 36.0 else 0
 
@@ -99,7 +90,11 @@ func place(c: Dictionary) -> void:
 		c.heading = lerp_angle(c.heading, atan2(-d.x, -d.z), .4)
 
 func spawn(rng: RandomNumberGenerator, lane := -1, s := 0.0, drunk_odds := 0.0) -> bool:
-	if lane < 0: lane = entries[rng.randi() % entries.size()]
+	if lane < 0:  # out of sight, but close enough to come by
+		for go in 12:
+			var i := rng.randi() % lanes.size(); var q: Dictionary = lanes[i]; var at := rng.randf_range(4.0, maxf(5.0, q.len - 16.0)); var d := centre.distance_to(q.a.lerp(q.b, at / q.len))
+			if d > NEAR and d < FAR - 40.0: lane = i; s = at; break
+		if lane < 0: return false
 	var l: Dictionary = lanes[lane]
 	for o: Dictionary in l.cars: if absf(o.s - s) < 11.0: return false
 	var mood: String = ["normal", "normal", "normal", "aggressive", "timid", "elderly"][rng.randi() % 6]
@@ -129,23 +124,25 @@ func may_enter(c: Dictionary) -> bool:
 	var to: Dictionary = lanes[k.to]
 	if not to.cars.is_empty() and to.cars[-1].s < 8.0: return false
 	if k.cars.size() * 7.0 + 7.0 > k.len + 7.0: return false
-	for j in links.size():  # cars already crossing our path
+	for j: int in at_node[k.node]:  # cars already crossing our path
 		var o: Dictionary = links[j]
-		if o.node != k.node or j == c.choice or o.from == c.lane or o.cars.is_empty(): continue
+		if j == c.choice or o.from == c.lane or o.cars.is_empty(): continue
 		if o.to == k.to: return false
 		if lanes[o.from].axis != l.axis: return false
 		if k.kind == "left" and lanes[o.from].dir != l.dir and o.kind != "left": return false
 		if o.kind == "left" and lanes[o.from].dir != l.dir and k.kind != "left": return false
 	if g == 0:
 		if k.kind != "right" or c.v > 1.2 or c.wait < 1.5: return false
-		for m: Dictionary in lanes:  # right on red, after stopping, into a real gap
-			if m.node == k.node and m.axis != l.axis:
+		for i: int in into[k.node]:  # right on red, after stopping, into a real gap
+			var m: Dictionary = lanes[i]
+			if m.axis != l.axis:
 				for o: Dictionary in m.cars: if m.len - o.s < 30.0 and o.v > 1.0: return false
 		return true
 	if g == 1 and l.len - c.s > c.v * c.v / 5.0 + .5: return false
 	if k.kind == "left":
-		for m: Dictionary in lanes:
-			if m.node == k.node and m.axis == l.axis and m.dir != l.dir:
+		for i: int in into[k.node]:
+			var m: Dictionary = lanes[i]
+			if m.axis == l.axis and m.dir != l.dir:
 				for o: Dictionary in m.cars:
 					var away: float = m.len - o.s
 					if o.choice >= 0 and links[o.choice].kind != "left" and away < maxf(9.0, o.v * 3.6) and (o.v > .5 or g == 2 and away < 3.0 and o.wait < 1.0): return false
@@ -178,6 +175,7 @@ func step(dt: float, rng: RandomNumberGenerator) -> void:
 			var f := r.dot(fwd)
 			if f > 0.0 and f < 26.0 and absf(r.x * fwd.z - r.z * fwd.x) < 1.7 and f - 3.4 < gap: gap = f - 3.4; dv = c.v
 		var acc := clampf(idm(c.v, speed_limit, gap, dv, c.headway), -7.8 * grip, 2.0)
+		if c.link < 0 and c.pos.distance_squared_to(centre) > FAR * FAR: seg.cars.erase(c); cars.erase(c); continue
 		if c.mood == "drunk": acc += sin(time * .9 + c.id) * .5
 		c.brake = acc < -.6
 		c.v = maxf(0.0, c.v + acc * dt)

@@ -13,9 +13,14 @@ const TOPS := ["e6e0d0", "24242a", "8e2f2c", "3f6585", "4a6b4c", "d2b45c", "6a4a
 const TOPS2 := ["7fa3b0", "7a2f3a", "e0d2b0", "d9d2c0", "d9c28a", "a85a3a", "c8a878", "4a4a58"]
 const BOTTOMS := ["34343c", "4a5a78", "8f8468", "5c4a3a", "c3b696", "2a3548"]
 const BLOOD := {"O+": .38, "A+": .34, "B+": .09, "O-": .07, "A-": .06, "AB+": .03, "B-": .02, "AB-": .01}
-## archetype -> [weight, workplace kinds, min age, max age]
-const JOBS := {"retiree": [30, [], 63, 84], "office": [10, ["office"], 24, 58], "clerk": [14, ["mart", "thrift", "pawn", "hardware", "pharmacy", "records", "laundry", "barber"], 20, 62], "cook": [9, ["diner", "cafe"], 21, 60],
-	"hotel": [13, ["hotel"], 21, 61], "bartender": [5, ["bar", "club"], 22, 50], "nurse": [4, ["clinic"], 25, 57], "labor": [9, [], 20, 55], "nightlife": [8, [], 21, 38], "student": [5, [], 19, 25], "tourist": [10, [], 22, 66], "homeless": [3, [], 30, 65]}
+## Who is behind the counter: archetype, then shifts as [start hour, hours]. One person each, two for the busy ones.
+const STAFF := {"mart": ["clerk", [7, 8], [15, 8]], "diner": ["cook", [6, 8], [17, 8], [11, 8]], "cafe": ["cook", [7, 8], [14, 8.5]], "bar": ["bartender", [15, 7], [20, 7.5]], "club": ["bartender", [20, 8.5], [20, 8.5]], "hotel": ["hotel", [7, 8], [15, 8], [23, 8]],
+	"clinic": ["nurse", [7, 8], [15, 8], [23, 8], [8, 9]], "laundry": ["clerk", [9, 9]], "barber": ["clerk", [9, 9.5]], "thrift": ["clerk", [9.5, 10]], "pawn": ["clerk", [9, 10.5]], "hardware": ["clerk", [8.8, 10]], "pharmacy": ["clerk", [9, 10.5]], "records": ["clerk", [10, 10]], "electronics": ["clerk", [9.5, 10]],
+	"books": ["clerk", [9.5, 10]], "bank": ["office", [8.7, 8], [8.8, 8], [9, 8]], "depot": ["clerk", [6, 8], [14, 8], [22, 8]], "church": ["pastor", [9, 9]], "garage": ["mechanic", [8, 9], [8.2, 9]], "warehouse": ["labor", [6, 10], [6, 10], [7, 9.5]], "gym": ["trainer", [8, 9], [13, 9]], "gas": ["clerk", [6, 8], [14, 8], [22, 8]],
+	"office": ["office", [8.5, 9], [8.7, 9], [9, 8.6]], "police": ["office", [8, 9]]}
+const BANDS := {"old": [62, 84], "worker": [24, 58], "young": [20, 30], "family": [28, 56], "poor": [24, 62], "rich": [38, 72], "night": [21, 38], "artist": [22, 48]}
+## Work found outside the neighborhood, by kind of household.
+const ELSEWHERE := {"worker": ["labor", "labor", "office"], "young": ["student", "nightlife", "labor"], "family": ["office", "labor"], "poor": ["labor", "idle", "idle"], "rich": ["office", "office", "idle"], "night": ["nightlife"], "artist": ["artist", "nightlife"], "old": ["retiree"]}
 
 static func pick(rng: RandomNumberGenerator, w: Dictionary) -> Variant:
 	var total := 0.0
@@ -26,55 +31,88 @@ static func pick(rng: RandomNumberGenerator, w: Dictionary) -> Variant:
 		if r <= 0.0: return k
 	return w.keys()[0]
 
-static func generate(map: CityMap, rng: RandomNumberGenerator, count: int, reserved: Dictionary) -> Array[Npc]:
+static func person(rng: RandomNumberGenerator, id: int, age: int, sex: int, lang: String, last := "") -> Npc:
+	var n := Npc.new(); n.id = id; n.age = age; n.sex = sex; n.lang = lang
+	n.name = "%s %s" % [FIRST[lang][sex][rng.randi() % FIRST[lang][sex].size()], last if last != "" else LAST[lang][rng.randi() % LAST[lang].size()]]
+	for t: String in ["bold", "empathy", "suspicion", "social", "civic"]: n.set(t, clampf(rng.randfn(.5, .2), .02, .98))
+	n.shift = rng.randf_range(-.33, .33); n.blood_type = pick(rng, BLOOD); n.devout = clampf(rng.randfn(.62 if age > 60 else .4, .25), 0, 1)
+	return n
+
+## Who lives together behind one door.
+static func household(map: CityMap, rng: RandomNumberGenerator, b: int, u: Dictionary, out: Array[Npc]) -> void:
+	var area: String = map.buildings[b].area; var band: Array = BANDS.get(u.taste, [24, 60]); var beds: int = u.beds
+	var lang: String = pick(rng, {"Little Havana": {"en": .1, "es": .87, "ht": .03}, "Overtown": {"en": .78, "es": .08, "ht": .14}, "Downtown": {"en": .45, "es": .42, "ht": .13}}.get(area, {"en": .58, "es": .36, "ht": .06}))
+	var age := rng.randi_range(band[0], band[1]); var sex := rng.randi() % 2; var a := person(rng, out.size(), age, sex, lang); var group: Array[Npc] = [a]
+	if beds > 1 and rng.randf() < (.45 if u.taste in ["poor", "night"] else .72 if u.taste != "young" else .85):
+		var last: String = a.name.get_slice(" ", a.name.get_slice_count(" ") - 1)
+		if u.taste in ["young", "poor"]: group.append(person(rng, 0, clampi(age + rng.randi_range(-4, 4), 20, 62), rng.randi() % 2, lang)); a.tie = "roommate"; group[1].tie = "roommate"
+		else: group.append(person(rng, 0, clampi(age + rng.randi_range(-6, 6), 21, 84), 1 - sex, lang, last)); a.tie = "spouse"; group[1].tie = "spouse"
+		if beds > 2 and u.taste == "family" and rng.randf() < .7:
+			var grown := age > 44 and rng.randf() < .55; var c := person(rng, 0, rng.randi_range(19, 26) if grown else rng.randi_range(64, 82), rng.randi() % 2, lang, last); c.tie = "child" if grown else "parent"; group.append(c)
+	for n in group:
+		n.id = out.size(); n.home = b; n.unit = u.id; n.taste = u.taste; n.household = group[0].id; out.append(n)
+		for o in group: if o != n and not o.id in n.friends: n.friends.append(o.id)
+	for n in group: n.friends.clear(); for o in group: if o != n: n.friends.append(o.id)
+
+static func generate(map: CityMap, rng: RandomNumberGenerator, _count: int, reserved: Dictionary) -> Array[Npc]:
 	var out: Array[Npc] = []
-	var slots := []  # every ground-floor home first, then upstairs
-	for b: int in map.by_kind["apts"]:
-		for u in 6: if reserved.get("home") != b or reserved.get("unit") != u: slots.append([b, u])
-	for i in range(slots.size() - 1, 0, -1):
-		var j := rng.randi_range(0, i); var t: Array = slots[i]; slots[i] = slots[j]; slots[j] = t
-	var staff := {}
-	for i in count:
-		var n := Npc.new()
-		n.id = i
-		n.job = pick(rng, JOBS)
-		# Every business that opens must have someone behind the counter: fill those first.
-		if i < 44:
-			var need := _next_job(map, i)
-			n.job = need[0]; n.work = need[1]
-		var spec: Array = JOBS[n.job]
-		n.age = rng.randi_range(spec[2], spec[3])
-		n.sex = rng.randi_range(0, 1)
-		n.lang = pick(rng, {"en": .56, "es": .37, "ht": .07})
-		if n.job == "tourist": n.lang = "en"
-		n.name = "%s %s" % [FIRST[n.lang][n.sex][rng.randi() % FIRST[n.lang][n.sex].size()], LAST[n.lang][rng.randi() % LAST[n.lang].size()]]
-		for t: String in ["bold", "empathy", "suspicion", "social", "civic"]: n.set(t, clampf(rng.randfn(.5, .2), .02, .98))
-		n.shift = rng.randf_range(-.33, .33)
-		n.blood_type = pick(rng, BLOOD)
-		if n.job == "tourist" or (n.job == "retiree" and rng.randf() < .35):
-			var hs: Array = map.by_kind["hotel"]; n.home = hs[rng.randi() % hs.size()]
-		elif n.job != "homeless":
-			if not slots.is_empty():
-				var s: Array = slots.pop_back(); n.home = s[0]; n.unit = s[1]
-			else:
-				var hs: Array = map.by_kind["apts"]; n.home = hs[rng.randi() % hs.size()]
-		if n.work < 0 and not spec[1].is_empty():
-			var kinds: Array = spec[1]; var k: String = kinds[rng.randi() % kinds.size()]
-			n.work = map.by_kind[k][rng.randi() % map.by_kind[k].size()]
-		dress(n, rng)
-		out.append(n)
+	for b in map.buildings:
+		for u: Dictionary in b.plan.get("units", []):
+			if reserved.get("home") == b.id and reserved.get("unit") == u.id: continue
+			if rng.randf() < .07: continue  # for rent
+			household(map, rng, b.id, u, out)
+		if b.floors > 1 and b.kind == "apts" and b.style in ["walkup", "gallery", "court", "tower", "rooming"]:
+			for i in (4 if b.style == "tower" else 2): household(map, rng, b.id, {"id": -1, "taste": "rich" if b.style == "tower" else ["old", "worker", "young"][rng.randi() % 3], "beds": 2}, out)
+		if b.kind == "hotel":
+			for i in (5 if b.area == "South Beach" else 4):
+				var n := person(rng, out.size(), rng.randi_range(22, 66), rng.randi() % 2, pick(rng, {"en": .7, "es": .3})); n.home = b.id; n.job = "tourist"; n.taste = "guest"
+				if i > 2: n.age = rng.randi_range(64, 84); n.job = "retiree"; n.taste = "old"
+				out.append(n)
+	for i in 16:
+		var n := person(rng, out.size(), rng.randi_range(30, 65), 0 if rng.randf() < .75 else 1, pick(rng, {"en": .7, "es": .2, "ht": .1})); n.job = "homeless"; n.taste = "street"; out.append(n)
+	# Jobs go to whoever lives near them, as they usually do.
+	var posts := []
+	for b in map.buildings:
+		var st: Array = STAFF.get(b.kind, [])
+		if st.is_empty(): continue
+		var closed := [0, 6] if b.kind in ["office", "bank", "warehouse"] else [0] if b.kind == "garage" else []; var spare := []
+		for i in range(1, st.size()):  # five days each; whoever fills in takes the other two
+			var week := {}; var off: Array = closed + ([] if closed.size() > 1 else [(b.id + i * 2) % 7] if closed.size() == 1 else [(b.id + i * 2) % 7, (b.id + i * 2 + 1) % 7])
+			for d in 7: if not d in off: week[d] = st[i]
+			for d: int in off: if not d in closed: spare.append([d, st[i]])
+			posts.append([b.id, st[0], week, i])
+		while not spare.is_empty() and closed.is_empty() and b.kind not in ["police", "gym", "laundry"]:
+			var week := {}
+			for e: Array in spare.duplicate(): if not week.has(e[0]) and week.size() < 5: week[e[0]] = e[1]; spare.erase(e)
+			posts.append([b.id, st[0], week, 1 if b.kind in ["mart", "hotel", "diner", "clinic"] else 5])
+	posts.sort_custom(func(a: Array, z: Array) -> bool: return a[3] < z[3] if a[3] != z[3] else a[0] < z[0])
+	for p: Array in posts:
+		var best: Npc = null; var s := 1e9; var at: Vector3 = map.buildings[p[0]].door
+		for n in out:
+			if n.job != "" or n.age > 63 or n.home < 0: continue
+			var d: float = map.buildings[n.home].door.distance_to(at) + rng.randf() * 90.0
+			if n.taste == "rich": d += 0.0 if p[1] == "office" else 400.0
+			if (p[1] == "bartender") != (n.taste == "night"): d += 60.0
+			if d < s: s = d; best = n
+		if best == null or s > 700.0: continue
+		best.job = p[1]; best.work = p[0]; best.week = p[2]
 	for n in out:
+		if n.job == "":
+			if n.age > 63: n.job = "retiree"
+			else: var e: Array = ELSEWHERE.get(n.taste, ["labor"]); n.job = e[rng.randi() % e.size()]
+			if n.job == "student" and n.age > 27: n.job = "labor"
+		if n.work < 0 and n.job in ["office", "labor", "student"]: for d in range(1, 6): n.week[d] = {"office": [8.4, 9.1], "labor": [6.4, 10], "student": [8.2, 5.8]}[n.job]
+		dress(n, rng)
+	var near := {}  # neighbours and coworkers are who people know
+	for n in out:
+		near.get_or_add("h%d" % n.home, []).append(n.id)
+		if n.work >= 0: near.get_or_add("w%d" % n.work, []).append(n.id)
+	for n in out:
+		var pool: Array = near["h%d" % n.home] + near.get("w%d" % n.work, []) if n.home >= 0 else [rng.randi() % out.size()]
 		for k in rng.randi_range(1, 4):
-			var o := out[rng.randi() % count]
+			var o := out[pool[rng.randi() % pool.size()] if rng.randf() < .8 else rng.randi() % out.size()]
 			if o != n and not o.id in n.friends: n.friends.append(o.id); if not n.id in o.friends: o.friends.append(n.id)
 	return out
-
-static func _next_job(map: CityMap, i: int) -> Array:
-	var need := []
-	for b in map.buildings:
-		var j: String = {"mart": "clerk", "thrift": "clerk", "pawn": "clerk", "hardware": "clerk", "pharmacy": "clerk", "records": "clerk", "laundry": "clerk", "barber": "clerk", "diner": "cook", "cafe": "cook", "bar": "bartender", "club": "bartender", "hotel": "hotel", "clinic": "nurse"}.get(b.kind, "")
-		if j != "": need.append([j, b.id])
-	return need[i % need.size()]
 
 static func dress(n: Npc, rng: RandomNumberGenerator) -> void:
 	var old := n.age > 61
@@ -83,7 +121,9 @@ static func dress(n: Npc, rng: RandomNumberGenerator) -> void:
 		"office": bodies = [["m_suit"], ["f_blouse", "f_dress"]][n.sex]
 		"retiree": bodies = [["m_guayabera", "m_guayabera", "m_heavy"], ["f_dress", "f_heavy", "f_blouse"]][n.sex]
 		"tourist", "student": bodies = [["m_tank", "m_tee", "m_guayabera"], ["f_tank", "f_dress", "f_tee"]][n.sex]
-		"nightlife", "bartender": bodies = [["m_jacket", "m_suit", "m_guayabera"], ["f_dress", "f_jacket", "f_tank"]][n.sex]
+		"labor", "mechanic", "trainer", "idle": bodies = [["m_tee", "m_tee", "m_tank", "m_track"], ["f_tee", "f_tank", "f_blouse"]][n.sex]
+		"pastor": bodies = [["m_suit"], ["f_blouse"]][n.sex]
+		"nightlife", "bartender", "artist": bodies = [["m_jacket", "m_suit", "m_guayabera"], ["f_dress", "f_jacket", "f_tank"]][n.sex]
 	var body: String = bodies[rng.randi() % bodies.size()]
 	if rng.randf() < .16: body = ["m_heavy", "f_heavy"][n.sex]
 	var hair := 3 if old and rng.randf() < .8 else int(pick(rng, {0: .5, 1: .4, 2: .12, 3: .03}))
@@ -108,54 +148,44 @@ static func dress(n: Npc, rng: RandomNumberGenerator) -> void:
 static func height_bin(h: float) -> int:
 	return 0 if h < 1.57 else 1 if h < 1.68 else 2 if h < 1.79 else 3 if h < 1.88 else 4
 
-## What someone does at an hour: [activity, hours to spend].
-static func plan(n: Npc, hour: float, weekend: bool, rng: RandomNumberGenerator, outdoors_ok: bool, fear: float) -> Array:
-	var h := fposmod(hour + n.shift, 24.0)
-	var a := "home"; var d := 1.0
-	match n.job:
-		"retiree":
-			if h < 7 or h >= 21.5: a = "sleep"; d = 2
-			elif h < 8.5: a = "home"
-			elif h < 11: a = ["bench", "stroll", "eat"][rng.randi() % 3]; d = .9
-			elif h < 13: a = "eat"; d = .8
-			elif h < 16: a = "home"; d = 1.5
-			elif h < 20: a = ["bench", "stroll", "lobby", "shop"][rng.randi() % 4]; d = .8
-		"office":
-			if h < 7 or h >= 23.3: a = "sleep"; d = 2
-			elif h < 8.6: a = "home"
-			elif not weekend and h < 17.3: a = "eat" if h > 12 and h < 12.9 else "work"; d = .8
-			elif weekend and h < 18: a = ["beach", "shop", "stroll", "eat"][rng.randi() % 4]; d = 1.2
-			else: a = ["home", "eat", "bar"][rng.randi() % 3]; d = 1.2
-		"clerk", "cook", "hotel", "nurse":
-			var night := n.id % 3 == 0 and n.job != "clerk"
-			var s := 15.0 if night else 7.6
-			if h >= s and h < s + 8.6: a = "work"; d = 1.5
-			elif (h < 6.5) or (night and h < 9) or h >= 23.7: a = "sleep"; d = 1.5
-			else: a = ["home", "eat", "shop", "stroll", "home"][rng.randi() % 5]; d = 1.0
-		"bartender":
-			if h >= 18 or h < 3.4: a = "work"; d = 2
-			elif h < 12: a = "sleep"; d = 2
-			else: a = ["home", "eat", "beach"][rng.randi() % 3]
-		"labor":
-			if h < 5.6 or h >= 22.5: a = "sleep"; d = 1.5
-			elif not weekend and h < 16.5: a = "away"; d = 2
-			else: a = ["bar", "home", "eat", "stroll"][rng.randi() % 4]; d = 1.2
-		"nightlife":
-			if h < 3.2 or h >= 21.5: a = "club" if rng.randf() < .65 else "bar"; d = 1.6
-			elif h < 12: a = "sleep"; d = 2
-			else: a = ["beach", "home", "shop", "eat", "stroll"][rng.randi() % 5]
-		"student":
-			if h < 7.5 or (h > 1 and h < 7.5): a = "sleep"; d = 2
-			elif h < 14 and not weekend: a = "away"; d = 2
-			else: a = ["beach", "records", "eat", "home", "bar" if n.age >= 21 else "stroll"][rng.randi() % 5]
-		"tourist":
-			if h < 8 or (h >= 1 and h < 8): a = "sleep"; d = 2
-			elif h < 17: a = ["beach", "beach", "eat", "shop", "stroll"][rng.randi() % 5]; d = 1.3
-			else: a = ["stroll", "eat", "bar", "lobby", "club" if h > 21 else "stroll"][rng.randi() % 5]
-		"homeless":
-			a = "alley" if h < 7 or h > 22 else ["bench", "stroll", "alley", "beach"][rng.randi() % 4]; d = 1.5
-	# The city adapts: rain and fear keep people in.
-	if a in ["bench", "stroll", "beach"] and not outdoors_ok: a = "home"
-	var night_out := h > 21 or h < 5
-	if night_out and a in ["stroll", "bar", "club", "eat", "beach"] and rng.randf() < fear * (1.15 - n.bold): a = "home"
+## Hours left of the shift somebody is on, or 0.
+static func on_shift(n: Npc, hour: float, day: int) -> float:
+	for back in 2:
+		var w: Array = n.week.get(posmod(day - back, 7), [])
+		if w.is_empty(): continue
+		var since: float = hour + 24.0 * back - w[0]
+		if since >= 0.0 and since < w[1]: return w[1] - since
+	return 0.0
+
+## What someone does at an hour: [activity, hours to spend]. day is the weekday, 0 Sunday.
+static func plan(n: Npc, hour: float, weekend: bool, rng: RandomNumberGenerator, outdoors_ok: bool, fear: float, day := 1) -> Array:
+	var h := fposmod(hour + n.shift, 24.0); var a := "home"; var d := 1.0
+	var bed: float = {"retiree": 21.7, "nightlife": 3.6, "student": .8, "artist": 1.2, "tourist": .6, "homeless": 22.0, "idle": .2}.get(n.job, 23.2); var sleeps := 8.0
+	if n.week: # sleep fits around the shift
+		var w: Array = n.week.values()[0]
+		bed = fposmod(w[0] + w[1] + (1.2 if w[0] >= 18 else 3.0), 24.0) if w[0] >= 12 else fposmod(w[0] - 9.0, 24.0); sleeps = 7.6
+	var asleep := fposmod(h - bed, 24.0) < sleeps
+	var left := on_shift(n, hour, day)
+	if left > 0.0: return ["work" if n.work >= 0 else "away", maxf(.25, minf(left, 2.0))]
+	var o: Array
+	if n.job == "homeless": o = ["alley"] if h < 7 or h > 22 else ["bench", "stroll", "alley", "bench"]; d = 1.5; asleep = false
+	elif asleep: o = ["sleep"]; d = minf(2.0, sleeps - fposmod(h - bed, 24.0) + .2)
+	elif day == 0 and h > 9.0 and h < 12.4 and n.devout > .52: o = ["church"]; d = 1.6
+	elif h < 9.0: o = ["home", "home", "home", "home", "home", "eat", "stroll"]; d = .8
+	elif h > 11.8 and h < 13.4: o = ["eat", "home", "home"]; d = .8
+	elif h > 17.6 and h < 19.6: o = ["home", "home", "home", "eat"]; d = 1.3
+	else:
+		match n.job:
+			"retiree": o = ["bench", "stroll", "lobby", "shop", "home", "home", "visit", "domino"] if h < 20.0 else ["home", "home", "home", "stroll"]; d = 1.1
+			"tourist": o = ["beach", "beach", "eat", "shop", "stroll"] if h < 17 else ["stroll", "eat", "bar", "lobby", "club" if h > 21 else "stroll"]
+			"nightlife": o = ["club", "club", "bar", "visit"] if h >= 21.4 or h < 3.2 else ["beach", "home", "shop", "eat", "stroll", "gym"]; d = 1.5
+			"student", "artist": o = ["beach", "records", "home", "visit", "home", "laundry"] if h < 20 else ["home", "bar", "visit", "home", "club" if h > 21 else "stroll"]
+			"idle": o = ["home", "stroll", "bench", "domino", "bar" if h > 15 else "home", "visit"]; d = 1.3
+			_: o = (["shop", "home", "stroll", "laundry", "beach", "visit", "home", "gym"] if h < 18.0 else ["home", "home", "home", "bar", "visit", "stroll", "home"]); d = 1.2
+	a = o[rng.randi() % o.size()]
+	if a == "domino" and (n.home < 0 or n.age < 45): a = "bench" if n.age > 60 else "home"
+	# The city adapts: rain and fear keep people in, and off their neighbours' doorsteps.
+	if a in ["bench", "stroll", "beach", "domino"] and not outdoors_ok: a = "home"
+	var night_out := h > 20.5 or h < 5
+	if night_out and a in ["stroll", "bar", "club", "eat", "beach", "visit", "laundry", "gym"] and rng.randf() < fear * (1.15 - n.bold): a = "home"
 	return [a, d * rng.randf_range(.75, 1.25)]

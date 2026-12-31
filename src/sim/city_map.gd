@@ -1,47 +1,33 @@
 class_name CityMap
-## South Beach, compressed: three avenues, four streets, the park, the beach. Pure data and queries.
-## +X is east (the ocean), -Z is north. Units are metres.
+## The city as pure data and queries: who faces which road, where a person can walk, what blocks a sound or a look.
+## +X is east (the ocean), -Z is north. Units are metres. The lots themselves are in CityData.
 
-const AVENUES := [{"name": "Washington Ave", "x": -130.0, "w": 14.0, "lanes": 2, "speed": 13.4}, {"name": "Collins Ave", "x": -20.0, "w": 12.0, "lanes": 1, "speed": 13.4}, {"name": "Ocean Drive", "x": 80.0, "w": 10.0, "lanes": 1, "speed": 9.0}]
-const STREETS := [{"name": "12th Street", "z": 0.0}, {"name": "11th Street", "z": 110.0}, {"name": "10th Street", "z": 220.0}, {"name": "9th Street", "z": 330.0}]
+const AVENUES := CityData.AVENUES
+const STREETS := CityData.STREETS
 const STREET_W := 9.0
 const WALK := 3.5
-const NORTH := -26.0
-const SOUTH := 356.0
-const WEST := -178.0
+const NORTH := -142.0
+const SOUTH := 462.0
+const WEST := -1092.0
+const EAST := 164.0
 const BEACH_X := 106.0
 const WATER_X := 158.0
-
-## name, kind, floors, facade tint, neon tint. Every business name is invented.
-const LOTS := {
-	"ocean": [["Hotel Marlowe", "hotel", 3, "e9c7b0", "ff4f8b"], ["The Coralina", "hotel", 3, "cfe0d2", "4fe0ff"], ["Cafe Bahia", "cafe", 2, "e8dfc4", "ffb347"], ["Hotel Pelican Bay", "hotel", 3, "d6cfe6", "b57bff"],
-		["The Windmere", "hotel", 4, "efe0b8", "ff5a4f"], ["Tides End Bar", "bar", 2, "bfd3dc", "4fa8ff"], ["Hotel Leonora", "hotel", 3, "f0cfc4", "ff7ab8"], ["Seawall Apartments", "apts", 3, "dcd8c2", "ffd27a"],
-		["The Adair", "hotel", 3, "cfe3e0", "5affc8"], ["Hotel Santander", "hotel", 4, "ead2b2", "ff9d4f"], ["Breakwater Cafe", "cafe", 2, "e6e2d6", "ff5f7a"], ["Beach House Apartments", "apts", 3, "d8c4c0", "ffd27a"]],
-	"collins_e": [["Night Owl Mart", "mart", 1, "c9c2b0", "ff6a3c"], ["Collins Coin Laundry", "laundry", 1, "c4d0d4", "7ad7ff"], ["Seabreeze Apartments", "apts", 3, "d9c7a4", "ffd27a"], ["Rialto Records", "records", 2, "c9b6c8", "c77bff"],
-		["Collins Pharmacy", "pharmacy", 2, "d8d8cc", "6affa0"], ["La Estrella Diner", "diner", 1, "e0d2c8", "ff4f5e"], ["Palmetto Apartments", "apts", 3, "bfcdbd", "ffd27a"], ["Gulfstream Hardware", "hardware", 1, "c8b89a", "ffb347"],
-		["Hotel Bonaventure", "hotel", 3, "e6cdb6", "ff8a5a"], ["Sunset Barber Shop", "barber", 1, "d0d4d8", "ff4f4f"], ["Second Tide Thrift", "thrift", 2, "cdbfa8", "8affd0"], ["Coral Court Apartments", "apts", 3, "e2c3ae", "ffd27a"]],
-	"collins_w": [["Mirador Apartments", "apts", 3, "cdd6c4", "ffd27a"], ["The Low Room", "bar", 1, "8c7f86", "ff3f6a"], ["Flamingo Apartments", "apts", 2, "e4bdb4", "ffd27a"], ["Biscayne Travel", "office", 2, "ccd0cc", "7ad7ff"],
-		["Tropicana Apartments", "apts", 3, "d6cfa8", "ffd27a"], ["Rosario's Market", "mart", 1, "d9b896", "ffcf4f"], ["Bayshore Clinic", "clinic", 2, "d4dcdc", "5aa8ff"], ["Everglade Apartments", "apts", 3, "b9c6b4", "ffd27a"],
-		["Club Paradiso", "club", 2, "6f6478", "ff3fd0"], ["Sandpiper Apartments", "apts", 2, "e0d6c0", "ffd27a"], ["Del Mar Office", "office", 2, "c6c4bc", "ffffff"], ["Oleander Apartments", "apts", 3, "ddb8b0", "ffd27a"]],
-	"wash_e": [["Beach Police", "police", 2, "c8c4b4", "6aa0ff"], ["Lucky's Pawn", "pawn", 1, "b8a68c", "ffd23f"], ["Washington Arms", "apts", 3, "cbbca6", "ffd27a"], ["Cafe Matanzas", "cafe", 1, "e0c39c", "ff6a3c"],
-		["Star Apartments", "apts", 3, "c4c8b4", "ffd27a"], ["Plaza Pharmacy", "pharmacy", 1, "d8d4cc", "6affa0"], ["Royal Palm Apartments", "apts", 3, "d8c0a4", "ffd27a"], ["Washington Hardware", "hardware", 1, "bfae98", "ffb347"],
-		["El Faro Bar", "bar", 1, "9a8878", "ffb03f"], ["Atlantic Apartments", "apts", 3, "bccad0", "ffd27a"], ["Rag Picker Thrift", "thrift", 1, "c8b4a8", "ff9ad0"], ["Alton Labor Hall", "office", 1, "b4ac9c", "ffffff"]],
-	"wash_w": [["Jefferson Apartments", "apts", 3, "cfc4ac", "ffd27a"], ["Meridian Apartments", "apts", 2, "c0ccc0", "ffd27a"], ["Lincoln Diner", "diner", 1, "d6c8bc", "ff5a4f"], ["Euclid Apartments", "apts", 3, "d8b8a8", "ffd27a"],
-		["Pennsylvania Apartments", "apts", 3, "c4c0b0", "ffd27a"], ["Drexel Laundry", "laundry", 1, "c8d0cc", "7ad7ff"], ["Lenox Apartments", "apts", 3, "ddd0a8", "ffd27a"], ["Beach Storage", "office", 1, "a8a49c", "ffcf4f"],
-		["Michigan Apartments", "apts", 2, "c8b8b8", "ffd27a"], ["Alton Apartments", "apts", 3, "b8c4b0", "ffd27a"], ["Kings Barber", "barber", 1, "ccc8c0", "ff4f4f"], ["West Avenue Apartments", "apts", 3, "d4bca0", "ffd27a"]],
-}
+const DOOR := 1.0        ## width of an inner door
 
 var buildings: Array[Dictionary] = []
 var lamps: Array[Vector3] = []
 var props: Array = []      ## [kind, position, yaw]
-var _edges: Array = []
 var payphones: Array[Dictionary] = []
 var benches: Array[Dictionary] = []
 var beach_spots: Array[Vector3] = []
 var dumpsters: Array[Vector3] = []
+var domino: Array[Dictionary] = []   ## tables in the park on Calle Ocho
 var graph := AStar2D.new()
 var by_kind := {}
-var _columns: Array = []  ## buildings grouped by x range, so sight checks skip most of the map
+var by_area := {}
+var _cells := {}           ## buildings by 40 m square
+var _edges := {}           ## walking lines by 10 m square, for keeping things out of people's way
+var _lamp_cells := {}
 var _grids := {}
 var _node_ids := {}
 
@@ -50,52 +36,195 @@ func _init() -> void:
 	_make_graph()
 	_make_furniture()
 
-func _make_buildings() -> void:
-	# side: lot column -> [front x, face direction]
-	var cols := {"wash_w": [-130.0 - 7.0 - WALK, 1.0], "wash_e": [-130.0 + 7.0 + WALK, -1.0], "collins_w": [-20.0 - 6.0 - WALK, 1.0], "collins_e": [-20.0 + 6.0 + WALK, -1.0], "ocean": [80.0 - 5.0 - WALK, 1.0]}
-	for key: String in ["wash_w", "wash_e", "collins_w", "collins_e", "ocean"]:
-		var front: float = cols[key][0]
-		var face: float = cols[key][1]
-		var column := {"x0": 1e9, "x1": -1e9, "list": []}
-		_columns.append(column)
-		for i in 12:
-			var lot: Array = LOTS[key][i]
-			var block := i / 4
-			var z0 := block * 110.0 + STREET_W * .5 + WALK
-			var cell := (110.0 - STREET_W - WALK * 2.0) / 4.0
-			var gap := .9
-			var za := z0 + (i % 4) * cell + (0.0 if i % 4 == 0 else gap)
-			var zb := z0 + (i % 4 + 1) * cell - (0.0 if i % 4 == 3 else gap)
-			var setback := 2.6 if key == "ocean" or lot[1] == "apts" else 0.0
-			var f := front - face * setback
-			var ave: int = {"wash_w": 0, "wash_e": 0, "collins_w": 1, "collins_e": 1, "ocean": 2}[key]
-			var depth: float = (30.0 if key in ["ocean", "collins_e"] else 36.0) - (3.0 if lot[1] == "apts" else 0.0)
-			var b := {"id": buildings.size(), "name": lot[0], "kind": lot[1], "floors": lot[2], "tint": lot[3], "neon": lot[4], "face": face, "front": f, "za": za, "zb": zb, "depth": depth, "setback": setback,
-				"address": "%d %s" % [1201 - 100 * block - 20 * (i % 4) - (1 if face > 0 else 0) , AVENUES[ave].name], "ave": ave}
-			b.width = zb - za
-			b.rect = Rect2(minf(f, f - face * depth), za, depth, zb - za)
-			# Shops fill part of the lot; the rest is the shuttered unit next door.
-			b.room = minf(b.width, Plans.ROOM.get(lot[1], 99.0))
-			b.off = (b.width - b.room) * [.12, .5, .88][int(b.id) % 3]
-			b.plan = Plans.make(lot[1], b.room)
-			b.door = local(b, b.plan.door, 0.0)
-			b.outside = local(b, b.plan.door, -setback - WALK * .5)
-			buildings.append(b)
-			column.x0 = minf(column.x0, b.rect.position.x); column.x1 = maxf(column.x1, b.rect.end.x); column.list.append(b)
-			if not by_kind.has(lot[1]): by_kind[lot[1]] = []
-			by_kind[lot[1]].append(b.id)
+## --- roads ---
+static func ave(name: String) -> Dictionary:
+	for a in AVENUES: if a.name == name: return a
+	return {}
 
-## Building-local floor plan coordinates to world.
+## Avenues crossed by a street, west to east.
+static func crossed(s: Dictionary) -> Array:
+	var o := []
+	for i in AVENUES.size(): if AVENUES[i].x > s.x0 - .5 and AVENUES[i].x < s.x1 + .5 and s.z > AVENUES[i].z0 and s.z < AVENUES[i].z1: o.append(i)
+	o.sort_custom(func(a: int, b: int) -> bool: return AVENUES[a].x < AVENUES[b].x)
+	return o
+
+## Junctions and the road between them, shared by traffic and patrol cars.
+static var _roads := {}
+static func roads() -> Dictionary:
+	if not _roads.is_empty(): return _roads
+	var nodes := []; var ids := {}; var spans := []; var star := AStar2D.new()
+	var node := func(a: int, z: float) -> int:
+		var k := Vector2i(a, int(z))
+		if not ids.has(k): ids[k] = nodes.size(); star.add_point(nodes.size(), Vector2(AVENUES[a].x, z)); nodes.append({"ave": a, "x": AVENUES[a].x, "z": z, "w": AVENUES[a].w})
+		return ids[k]
+	for s in STREETS: for a: int in crossed(s): node.call(a, s.z)
+	for a in AVENUES.size():
+		var on := []; for i in nodes.size(): if nodes[i].ave == a: on.append(i)
+		on.sort_custom(func(x: int, y: int) -> bool: return nodes[x].z < nodes[y].z)
+		for i in range(-1, on.size()):
+			var from: int = on[i] if i >= 0 else -1; var to: int = on[i + 1] if i + 1 < on.size() else -1
+			spans.append({"axis": 0, "line": AVENUES[a].x, "from": from, "to": to, "p": nodes[from].z if from >= 0 else AVENUES[a].z0 - 24.0, "q": nodes[to].z if to >= 0 else AVENUES[a].z1 + 24.0, "lanes": AVENUES[a].lanes, "speed": AVENUES[a].speed, "name": AVENUES[a].name})
+			if from >= 0 and to >= 0: star.connect_points(from, to)
+	for s in STREETS:
+		var on := crossed(s)
+		for i in range(-1, on.size() - 1):
+			if i < 0 and s.x0 > -1080.0: continue
+			var from: int = node.call(on[i], s.z) if i >= 0 else -1; var to: int = node.call(on[i + 1], s.z)
+			spans.append({"axis": 1, "line": s.z, "from": from, "to": to, "p": nodes[from].x if from >= 0 else s.x0 - 20.0, "q": nodes[to].x, "lanes": 1, "speed": 15.0 if s.has("bridge") else 9.0, "name": s.name})
+			if from >= 0: star.connect_points(from, to)
+	_roads = {"nodes": nodes, "spans": spans, "star": star}
+	return _roads
+
+## Nearest point on any road, and which stretch it is on.
+static func on_road(p: Vector3) -> Dictionary:
+	var best := {}; var bd := 1e9
+	for s: Dictionary in roads().spans:
+		var q := Vector3(s.line, 0, clampf(p.z, s.p, s.q)) if s.axis == 0 else Vector3(clampf(p.x, s.p, s.q), 0, s.line)
+		var d := Vector2(q.x - p.x, q.z - p.z).length()
+		if d < bd: bd = d; best = {"pos": q, "span": s, "d": d}
+	return best
+
+## Corners to drive through, kept to the right-hand side.
+static func drive(a: Vector3, b: Vector3) -> Array:
+	var f := on_road(a); var t := on_road(b); var star: AStar2D = roads().star; var pts := [f.pos]
+	if f.span != t.span:
+		var best := []; var bd := 1e9
+		for i: int in [f.span.from, f.span.to]:
+			for k: int in [t.span.from, t.span.to]:
+				if i < 0 or k < 0: continue
+				var path := star.get_point_path(i, k); var line := []; for v in path: line.append(Vector3(v.x, 0, v.y))
+				var d: float = f.pos.distance_to(line[0]) + t.pos.distance_to(line[-1]); for n in line.size() - 1: d += line[n].distance_to(line[n + 1])
+				if d < bd: bd = d; best = line
+		pts.append_array(best)
+	pts.append(t.pos)
+	var clean := [pts[0]]
+	for v: Vector3 in pts.slice(1): if v.distance_to(clean[-1]) > .5: clean.append(v)
+	var out := []
+	for i in range(1, clean.size()):
+		var d: Vector3 = (clean[i] - clean[i - 1]).normalized(); var off := Vector3(-d.z, 0, d.x) * 1.9
+		if i + 1 < clean.size():
+			var e: Vector3 = (clean[i + 1] - clean[i]).normalized()
+			if absf(d.dot(e)) < .5: off += Vector3(-e.z, 0, e.x) * 1.9
+		out.append(clean[i] + off)
+	if out.is_empty(): out.append(f.pos + (Vector3(1.9, 0, 0) if f.span.axis == 0 else Vector3(0, 0, 1.9)))
+	return out
+
+static func alley_x(i: int) -> float: return CityData.ALLEYS[i].x
+
+static func in_water(x: float, z: float, grow := 0.0) -> bool:
+	for r: Rect2 in CityData.WATER: if r.grow(grow).has_point(Vector2(x, z)): return true
+	return false
+
+static func area_at(p: Vector3) -> String:
+	for a: Array in CityData.AREAS: if p.x >= a[1] and p.x < a[2] and p.z >= a[3] and p.z < a[4]: return a[0]
+	return "South Beach"
+
+static func mainland(p: Vector3) -> bool: return p.x < -520.0
+
+## What is underfoot, before anything is drawn: road, bridge, alley, lot, walk, grass, sand, water, dirt.
+static func kind_at(x: float, z: float) -> String:
+	for a in AVENUES:
+		if absf(x - a.x) < a.w * .5 and z > a.z0 - 40.0 and z < a.z1 + 40.0: return "bridge" if in_water(x, z) else "road"
+		if absf(x - a.x) < a.w * .5 + WALK and z > a.z0 - 40.0 and z < a.z1 + 40.0 and in_water(x, z): return "span"
+	for s in STREETS:
+		if x > s.x0 - (30.0 if s.x0 < -1080.0 else 0.0) and x < s.x1:
+			if absf(z - s.z) < STREET_W * .5: return "bridge" if in_water(x, z) else "road"
+			if absf(z - s.z) < STREET_W * .5 + WALK and in_water(x, z): return "span"
+	if in_water(x, z): return "water"
+	if x > 106.0: return "sand"
+	if x > 89.0: return "walk" if absf(x - 96.0) < 1.6 else "grass"
+	for i in CityData.ALLEYS.size():
+		var l: Dictionary = CityData.ALLEYS[i]
+		if absf(x - l.x) < (6.0 if i == 1 else 5.0) and z > l.z0 and z < l.z1: return "alley"
+	if absf(x - CityData.RAIL_X) < 11.0: return "dirt"
+	if x > -682.0 + 3.5 and x < -640.0 and z < 236.0: return "walk" if absf(x + 661.0) < 1.6 or x > -646.0 else "grass"
+	if z > 228.0 and z < 241.0 and x < -640.0: return "quay"
+	for a in AVENUES: if absf(x - a.x) < a.w * .5 + WALK: return "walk"
+	for s in STREETS: if absf(z - s.z) < STREET_W * .5 + WALK and x > s.x0 - 30.0 and x < s.x1 + 6.0: return "walk"
+	return "lot"
+
+## --- buildings ---
+const PAINT := {"walkup": ["dcd8c2", "cdd6c4", "e2c3ae", "d8b8a8"], "court": ["e4bdb4", "d8c0a4", "cfe0d2", "e8d8b0"], "gallery": ["d6d2c0", "bccad0", "c8d4c0", "e0d0b0"], "motel": ["cfe0dc", "e6d2b0"], "rooming": ["b8ac94", "a8b0a4", "c0b4a0", "b4a494"],
+	"bungalow": ["e6dcc0", "cfdcd4", "e8cdb8", "d0d4dc", "dcd0b0", "c8d8c0"], "spanish": ["f0e4cc", "eacfb0", "e8c8b0", "f2ead8"], "block": ["d8e0d8", "f0dcb8", "c8d8e0", "e8c8bc", "e0dcc8"], "shotgun": ["c8c0a8", "9cb0a8", "b8a890", "a8b4bc", "c4a898", "d0c8b4"],
+	"duplex": ["d4ccb4", "b8c4b8", "d0b8a4", "c4c8cc"], "rows": ["c4b8a4", "b4b8b0"], "tower": ["ded8cc"]}
+
+func _make_buildings() -> void:
+	for a in 3:  # the old Beach, four lots to a block
+		for side: float in [-1.0, 1.0]:
+			var key: String = [["wash_w", "wash_e"], ["collins_w", "collins_e"], ["ocean", ""]][a][int(side > 0.0)]
+			if key == "": continue
+			for block in 3:
+				var z0: float = block * 110.0 + STREET_W * .5 + WALK; var cell := (110.0 - STREET_W - WALK * 2.0) / 4.0
+				for i in 4:
+					var lot: Array = CityData.LOTS[key][block * 4 + i]
+					_lot(AVENUES[a], true, side, z0 + i * cell + (0.0 if i == 0 else .9), z0 + (i + 1) * cell - (0.0 if i == 3 else .9), lot, 30.0 if key in ["ocean", "collins_e"] else 36.0, key == "ocean")
+	for s: Dictionary in CityData.STRIPS:
+		var road := ave(s.on); var along := true
+		if road.is_empty(): along = false; for q in STREETS: if q.name == s.on: road = q
+		var lots := []; var used := 0.0; var room: float = s.b - s.a
+		for l: Variant in s.lots:
+			var q: Array = l if l is Array else ["", "apts", 0, "", "ffd27a", l]
+			var w: float = q[6] if q.size() > 6 else Homes.STYLE[q[5]].lot
+			if used + w > room + .1: push_warning("no room for %s on %s" % [q[0] if q[0] != "" else q[5], s.on]); continue
+			used += w; lots.append([q, w])
+		var pad: float = (room - used) / lots.size(); var at: float = s.a
+		for l: Array in lots:
+			var wide: float = l[1] + pad
+			_lot(road, along, s.side, at + .45, at + wide - .45, l[0], s.get("depth", 36.0), false)
+			at += wide
+	var seen := {}
+	for b in buildings:
+		var n: int = b.number
+		while seen.has("%d %s" % [n, b.road]): n += 2
+		seen["%d %s" % [n, b.road]] = true; b.address = "%d %s" % [n, b.road]
+		if b.name == "": b.name = b.address
+
+func _lot(road: Dictionary, along: bool, side: float, a: float, z: float, lot: Array, deep: float, ocean: bool) -> void:
+	var id := buildings.size(); var style: String = lot[5] if lot.size() > 5 else ""; var home: Dictionary = Homes.STYLE.get(style, {})
+	var mid := (a + z) * .5; var line: float = (road.x + side * (road.w * .5 + WALK)) if along else (road.z + side * (STREET_W * .5 + WALK))
+	var width: float = minf(z - a, home.w) if home else z - a
+	var setback: float = home.set if home else 2.6 if ocean else 5.0 if lot[1] in ["church"] else 13.0 if lot[1] == "gas" else 6.0 if lot[1] in ["garage", "bank"] and lot[2] < 12 else 0.0
+	if ocean and home: setback = 2.6
+	var depth: float = minf(deep - setback, home.d) if home else minf(deep - setback, 15.4 if lot[1] == "gas" else 27.0 if lot[1] != "warehouse" else 30.0)
+	var f := line + side * setback; var c := mid if home.is_empty() or home.w < z - a - 6.0 else mid
+	var out := Vector3(-side, 0, 0) if along else Vector3(0, 0, -side); var u := Vector3.UP.cross(out)
+	var corner := Vector3(f, 0, c) if along else Vector3(c, 0, f); corner -= u * width * .5
+	var b := {"id": id, "name": lot[0], "kind": lot[1], "style": style, "floors": lot[2] if int(lot[2]) > 0 else home.f, "tint": lot[3], "neon": lot[4], "out": out, "uu": u, "corner": corner, "width": width, "depth": depth, "setback": setback, "lot": Vector2(a, z), "along": along, "road": road.name, "deep": deep}
+	if b.tint == "": b.tint = PAINT[style][id % PAINT[style].size()]
+	if style in ["bungalow", "spanish"] and id % 5 == 0 and style == "bungalow": b.floors = 1
+	if style == "spanish" and id % 3 == 0: b.floors = 1
+	b.face = -side; b.north = road.z0 if along and road.has("z0") else 0.0
+	var far := corner + u * width - out * depth
+	b.rect = Rect2(minf(corner.x, far.x), minf(corner.z, far.z), absf(far.x - corner.x), absf(far.z - corner.z))
+	# Shops fill part of the lot; the rest is the shuttered unit next door.
+	b.room = width if home else minf(width, Plans.ROOM.get(lot[1], 99.0))
+	b.off = (width - b.room) * [.12, .5, .88][id % 3]
+	b.origin = corner + u * b.off
+	b.plan = Plans.make(lot[1], b.room, style, depth, id)
+	b.door = local(b, b.plan.door, 0.0); b.outside = local(b, b.plan.door, -setback - WALK * .5)
+	b.doors = []
+	for d: Dictionary in b.plan.get("doors", [{"u": b.plan.door, "unit": -1}]): b.doors.append({"u": d.u, "unit": d.unit, "door": local(b, d.u, 0.0), "outside": local(b, d.u, -setback - WALK * .5)})
+	var centre: Vector3 = local(b, b.room * .5, depth * .5); b.area = area_at(centre)
+	var n := 0
+	if along: n = int((1210.0 - centre.z) * 100.0 / 110.0) if centre.x > -520.0 else int(absf(110.0 - centre.z) * 7.0) + 20
+	else: n = int(absf(-800.0 - centre.x) * 6.0) + 100
+	b.number = n / 2 * 2 + int(side > 0.0); b.address = ""
+	buildings.append(b)
+	for x in range(floori(b.rect.position.x / 40.0), floori(b.rect.end.x / 40.0) + 1):
+		for y in range(floori(b.rect.position.y / 40.0), floori(b.rect.end.y / 40.0) + 1): _cells.get_or_add(Vector2i(x, y), []).append(b)
+	by_kind.get_or_add(b.kind, []).append(id); by_area.get_or_add(b.area, []).append(id)
+
+## Building-local floor plan coordinates to world: u along the front, v inward.
 static func local(b: Dictionary, u: float, v: float, y := 0.0) -> Vector3:
-	# Facing east (face = 1) the viewer looks west, so their right is north.
-	return Vector3(b.front - b.face * v, y, b.zb - b.off - u if b.face > 0 else b.za + b.off + u)
+	var p: Vector3 = b.origin + b.uu * u - b.out * v; p.y = y; return p
 
 static func to_local(b: Dictionary, p: Vector3) -> Vector2:
-	return Vector2((b.zb - p.z if b.face > 0 else p.z - b.za) - b.off, (b.front - p.x) * b.face)
+	var d: Vector3 = p - b.origin
+	return Vector2(d.dot(b.uu), -d.dot(b.out))
 
 ## Heading (radians about +Y, 0 = facing -Z) for a plan facing given in quarter-turns from "toward the street".
 static func heading(b: Dictionary, quarter: float) -> float:
-	return (-PI * .5 if b.face > 0 else PI * .5) + quarter * PI * .5
+	return atan2(-b.out.x, -b.out.z) + quarter * PI * .5
 
 func named(name: String) -> Dictionary:
 	for b in buildings:
@@ -103,21 +232,48 @@ func named(name: String) -> Dictionary:
 	return {}
 
 func building_at(p: Vector3) -> int:
+	var c: Variant = _cells.get(Vector2i(floori(p.x / 40.0), floori(p.z / 40.0)))
+	if c == null: return -1
 	var q := Vector2(p.x, p.z)
-	for c: Dictionary in _columns:
-		if p.x < c.x0 or p.x > c.x1: continue
-		for b: Dictionary in c.list: if b.rect.has_point(q): return b.id
+	for b: Dictionary in c: if b.rect.has_point(q): return b.id
 	return -1
+
+## In a court or on a lot inside a building's lines: walls around, sky above.
+func open_air(p: Vector3) -> bool:
+	var i := building_at(p)
+	if i < 0: return true
+	var o: Array = buildings[i].plan.get("open", [])
+	if o.is_empty(): return false
+	var q := to_local(buildings[i], p)
+	for r: Rect2 in o: if r.has_point(q): return true
+	return false
+
+func unit_at(b: Dictionary, p: Vector3) -> int:
+	if not b.plan.has("units"): return -1
+	var q := to_local(b, p)
+	for u: Dictionary in b.plan.units: if q.x >= u.u0 and q.x <= u.u1 and q.y >= u.v0 and q.y <= u.v1: return u.id
+	return -1
+
+## The way in from the street for somebody headed to this point: motels and row houses have a door each.
+func way_in(b: Dictionary, p: Vector3) -> Dictionary:
+	if b.doors.size() == 1: return b.doors[0]
+	var n := unit_at(b, p)
+	for d: Dictionary in b.doors: if d.unit == n: return d
+	var q := to_local(b, p); var best: Dictionary = b.doors[0]
+	for d: Dictionary in b.doors: if absf(d.u - q.x) < absf(best.u - q.x): best = d
+	return best
 
 func spot_pos(b: Dictionary, i: int) -> Vector3:
 	var s: Dictionary = b.plan.spots[i]
 	return local(b, s.u, s.v)
 
 func street_name_at(p: Vector3) -> String:
-	var a: Dictionary = AVENUES[0]; var s: Dictionary = STREETS[0]
+	var a: Dictionary = AVENUES[0]; var s: Dictionary = STREETS[0]; var bd := 1e9
 	for x in AVENUES: if absf(x.x - p.x) < absf(a.x - p.x): a = x
-	for x in STREETS: if absf(x.z - p.z) < absf(s.z - p.z): s = x
+	if p.x < SHORE + 10.0 and p.x > CityData.SHORE_W - 10.0: return "the Causeway"
+	for x in STREETS: if p.x > x.x0 - 30.0 and p.x < x.x1 + 90.0 and absf(x.z - p.z) < bd: bd = absf(x.z - p.z); s = x
 	return "%s and %s" % [s.name, a.name]
+const SHORE := CityData.SHORE_E
 
 ## --- walking graph ---
 func _node(p: Vector2) -> int:
@@ -127,64 +283,83 @@ func _node(p: Vector2) -> int:
 		graph.add_point(_node_ids[key], p)
 	return _node_ids[key]
 
+func _join(a: Vector2, b: Vector2) -> void:
+	if a.distance_to(b) > .1: graph.connect_points(_node(a), _node(b))
+
+func _chain(pts: Array) -> void:
+	for i in pts.size() - 1: _join(pts[i], pts[i + 1])
+
 func _make_graph() -> void:
-	for a in AVENUES.size():
-		var av: Dictionary = AVENUES[a]
+	var fronts := {}
+	for b in buildings:
+		for d: Dictionary in b.doors: fronts.get_or_add(b.road, []).append(d.outside)
+	var half := STREET_W * .5 + WALK * .5
+	for av in AVENUES:
 		for side: float in [-1.0, 1.0]:
-			var x: float = av.x + side * (av.w * .5 + WALK * .5)
-			var zs: Array[float] = [NORTH + 6.0, SOUTH - 6.0]
+			var x: float = av.x + side * (av.w * .5 + WALK * .5); var zs: Array[float] = [av.z0 + 6.0, av.z1 - 6.0]
 			for s in STREETS:
-				for e: float in [-1.0, 1.0]: zs.append(s.z + e * (STREET_W * .5 + WALK * .5))
-			for b in buildings:
-				if absf(b.outside.x - x) < .1: zs.append(b.outside.z)
+				if av.x < s.x0 - .5 or av.x > s.x1 + .5 or s.z < av.z0 or s.z > av.z1: continue
+				for e: float in [-1.0, 1.0]:
+					zs.append(s.z + e * half)
+					_join(Vector2(av.x - av.w * .5 - WALK * .5, s.z + e * half), Vector2(av.x + av.w * .5 + WALK * .5, s.z + e * half))
+			for p: Vector3 in fronts.get(av.name, []): if absf(p.x - x) < .3: zs.append(p.z)
 			zs.sort()
-			for i in zs.size() - 1:
-				var gap := zs[i + 1] - zs[i]
-				graph.connect_points(_node(Vector2(x, zs[i])), _node(Vector2(x, zs[i + 1])))
-				# Corner to corner across a side street is a crosswalk; so are the avenue crossings below.
-				if side < 0 and gap > 0.0 and zs[i + 1] in _corner_z():
-					graph.connect_points(_node(Vector2(x, zs[i + 1])), _node(Vector2(av.x + av.w * .5 + WALK * .5, zs[i + 1])))
-	for z in _corner_z():
-		for a in 2:
-			var l: float = AVENUES[a].x + AVENUES[a].w * .5 + WALK * .5
-			var r: float = AVENUES[a + 1].x - AVENUES[a + 1].w * .5 - WALK * .5
-			var mid := alley_x(a)
-			graph.connect_points(_node(Vector2(l, z)), _node(Vector2(mid, z)))
-			graph.connect_points(_node(Vector2(mid, z)), _node(Vector2(r, z)))
-	for a in 2:  # service alleys between the avenues
-		for s in 3:
-			var z0: float = STREETS[s].z + STREET_W * .5 + WALK * .5; var z1: float = STREETS[s + 1].z - STREET_W * .5 - WALK * .5
-			graph.connect_points(_node(Vector2(alley_x(a), z0)), _node(Vector2(alley_x(a), (z0 + z1) * .5)))
-			graph.connect_points(_node(Vector2(alley_x(a), (z0 + z1) * .5)), _node(Vector2(alley_x(a), z1)))
-	for i in 12:  # park path and beach
-		var z := i * 30.0
-		graph.connect_points(_node(Vector2(96, z)), _node(Vector2(96, minf(z + 30.0, SOUTH - 6.0))))
-		graph.connect_points(_node(Vector2(96, z)), _node(Vector2(118, z)))
-		graph.connect_points(_node(Vector2(118, z)), _node(Vector2(118, minf(z + 30.0, SOUTH - 6.0))))
-	for z in _corner_z():
-		graph.connect_points(_node(Vector2(80 + 5 + WALK * .5, z)), _node(Vector2(96, roundf(z / 30.0) * 30.0)))
-
-func _corner_z() -> Array[float]:
-	var o: Array[float] = []
+			for i in zs.size() - 1: _join(Vector2(x, zs[i]), Vector2(x, zs[i + 1]))
 	for s in STREETS:
-		for e: float in [-1.0, 1.0]: o.append(s.z + e * (STREET_W * .5 + WALK * .5))
-	return o
-
-static func alley_x(i: int) -> float:
-	return -76.25 if i == 0 else 30.5
+		var on := crossed(s)
+		for e: float in [-1.0, 1.0]:
+			var z: float = s.z + e * half
+			for k in range(-1, on.size()):
+				var l: float = AVENUES[on[k]].x + AVENUES[on[k]].w * .5 + WALK * .5 if k >= 0 else s.x0 + 5.0
+				var r: float = AVENUES[on[k + 1]].x - AVENUES[on[k + 1]].w * .5 - WALK * .5 if k + 1 < on.size() else s.x1
+				if k < 0 and s.x0 > -1080.0 or k + 1 >= on.size(): continue
+				var xs := [l, r]
+				for a: Dictionary in CityData.ALLEYS: if a.x > l and a.x < r and s.z >= a.z0 and s.z <= a.z1: xs.append(a.x)
+				for p: Vector3 in fronts.get(s.name, []): if absf(p.z - z) < .3 and p.x > l and p.x < r: xs.append(p.x)
+				if s.has("bridge"): for q in 8: xs.append(lerpf(l, r, (q + 1) / 9.0))
+				xs.sort()
+				for i in xs.size() - 1: _join(Vector2(xs[i], z), Vector2(xs[i + 1], z))
+	for a: Dictionary in CityData.ALLEYS:  # service lanes behind the buildings
+		var zs := []
+		for s in STREETS: if s.z >= a.z0 and s.z <= a.z1 and a.x > s.x0 and a.x < s.x1: zs.append(s.z)
+		zs.sort()
+		for i in zs.size() - 1:
+			var z0: float = zs[i] + half; var z1: float = zs[i + 1] - half
+			_chain([Vector2(a.x, z0), Vector2(a.x, (z0 + z1) * .5), Vector2(a.x, z1)])
+	for i in 12:  # park path and beach
+		var z := i * 30.0; var n := minf(z + 30.0, 350.0)
+		_join(Vector2(96, z), Vector2(96, n)); _join(Vector2(96, z), Vector2(118, z)); _join(Vector2(118, z), Vector2(118, n))
+	for s in STREETS.slice(0, 4):
+		for e: float in [-1.0, 1.0]: _join(Vector2(80 + 5 + WALK * .5, s.z + e * half), Vector2(96, roundf((s.z + e * half) / 30.0) * 30.0))
+	# Bayfront Park, and the quay along the river.
+	var path := []; for i in 8: path.append(Vector2(-661, -120.0 + i * 50.0))
+	_chain(path); var bx := -690.0 + 7.0 + WALK * .5
+	for i in [1, 4, 6]: _join(path[i], Vector2(-644, path[i].y))
+	for i: int in [0, 2, 3, 5, 7]:
+		var best := Vector2.ZERO; for p in graph.get_point_ids(): var q := graph.get_point_position(p); if absf(q.x - bx) < .3 and absf(q.y - path[i].y) < absf(best.y - path[i].y) + (1e6 if best == Vector2.ZERO else 0.0): best = q
+		_join(path[i], best)
+	var quay := []; for x: float in [-1056.0 - 1.3, -1000.0, -941.0 - 1.75, -927.25, -868.0, -806.0 - 1.75, -792.25, -745.0, -697.0 - 1.75]: quay.append(Vector2(x, 234.0))
+	_chain(quay)
+	for i: int in [2, 3, 5, 6, 8]: _join(quay[i], Vector2(quay[i].x, 226.25))
+	for id: int in graph.get_point_ids():
+		for o: int in graph.get_point_connections(id):
+			if o < id: continue
+			var a := graph.get_point_position(id); var z := graph.get_point_position(o); var r := Rect2(a, Vector2.ZERO).expand(z).grow(2.0)
+			for x in range(floori(r.position.x / 10.0), floori(r.end.x / 10.0) + 1):
+				for y in range(floori(r.position.y / 10.0), floori(r.end.y / 10.0) + 1): _edges.get_or_add(Vector2i(x, y), []).append([a, z])
 
 func route(from: Vector3, to: Vector3) -> PackedVector3Array:
 	var out := PackedVector3Array()
 	var fb := building_at(from); var tb := building_at(to)
-	if fb >= 0 and fb == tb:
+	if fb >= 0 and fb == tb and way_in(buildings[fb], from) == way_in(buildings[fb], to):
 		out.append_array(inside_route(buildings[fb], from, to))
 		return out
-	var start := from; var goal := to
+	var start := from; var goal := to; var td := {}
 	if fb >= 0:
-		var b := buildings[fb]
-		out.append_array(inside_route(b, from, local(b, b.plan.door, .6)))
-		out.append(local(b, b.plan.door, -.5)); start = b.outside; out.append(start)
-	if tb >= 0: goal = buildings[tb].outside
+		var b := buildings[fb]; var d := way_in(b, from)
+		out.append_array(inside_route(b, from, local(b, d.u, .6)))
+		out.append(local(b, d.u, -.5)); start = d.outside; out.append(start)
+	if tb >= 0: td = way_in(buildings[tb], to); goal = td.outside
 	var a := graph.get_closest_position_in_segment(Vector2(start.x, start.z))
 	var ia := graph.get_closest_point(Vector2(start.x, start.z)); var ib := graph.get_closest_point(Vector2(goal.x, goal.z))
 	if fb < 0 and a.distance_to(Vector2(start.x, start.z)) < 40.0: out.append(Vector3(a.x, 0, a.y))
@@ -194,26 +369,40 @@ func route(from: Vector3, to: Vector3) -> PackedVector3Array:
 	for i in range(skip, pts.size()): out.append(Vector3(pts[i].x, 0, pts[i].y))
 	if tb >= 0:
 		var b := buildings[tb]
-		out.append(local(b, b.plan.door, -.5)); out.append(local(b, b.plan.door, .6))
-		out.append_array(inside_route(b, local(b, b.plan.door, .6), to))
+		out.append(local(b, td.u, -.5)); out.append(local(b, td.u, .6))
+		out.append_array(inside_route(b, local(b, td.u, .6), to))
 	else:
 		out.append(goal)
 	return out
 
 const CELL := .4
+const FLAT := ["rug", "dancefloor", "phone", "mirror", "stool", "chair", "poster", "keys", "caseboard", "mailboxes", "floorlamp"]  ## no obstacle
+
+static func walled(walls: Array, a: Vector2, z: Vector2) -> bool:
+	for w: Dictionary in walls:
+		var hit: Variant = Geometry2D.segment_intersects_segment(a, z, w.a, w.b)
+		if hit != null and not in_gap(w, hit): return true
+	return false
+
+static var _one: CityMap
+## The city itself never changes, so every simulation can share it.
+static func shared() -> CityMap:
+	if _one == null: _one = CityMap.new()
+	return _one
+
 func _grid(b: Dictionary) -> AStarGrid2D:
 	if _grids.has(b.id): return _grids[b.id]
 	var g := AStarGrid2D.new()
-	g.region = Rect2i(0, 0, int(b.room / CELL), int(Plans.DEPTH / CELL))
+	g.region = Rect2i(0, 0, int(b.room / CELL), int(b.plan.depth / CELL))
 	g.cell_size = Vector2(CELL, CELL); g.offset = Vector2(CELL, CELL) * .5
 	g.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	g.update()
 	var w := g.region.size.x; var h := g.region.size.y
 	for x in w:
 		for y in h:
-			if (x + .5) * CELL < .35 or (x + .5) * CELL > b.room - .35 or (y + .5) * CELL < .3 or (y + .5) * CELL > Plans.DEPTH - .3: g.set_point_solid(Vector2i(x, y))
+			if (x + .5) * CELL < .35 or (x + .5) * CELL > b.room - .35 or (y + .5) * CELL < .3 or (y + .5) * CELL > b.plan.depth - .3: g.set_point_solid(Vector2i(x, y))
 	for i: Dictionary in b.plan.items:
-		if i.k in ["rug", "dancefloor", "phone", "mirror", "stool", "chair", "poster", "keys", "caseboard"]: continue
+		if i.k in FLAT: continue
 		var hu: float = i.w * .5 + .17; var hv: float = i.d * .5 + .17
 		for y in range(maxi(0, int((i.v - hv) / CELL) - 1), mini(h, int((i.v + hv) / CELL) + 2)):
 			for x in range(maxi(0, int((i.u - hu) / CELL) - 1), mini(w, int((i.u + hu) / CELL) + 2)):
@@ -236,7 +425,7 @@ static func in_gap(w: Dictionary, p: Vector2) -> bool:
 
 func inside_route(b: Dictionary, from: Vector3, to: Vector3) -> PackedVector3Array:
 	var g := _grid(b)
-	var a := _free(g, to_local(b, from)); var z := _free(g, to_local(b, to))
+	var a := _free(g, to_local(b, from), b.plan.walls); var z := _free(g, to_local(b, to), b.plan.walls)
 	var out := PackedVector3Array()
 	var ids := g.get_id_path(a, z)
 	var last := Vector2i.ZERO
@@ -247,9 +436,9 @@ func inside_route(b: Dictionary, from: Vector3, to: Vector3) -> PackedVector3Arr
 	out.append(to)
 	return out
 
-func _free(g: AStarGrid2D, p: Vector2) -> Vector2i:
+func _free(g: AStarGrid2D, p: Vector2, walls: Array) -> Vector2i:
 	var c := Vector2i(clampi(int(p.x / CELL), 0, g.region.size.x - 1), clampi(int(p.y / CELL), 0, g.region.size.y - 1))
-	if not g.is_point_solid(c): return c
+	if not g.is_point_solid(c) and not walled(walls, p, (Vector2(c) + Vector2(.5, .5)) * CELL): return c
 	for r in range(1, 8):
 		var best := Vector2i(-1, -1); var bd := 1e9
 		for y in range(-r, r + 1):
@@ -257,7 +446,7 @@ func _free(g: AStarGrid2D, p: Vector2) -> Vector2i:
 				var q := c + Vector2i(x, y)
 				if g.region.has_point(q) and not g.is_point_solid(q):
 					var d := (Vector2(q) + Vector2(.5, .5)) .distance_to(p / CELL)
-					if d < bd: bd = d; best = q
+					if d < bd and not walled(walls, p, (Vector2(q) + Vector2(.5, .5)) * CELL): bd = d; best = q
 		if best.x >= 0: return best
 	return c
 
@@ -266,7 +455,7 @@ func off_path(p: Vector3, gap := .62) -> Vector3:
 	var q := Vector2(p.x, p.z)
 	for pass_ in 3:
 		var best := gap; var away := Vector2.ZERO
-		for e in _edges:
+		for e: Array in _edges.get(Vector2i(floori(q.x / 10.0), floori(q.y / 10.0)), []):
 			var c := Geometry2D.get_closest_point_to_segment(q, e[0], e[1]); var d := q.distance_to(c)
 			if d < best: best = d; away = (q - c) / d if d > .01 else (e[1] - e[0]).normalized().orthogonal(); away *= gap + .01 - d
 		if away == Vector2.ZERO: break
@@ -274,37 +463,48 @@ func off_path(p: Vector3, gap := .62) -> Vector3:
 	return Vector3(q.x, p.y, q.y)
 
 ## --- street furniture the simulation cares about ---
+func _lamp(p: Vector3) -> void:
+	lamps.append(p)
+	for x in range(floori((p.x - 14.0) / 20.0), floori((p.x + 14.0) / 20.0) + 1):
+		for y in range(floori((p.z - 14.0) / 20.0), floori((p.z + 14.0) / 20.0) + 1): _lamp_cells.get_or_add(Vector2i(x, y), []).append(p)
+
 func _make_furniture() -> void:
-	for id: int in graph.get_point_ids():
-		for o: int in graph.get_point_connections(id): if o > id: _edges.append([graph.get_point_position(id), graph.get_point_position(o)])
-	for a in AVENUES:
-		for i in 12:
-			var side := 1.0 if i % 2 == 0 else -1.0
-			props.append([["trash", "news", "hydrant", "trash"][i % 4], off_path(Vector3(a.x + side * (a.w * .5 + .55), 0, 16.0 + i * 28.6)), -side * PI * .5])
-	for a in AVENUES.size():
-		var av: Dictionary = AVENUES[a]
-		var z := -14.0; var k := 0
-		while z < SOUTH - 6.0:
+	for k in AVENUES.size():
+		var a: Dictionary = AVENUES[k]; var n := int((a.z1 - a.z0) / 28.6) if k > 2 else 12
+		for i in n:
+			var side := 1.0 if i % 2 == 0 else -1.0; var z: float = (16.0 if k < 5 else a.z0 + 16.0) + i * 28.6
+			if in_water(a.x, z, 4.0) or z > a.z1 - 8.0: continue
+			props.append([["trash", "news", "hydrant", "trash"][i % 4] if k not in [3, 7, 8] else ["mailbox", "hydrant", "trash", "news"][i % 4], off_path(Vector3(a.x + side * (a.w * .5 + .55), 0, z)), -side * PI * .5])
+	for av in AVENUES:
+		var z: float = av.z0 + 12.0; var k := 0; var every := 19.0 if av.name not in ["Euclid Ave", "7th Ave", "12th Ave"] else 27.0  # some streets are lit better than others
+		while z < av.z1 - 6.0:
 			var near := false
-			for s in STREETS: if absf(s.z - z) < 5.5: near = true
-			if not near: lamps.append(Vector3(av.x + (-1 if k % 2 == 0 else 1) * (av.w * .5 + .7), 7.2, z))
-			z += 19.0; k += 1
+			for s in STREETS: if absf(s.z - z) < 5.5 and av.x > s.x0 - 1.0 and av.x < s.x1 + 1.0: near = true
+			if not near and not (av.name in ["7th Ave", "12th Ave"] and k % 5 == 3): _lamp(Vector3(av.x + (-1 if k % 2 == 0 else 1) * (av.w * .5 + .7), 7.2, z))
+			z += every; k += 1
 	for s in STREETS:
-		for a in 2: lamps.append(Vector3(alley_x(a) + 14.0, 7.2, s.z - STREET_W * .5 - .7))
-	var corners := [[0, 1, 1.0], [0, 2, -1.0], [1, 0, 1.0], [1, 2, 1.0], [1, 3, -1.0], [2, 1, -1.0], [2, 2, -1.0]]
-	for c: Array in corners:
-		var av: Dictionary = AVENUES[c[0]]
-		payphones.append({"pos": Vector3(av.x + c[2] * (av.w * .5 + .9), 0, STREETS[c[1]].z + 9.6), "b": -1})
-	for c in payphones: c.pos = off_path(c.pos)
+		var on := crossed(s)
+		for i in on.size() - 1:
+			var l: float = AVENUES[on[i]].x; var r: float = AVENUES[on[i + 1]].x; var n := int((r - l) / (34.0 if s.has("bridge") else 48.0))
+			if s.z < 340.0 and l > -140.0: _lamp(Vector3(alley_x(0 if l < -100.0 else 1) + 14.0, 7.2, s.z - STREET_W * .5 - .7)); continue
+			for q in n: _lamp(Vector3(lerpf(l, r, (q + 1.0) / (n + 1.0)), 7.2, s.z + (-1.0 if q % 2 == 0 else 1.0) * (STREET_W * .5 + .7)))
+	for i in 6: _lamp(Vector3(-657.0, 7.2, -100.0 + i * 52.0))
+	for c: Array in [["Washington Ave", 0, 1.0], ["Washington Ave", 220, -1.0], ["Collins Ave", 0, 1.0], ["Collins Ave", 220, 1.0], ["Collins Ave", 330, -1.0], ["Ocean Drive", 110, -1.0], ["Ocean Drive", 220, -1.0], ["Euclid Ave", 110, 1.0], ["Alton Road", 0, 1.0], ["Alton Road", 220, 1.0],
+		["Biscayne Blvd", 0, -1.0], ["Biscayne Blvd", 110, -1.0], ["Miami Ave", 0, 1.0], ["Miami Ave", 110, -1.0], ["7th Ave", 0, 1.0], ["7th Ave", -110, -1.0], ["7th Ave", 330, 1.0], ["12th Ave", 0, 1.0], ["12th Ave", 330, 1.0], ["Miami Ave", 330, 1.0], ["12th Ave", 430, 1.0]]:
+		var av := ave(c[0]); payphones.append({"pos": off_path(Vector3(av.x + c[2] * (av.w * .5 + .9), 0, c[1] + 9.6)), "b": -1})
 	for b in buildings:
 		for i: Dictionary in b.plan.items:
 			if i.k == "phone": payphones.append({"pos": local(b, i.u - .7, i.v), "b": b.id})
 	for i in 14: benches.append({"pos": Vector3(93.4, 0, 14.0 + i * 24.0), "f": PI * -.5})
+	for i in 9: benches.append({"pos": Vector3(-658.4, 0, -110.0 + i * 38.0), "f": PI * -.5})
+	for s: Array in [["Washington Ave", 60, 1.0], ["Collins Ave", 170, -1.0], ["Alton Road", 64, 1.0], ["Biscayne Blvd", 60, -1.0], ["Biscayne Blvd", 170, -1.0], ["Miami Ave", -50, -1.0], ["7th Ave", 50, 1.0], ["7th Ave", -60, -1.0], ["12th Ave", 160, 1.0], ["7th Ave", 400, 1.0], ["Miami Ave", 380, 1.0]]:
+		var av := ave(s[0]); benches.append({"pos": Vector3(av.x + s[2] * (av.w * .5 + 2.9), 0, s[1]), "f": (.5 if s[2] > 0.0 else -.5) * PI, "bus": true})
 	for b in benches: b.pos = off_path(b.pos, .8)
 	for i in 40: beach_spots.append(Vector3(122.0 + fmod(i * 7.3, 24.0), 0, 8.0 + i * 8.4))
-	for a in 2:
-		for s in 3:
-			for e in 2: dumpsters.append(Vector3(alley_x(a) + (2.1 if e == 0 else -2.1), 0, s * 110.0 + 30.0 + e * 46.0))
+	for a in CityData.ALLEYS.size():
+		var l: Dictionary = CityData.ALLEYS[a]; var n := int((l.z1 - l.z0) / 110.0)
+		for s in n: for e in 2: dumpsters.append(Vector3(l.x + (2.1 if e == 0 else -2.1), 0, l.z0 + s * 110.0 + 30.0 + e * 46.0))
+	for i in 5: domino.append({"pos": Vector3(-914.0 + i * 5.2, 0, 300.0)})
 
 ## --- sight, light, walls ---
 ## How many walls stand between two points, and whether one can see through.
@@ -314,11 +514,12 @@ func barrier(a: Vector3, z: Vector3) -> Dictionary:
 	var x0 := minf(p.x, q.x) - .01; var x1 := maxf(p.x, q.x) + .01
 	var z0 := minf(p.y, q.y) - .01; var z1 := maxf(p.y, q.y) + .01
 	var between := false
-	var near: Array[Dictionary] = []
-	for c: Dictionary in _columns:
-		if c.x1 < x0 or c.x0 > x1: continue
-		for b: Dictionary in c.list: if b.zb >= z0 and b.za <= z1 and b.rect.end.x >= x0 and b.rect.position.x <= x1: near.append(b)
-	for b in near:
+	var near := {}
+	for cx in range(floori(x0 / 40.0), floori(x1 / 40.0) + 1):
+		for cy in range(floori(z0 / 40.0), floori(z1 / 40.0) + 1):
+			for b: Dictionary in _cells.get(Vector2i(cx, cy), []): if b.rect.end.y >= z0 and b.rect.position.y <= z1 and b.rect.end.x >= x0 and b.rect.position.x <= x1: near[b.id] = b
+	for id: int in near:
+		var b: Dictionary = near[id]
 		var r: Rect2 = b.rect
 		var pi := r.has_point(p); var qi := r.has_point(q)
 		if pi and qi:
@@ -327,14 +528,16 @@ func barrier(a: Vector3, z: Vector3) -> Dictionary:
 				var hit: Variant = Geometry2D.segment_intersects_segment(lp, lq, w.a, w.b)
 				if hit != null and not in_gap(w, hit): walls += 1; clear = false
 			for i: Dictionary in b.plan.items:
-				if i.k in ["gondola", "clothes", "shelf"] and Geometry2D.segment_intersects_segment(lp, lq, Vector2(i.u, i.v - i.d * .5), Vector2(i.u, i.v + i.d * .5)) != null: clear = false
+				if i.k in ["gondola", "clothes", "shelf", "wardrobe"] and Geometry2D.segment_intersects_segment(lp, lq, Vector2(i.u, i.v - i.d * .5), Vector2(i.u, i.v + i.d * .5)) != null: clear = false
 		elif pi or qi:
 			var inner := to_local(b, a if pi else z); var outer := to_local(b, z if pi else a)
 			walls += 1
 			var t := inner.y / maxf(inner.y - outer.y, .001)
 			var u := lerpf(inner.x, outer.x, t)
 			# Only the front is glass; side and back walls block sight.
-			if outer.y > 0.0 or u < .6 or u > b.room - .6 or not (b.plan.glass or absf(u - b.plan.door) < .5): clear = false
+			var seen: bool = b.plan.glass or absf(u - b.plan.door) < (b.plan.gate * .5 if b.plan.has("gate") else .5)
+			if not seen: for d: Dictionary in b.doors: if absf(u - d.u) < .5: seen = true
+			if outer.y > 0.0 or u < .6 or u > b.room - .6 or not seen: clear = false
 			for w: Dictionary in b.plan.walls:
 				var hit: Variant = Geometry2D.segment_intersects_segment(inner, outer, w.a, w.b)
 				if hit != null and not in_gap(w, hit): walls += 1; clear = false
@@ -348,9 +551,9 @@ func barrier(a: Vector3, z: Vector3) -> Dictionary:
 ## Light on a person's face at a point: 0 pitch dark, 1 full daylight.
 func light_at(p: Vector3, daylight: float, open_now: Callable) -> float:
 	var b := building_at(p)
-	if b >= 0: return maxf(.75 if open_now.call(b) else .06, daylight * .35)
-	var l := maxf(daylight, .03)
-	for lamp in lamps:
+	if b >= 0 and not open_air(p): return maxf(.75 if open_now.call(b) else .06, daylight * .35)
+	var l := maxf(daylight, .03 if b < 0 else .16)
+	for lamp: Vector3 in _lamp_cells.get(Vector2i(floori(p.x / 20.0), floori(p.z / 20.0)), []):
 		var d := Vector2(lamp.x - p.x, lamp.z - p.z).length()
 		if d < 14.0: l = maxf(l, .42 * (1.0 - smoothstep(3.0, 14.0, d)))
 	return clampf(l, 0.0, 1.0)

@@ -17,8 +17,9 @@ var lost_t := 0.0
 var last_known := Vector3.ZERO
 
 func setup(rng: RandomNumberGenerator) -> void:
-	for i in 5:
-		units.append({"id": i, "state": "patrol", "pos": Vector3(CityMap.AVENUES[i % 3].x + 1.8, 0, 40.0 + 62.0 * i), "goal": Vector3.ZERO, "route": [], "t": 0.0, "call": -1, "careful": rng.randf_range(.35, .95), "speed": 0.0, "heading": 0.0, "foot": Vector3.ZERO})
+	for i in BEATS.size():
+		units.append({"id": i, "beat": BEATS[i], "force": "city" if i > 4 else "beach", "state": "patrol", "pos": Vector3.ZERO, "goal": Vector3.ZERO, "route": [], "t": 0.0, "call": -1, "careful": rng.randf_range(.35, .95), "speed": 0.0, "heading": 0.0, "foot": Vector3.ZERO})
+		units[i].pos = snap_road(_beat(units[i], rng))
 
 func call_in(sim: CitySim, kind: String, pos: Vector3, incident: int, desc: Dictionary, by: String) -> void:
 	for c: Dictionary in calls:
@@ -31,21 +32,17 @@ func call_in(sim: CitySim, kind: String, pos: Vector3, incident: int, desc: Dict
 	sim.emit("DISPATCH", pos, {"kind": kind, "desc": desc, "by": by})
 
 static func snap_road(p: Vector3) -> Vector3:
-	var best := Vector3.ZERO; var bd := 1e9
-	for a in CityMap.AVENUES:
-		var q := Vector3(a.x + 1.8, 0, clampf(p.z, CityMap.NORTH, CityMap.SOUTH))
-		if q.distance_to(p) < bd: bd = q.distance_to(p); best = q
-	return best
+	var r := CityMap.on_road(p); return r.pos + (Vector3(1.8, 0, 0) if r.span.axis == 0 else Vector3(0, 0, 1.8))
 
-## Manhattan route on the street grid.
-static func road_route(a: Vector3, b: Vector3) -> Array:
-	var from := snap_road(a); var to := snap_road(b)
-	if absf(from.x - to.x) < 1.0: return [to]
-	var best := 0.0; var bd := 1e9
-	for s in CityMap.STREETS:
-		var d := absf(from.z - s.z) + absf(to.z - s.z)
-		if d < bd: bd = d; best = s.z + 2.0
-	return [Vector3(from.x, 0, best), Vector3(to.x, 0, best), to]
+static func road_route(a: Vector3, b: Vector3) -> Array: return CityMap.drive(a, b)
+
+## Two departments share this city, and a bay between them. Each works its own side.
+const BEATS := ["South Beach", "South Beach", "South Beach", "Flamingo", "Alton Road", "Downtown", "Downtown", "Overtown", "Little Havana", "Little Havana", "Brickell"]
+static func force_at(p: Vector3) -> String: return "city" if CityMap.mainland(p) else "beach"
+
+func _beat(u: Dictionary, rng: RandomNumberGenerator) -> Vector3:
+	for a: Array in CityData.AREAS: if a[0] == u.beat: return Vector3(rng.randf_range(maxf(a[1], CityMap.WEST), minf(a[2], 85.0)), 0, rng.randf_range(maxf(a[3], -120.0), minf(a[4], 440.0)) if u.force == "city" else rng.randf_range(0.0, 330.0))
+	return u.pos
 
 func _drive(u: Dictionary, dt: float, v: float) -> bool:
 	if u.route.is_empty(): u.speed = 0.0; return true
@@ -69,7 +66,7 @@ func step(sim: CitySim, dt: float, rng: RandomNumberGenerator) -> void:
 		match u.state:
 			"patrol":
 				if _drive(u, dt, 7.0):
-					var bias: Vector3 = sim.media.hot_spot if sim.media.pressure > .3 and rng.randf() < .5 else Vector3(CityMap.AVENUES[rng.randi() % 3].x, 0, rng.randf_range(0, 330))
+					var bias: Vector3 = sim.media.hot_spot if sim.media.pressure > .3 and rng.randf() < .5 and force_at(sim.media.hot_spot) == u.force else _beat(u, rng)
 					u.route = road_route(u.pos, bias)
 				_eyes(sim, u, dt, rng)
 			"enroute":
@@ -120,8 +117,8 @@ func _dispatch(sim: CitySim, rng: RandomNumberGenerator) -> void:
 		if sim.clock.seconds - c.time < 60.0: continue  # intake and radio time
 		var best := -1; var bd := 1e9
 		for u: Dictionary in units:
-			if u.state in ["patrol", "search"] and u.pos.distance_to(c.pos) < bd: bd = u.pos.distance_to(c.pos); best = u.id
-		if best < 0: return
+			if u.force == force_at(c.pos) and u.state in ["patrol", "search"] and u.pos.distance_to(c.pos) < bd: bd = u.pos.distance_to(c.pos); best = u.id
+		if best < 0: continue
 		var u: Dictionary = units[best]
 		u.state = "enroute"; u.call = c.id; u.route = road_route(u.pos, c.pos); c.taken = best
 		sim.emit("UNIT_SENT", u.pos, {"unit": best, "kind": c.kind})
@@ -189,9 +186,11 @@ func _ambulance(sim: CitySim, dt: float) -> void:
 	a.t -= dt
 	match a.state:
 		"idle":
+			if a.t > -1.0: return
+			a.t = 0.0
 			for n in sim.people:
 				if n.alive and not n.gone and n.down() and n.incident >= 0 and sim.cases.incidents[n.incident].reported >= 0.0 and n.stash == "":
-					a.state = "coming"; a.patient = n.id; a.t = 18.0 + n.pos.distance_to(Vector3(-20, 0, 270)) / 14.0
+					a.state = "coming"; a.patient = n.id; a.t = 18.0 + n.pos.distance_to(Vector3(-810, 0, 180) if CityMap.mainland(n.pos) else Vector3(-20, 0, 270)) / 14.0
 					sim.emit("AMBULANCE", n.pos, {}); break
 		"coming":
 			if a.t <= 0.0: a.state = "treating"; a.t = 9.0
