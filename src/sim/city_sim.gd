@@ -1152,6 +1152,7 @@ func work_scene(incident: int, careful: float, watched := false) -> void:
 
 ## A body with police standing over it: named, photographed, taken away.
 func claim(incident: int) -> void:
+	if incident < 0: return
 	var inc: Dictionary = cases.incidents[incident]
 	var v: Npc = people[inc.victim] if inc.victim >= 0 else null
 	if v and not v.alive: cases.assign_case(incident, self)  # a body is a case, whatever else there is

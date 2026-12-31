@@ -12,10 +12,13 @@ Run `Miami87.exe` (Windows 10/11, 64-bit). To build it: open the project in Godo
 |---|---|
 | W A S D, mouse | walk, look |
 | Shift / Ctrl | run / move quietly |
-| E | talk, use, get in |
+| E | talk, use, get in, pick up |
+| T | take what isn't yours: a shelf, a pocket, a drawer, a television, a car |
+| Left / right mouse, with something in your hand | use it, open it / hold it close |
+| G / X | put it away / put it down |
 | V | first or third person |
 | Left / right mouse | strike or fire / aim |
-| H | hands and pockets |
+| H | hands and pockets: pick what to hold |
 | C | up close: take someone unawares, asleep, sitting, or beside you in a parked car (hold, for bare hands; let go and they live) |
 | R (hold) | clean blood, wipe prints, with rags |
 | F | flashlight |
@@ -29,6 +32,8 @@ All keys can be changed; a gamepad works too. Sleeping saves. So does the pause 
 
 ## Things to know
 - The Night Owl needs you Monday, Tuesday, Thursday, Friday and Saturday at ten. Ask at the counter. Work the night on your feet, or let it go by.
+- The first nights you know the way without being told twice. After that the notebook has the address, the hours and what is next, and the map has work and home circled.
+- Things can be bought, held, used, dropped and stolen. Pawn shops write names down. A stolen car is only missing once its owner looks out of the window; a garage has paint and plates.
 - Someone lives across the hall, and someone calls. Be home in the day. Being liked has its uses.
 - Small things get left behind. They can be picked up, if you look down.
 - The calendar on your wall lets days, a week, a month or a season go by. You never have to use it. Everything goes on meanwhile.

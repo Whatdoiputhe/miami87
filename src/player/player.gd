@@ -168,8 +168,14 @@ func _fight(dt: float, aiming: bool) -> void:
 	else:
 		if st.stamina < .08: return
 		swing_t = 0.0; _hit = false; st.stamina = maxf(0.0, st.stamina - w.tire * 1.6)
-		human.act("swing"); human.action_time = 0.0; human.swing_time = w.time
+		human.act("swing"); human.blow = _next_blow(); human.action_time = 0.0; human.swing_time = w.time
 		Sound.at("whoosh", position + Vector3(0, 1.3, 0), -8.0)
+
+var _combo := 0
+## One, two, and then whatever is open. Going for somebody on the ground is always down at them.
+func _next_blow() -> int:
+	_combo += 1; if st.weapon != "hands": return _combo
+	return [1, 0, 2, 0, 3, 2, 4][_combo % 7]
 
 func _land() -> void:
 	var w: Dictionary = PlayerState.WEAPONS[st.weapon]; var best := -1; var bd := 1e9
@@ -185,6 +191,7 @@ func _land() -> void:
 	if st.weapon != "hands" or res.get("severity", 0.0) > .15: actors.marks.add(0, n.pos + forward() * .4, .9, .9, randf() * TAU, .9)
 	if st.weapon != "hands": fx.wound(at + forward() * .1, forward() + human.global_basis.x * randf_range(-.5, .5), res.get("severity", .3), actors.marks)
 	if n.down(): actors.shove(best, forward() * 1.1)
+	else: var to: Array = Human.LANDS[human.throws()]; actors.rock(best, forward(), .16 if st.weapon == "hands" else .10, to)
 	struck.emit(res, best)
 
 func _drag() -> void:

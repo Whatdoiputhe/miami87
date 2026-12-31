@@ -222,13 +222,15 @@ func fight() -> void:
 	ok(not hurt, "children cannot be harmed by any means (%d tried)" % mini(kids.size(), 5))
 	n = null
 	for x in g.sim.people: if not x.minor and x.alive and x.place < 0 and not x.gone and not x.hidden and x.pain() == 0.0: n = x; break
-	n.path.clear(); n.act = "bench"; await put(n.pos + Vector3(0, 0, 5.0)); var shots := 0
+	n.path.clear(); n.act = "bench"; var from_ := n.pos + Vector3(0, 0, 5.0)
+	for q: Vector3 in [Vector3(0, 0, 5), Vector3(5, 0, 0), Vector3(0, 0, -5), Vector3(-5, 0, 0)]: var at_ := n.pos + q; if g.sim.map.barrier(at_, n.pos).walls == 0 and g.sim.map.building_at(at_) < 0: from_ = at_; break
+	await put(from_); var shots := 0
 	Input.action_press("aim"); await frames(20)
 	while not n.down() and p.st.rounds > 0:
 		var h := g.actors.human(n.id)
 		if h == null: break
 		for q in 4: var to := h.position + Vector3(0, 1.2, 0) - p.cam.global_position; p.yaw = atan2(-to.x, -to.z); p.pitch = atan2(to.y, Vector2(to.x, to.z).length()); await get_tree().process_frame
-		await press("attack", 1); shots += 1; await frames(18)
+		await press("attack", 1); shots += 1; await frames(18); if n.pain() == 0.0: print("    missed: %s, person at %s %s, %.1f m, wall %s" % [n.act, n.pos, n.pose, h.position.distance_to(p.position), p.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(p.cam.global_position, h.position + Vector3(0, 1.2, 0), 1)).get("position", "none")])
 	Input.action_release("aim"); ok(n.pain() > .3, "the revolver works (%d shots, pain %.2f)" % [shots, n.pain()])
 	p.st.weapon = "hands"
 
@@ -1187,3 +1189,18 @@ func gallery() -> void:
 		g.player.first = false; g.player.yaw = g.player.human.rotation.y + 2.6; await frames(50); await _tap("attack") if not g.player.held.open else null; await frames(46); await _snap(k.replace(" ", "_") + "_c"); g.player.yaw = g.player.human.rotation.y; await frames(80)
 		if g.player.held.open: await _tap("attack")
 		g.player.held.put_away(); s.goods.loose.clear(); p.items.erase(k); calm(); await frames(10)
+
+## Pictures only: each way of hitting somebody, wound up, landing, and what it does to them.
+func blows() -> void:
+	await fresh(); calm(); var s := g.sim; var p := s.player; s.clock.seconds = 86400.0 * 3 + 15.0 * 3600.0; s.skip(2.0); await put(s.map.buildings[p.home].outside, .6); var n: Npc = null
+	for q in s.people: if q.place < 0 and not q.hidden and not q.far and not q.down() and (n == null or q.pos.distance_to(p.pos) < n.pos.distance_to(p.pos)): n = q
+	for q: String in ["hands", "knife", "hammer"]:
+		p.items[q] = 1; for i in Human.BLOWS[q].size():
+			n.wounds.clear(); n.blood = 1.0; n.pos = p.pos + g.player.forward() * .95; n.path.clear(); n.act = "stand"; n.alarm = ""; n.heading = g.player.human.rotation.y + PI; await frames(3)
+			p.weapon = q; g.player.human.weapon = q; var h := g.player.human; h.blow = i; var v: Dictionary = g.actors.people[n.id]; var c := g.player.cam; g.player.set_process(false); g.player.set_physics_process(false); g.actors.set_process(false); g.set_process(false)
+			var side := h.global_basis.x.normalized(); var f := -h.global_basis.z.normalized(); h.position = Vector3.ZERO; h.visible = true; h.head_mesh.visible = true; var w: Human = v.h; w.visible = true; w.global_position = h.global_position + f * .9; w.rotation.y = h.rotation.y + PI
+			c.global_position = h.global_position + f * .45 + side * 2.3 + Vector3(0, 1.45, 0); c.look_at(h.global_position + f * .45 + Vector3(0, 1.15, 0)); c.fov = 50; h.act("swing"); h.swing_time = 1.0; h.action_time = 0.0
+			for step in 3:
+				for j in [12, 13, 7][step]: h.animate(1.0 / 60.0, 0.0); w.animate(1.0 / 60.0, 0.0); if step == 2 and j == 0: w.flinch(Human.LANDS[h.throws()][0], Human.LANDS[h.throws()][1])
+				await _snap("%s%d_%d" % [q, i, step])
+			h.act(""); g.player.set_process(true); g.player.set_physics_process(true); g.actors.set_process(true); g.set_process(true); await frames(5)

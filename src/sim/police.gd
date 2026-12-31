@@ -239,7 +239,7 @@ func _scene(sim: CitySim, s: Dictionary, dt: float, rng: RandomNumberGenerator) 
 				var v := _spot(sim, k); if v >= 0: _found(sim, s, c, v)
 			if there and k.t <= 0.0: _job(sim, s, c, u, k, n, rng)
 	if s.stage == "crime" and not s.worked and s.clock - s.get("since", 0.0) > 45.0 and not here.any(func(u: Dictionary) -> bool: return u.cops.any(func(k: Dictionary) -> bool: return k.job in ["check", "radio", "tape", "search", "ask"])):
-		s.worked = true; sim.work_scene(s.inc, s.careful, true)
+		s.worked = true; if s.inc >= 0: sim.work_scene(s.inc, s.careful, true)
 	if s.stage == "crime" and s.worked:
 		var v: Npc = sim.people[s.body] if s.body >= 0 else null
 		if v == null or v.gone or s.clock - s.get("since", 0.0) > 420.0: if v and not v.alive and not v.gone: sim.claim(v.incident)

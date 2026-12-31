@@ -240,6 +240,13 @@ func _bedtime(n: Npc, v: Dictionary, h: Human, a: String, dt: float) -> String:
 func shove(id: int, push: Vector3) -> void:
 	if people.has(id) and people[id].doll == null: _fall(id, people[id], push)
 
+## Hit, and still up: the head goes the way it was knocked, and he gives half a step if there is anywhere to give it.
+func rock(id: int, way: Vector3, by: float, to: Array) -> void:
+	if not people.has(id): return
+	var v: Dictionary = people[id]; var n := sim.people[id]; v.h.flinch(to[0], to[1]); v.hurt = n.pain() + float(n.wounds.size())
+	if n.pose in ["sit", "lie", "eat"] or sim.map.barrier(n.pos, n.pos + way * (by + .3)).walls > 0 or sim.map.building_at(n.pos + way * by) != sim.map.building_at(n.pos): return
+	n.pos += Vector3(way.x, 0, way.z) * by
+
 func _fall(id: int, v: Dictionary, push: Vector3) -> void:
 	var n := sim.people[id]
 	var d := Ragdoll.new(); d.space = get_world_3d().direct_space_state

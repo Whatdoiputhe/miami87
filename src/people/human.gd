@@ -272,16 +272,17 @@ func animate(delta: float, velocity: float) -> void:
 	hips_pos.y -= .18 * drag
 
 	var lean := .03 + .05 * moving + .16 * run + .22 * crouch + .20 * elderly + .10 * tired + .12 * scared - .10 * sit + 1.45 * kneel + .55 * drag
-	lean += hit.y * .30 + _flinch * .55 + clampf(_push * .025, -.12, .14) * (1.0 - sit)
+	var fold_ := .55 if _high < 0.0 else lerpf(.95, -.38, clampf(_high, 0.0, 1.0)); var spin := .3 if _high < 0.0 else -_snap * .45
+	lean += hit.y * .30 + _flinch * fold_ + clampf(_push * .025, -.12, .14) * (1.0 - sit)
 	lean *= lerpf(1.0, -.5, clampf(travel.y, 0.0, 1.0) * moving * (1.0 - drag))
-	var twist := sin(_phase * TAU) * (.10 + .10 * run) * moving - hit.x * 1.0 - _flinch * .3
+	var twist := sin(_phase * TAU) * (.10 + .10 * run) * moving - hit.x * 1.0 - _flinch * spin
 	var bank := clampf(-_turn * sv * .018, -.16, .16)
 	_pose(HIPS, Quaternion(Vector3.UP, twist * .6) * Quaternion(Vector3.BACK, sin(_phase * TAU) * .03 * moving + drunk * sin(_time * 1.3) * .06 + hip_roll + bank) * Quaternion(Vector3.RIGHT, -lean * .25))
 	_pose(SPINE, _global[HIPS] * Quaternion(Vector3.RIGHT, -lean * .4) * Quaternion(Vector3.BACK, -hip_roll * .9) * Quaternion(Vector3.UP, -twist * .5))
 	_pose(CHEST, _global[SPINE] * Quaternion(Vector3.RIGHT, -lean * .45 - breath) * Quaternion(Vector3.BACK, -hip_roll * .7) * Quaternion(Vector3.UP, -twist * .9))
 
-	var jolt := -(_flinch * .5 + clampf(_push * .02, -.10, .12) * (1.0 - sit) + .34 * sin(motion.fade * PI) * motion.rise + .10 * scared * moving) - hit.y * .22
-	var add := Quaternion(Vector3.RIGHT, jolt) * Quaternion(Vector3.BACK, bank + drunk * sin(_time * 1.3) * .09) * Quaternion(Vector3.UP, -hit.x * .8 - _flinch * .3)
+	var jolt := -(_flinch * fold_ * .9 + clampf(_push * .02, -.10, .12) * (1.0 - sit) + .34 * sin(motion.fade * PI) * motion.rise + .10 * scared * moving) - hit.y * .22
+	var add := Quaternion(Vector3.RIGHT, jolt) * Quaternion(Vector3.BACK, bank + drunk * sin(_time * 1.3) * .09) * Quaternion(Vector3.UP, -hit.x * .8 - _flinch * spin)
 	if real > 0.0:
 		var hp := motion.hips + Vector3(drunk * sin(_time * 1.7) * .06, -.05 * _flinch - .05 * _stance - .03 * absf(hit.y), -.10 * maxf(hit.y, 0.0) + .05 * maxf(-hit.y, 0.0))
 		for i in 2:  # never let a leg run out of length
@@ -325,6 +326,8 @@ func animate(delta: float, velocity: float) -> void:
 	if nod > .01 or _agree > .01:
 		_agree = move_toward(_agree, nod, delta * 2.0); var yes := maxf(0.0, sin(_time * 1.1 + habit)) * sin(_time * 9.0) * .07 * _agree
 		_pose(HEAD, Quaternion(Vector3.RIGHT, -yes - .03 * _agree) * _global[HEAD])
+	if _flinch > 0.0 and _high >= 0.0:  # the neck goes further than the rest of him
+		var hard := _flinch * _flinch * clampf(_high, 0.0, 1.6); _pose(HEAD, Quaternion(Vector3.UP, _snap * .75 * hard) * Quaternion(Vector3.BACK, _snap * .30 * hard) * Quaternion(Vector3.RIGHT, .55 * hard - .5 * _flinch * (1.0 - minf(_high, 1.0))) * _global[HEAD])
 	if _dw > 0.0:
 		var bow := Quaternion(Vector3.UP, _deed.twist * .5 * _dw) * Quaternion(Vector3.RIGHT, -(_deed.lean * .6 + _deed.nod * .5) * _dw) * Quaternion(Vector3.BACK, _deed.roll * .8 * _dw)
 		_pose(NECK, bow * _global[NECK]); _pose(HEAD, Quaternion(Vector3.RIGHT, -_deed.nod * .5 * _dw) * bow * _global[HEAD])
@@ -350,7 +353,9 @@ func _pose(bone: int, q: Quaternion) -> void:
 
 
 ## Something struck this person and they are still standing.
-func flinch() -> void: _flinch = 1.0
+## side is the way the head is knocked, high whether it was the head or the body.
+func flinch(side := 0.0, high := -1.0) -> void: _flinch = 1.0; _snap = side; _high = high
+var _snap := 0.0; var _high := -1.0
 
 ## Get up off the floor instead of appearing on both feet.
 ## Between lying and sitting there is no standing.
@@ -367,17 +372,29 @@ func _face(delta: float) -> void:
 ## A short reach forward: doors, switches, counters, things on the ground.
 func use() -> void: _use = 1.0
 
+## A man in a fight does not throw the same one twice running: cross, jab, hook, one to the body, one from underneath.
+var blow := 0
+const BLOWS := {"hands": ["", "1", "2", "3", "4"], "knife": ["", "1"], "hammer": ["", "1"]}
+## [which side the head goes, how high it lands]
+const LANDS := {"hands": [1.0, 1.0], "hands1": [-.6, 1.0], "hands2": [-1.0, 1.0], "hands3": [.3, 0.0], "hands4": [.1, 1.6], "knife": [.2, 0.0], "knife1": [.6, .7], "hammer": [.4, 1.0], "hammer1": [1.0, 1.0]}
+func throws() -> String: var w: String = weapon if BLOWS.has(weapon) else "hands"; return w + BLOWS[w][blow % BLOWS[w].size()]
 const KEYS := {  # time, right hand (from the chest), left hand, twist, drive
 	"knife": [[0.0, Vector3(.20, -.06, -.26), Vector3(-.16, .04, -.26), 0.0, 0.0], [.24, Vector3(.30, -.10, .06), Vector3(-.12, .10, -.34), -.55, -.5], [.42, Vector3(.02, .02, -.52), Vector3(-.20, .02, -.10), .55, 1.0], [.58, Vector3(.04, -.02, -.44), Vector3(-.20, .0, -.12), .45, .8], [1.0, Vector3(.20, -.06, -.26), Vector3(-.16, .04, -.26), 0.0, 0.0]],
 	"hammer": [[0.0, Vector3(.24, .06, -.22), Vector3(-.16, .02, -.26), 0.0, 0.0], [.27, Vector3(.26, .46, .08), Vector3(-.14, .14, -.36), -.5, -.6], [.42, Vector3(.0, .10, -.50), Vector3(-.22, -.02, -.10), .4, 1.0], [.56, Vector3(-.14, -.20, -.36), Vector3(-.22, -.04, -.08), .55, .9], [1.0, Vector3(.24, .06, -.22), Vector3(-.16, .02, -.26), 0.0, 0.0]],
-	"hands": [[0.0, Vector3(.11, .20, -.24), Vector3(-.12, .20, -.28), 0.0, 0.0], [.22, Vector3(.20, .16, -.06), Vector3(-.10, .22, -.30), -.45, -.4], [.42, Vector3(.0, .21, -.53), Vector3(-.10, .20, -.20), .55, .8], [.52, Vector3(.02, .20, -.46), Vector3(-.10, .20, -.20), .45, .6], [1.0, Vector3(.11, .20, -.24), Vector3(-.12, .20, -.28), 0.0, 0.0]]}
+	"hands": [[0.0, Vector3(.11, .20, -.24), Vector3(-.12, .20, -.28), 0.0, 0.0], [.22, Vector3(.20, .16, -.06), Vector3(-.10, .22, -.30), -.45, -.4], [.42, Vector3(.0, .21, -.53), Vector3(-.10, .20, -.20), .55, .8], [.52, Vector3(.02, .20, -.46), Vector3(-.10, .20, -.20), .45, .6], [1.0, Vector3(.11, .20, -.24), Vector3(-.12, .20, -.28), 0.0, 0.0]],
+	"hands1": [[0.0, Vector3(.11, .20, -.24), Vector3(-.12, .20, -.28), 0.0, 0.0], [0.2, Vector3(.12, .19, -.20), Vector3(-.17, .19, -.16), .22, -.2], [0.42, Vector3(.12, .22, -.20), Vector3(-.01, .22, -.53), -.42, .5], [0.52, Vector3(.12, .21, -.21), Vector3(-.03, .21, -.46), -.35, .4], [1.0, Vector3(.11, .20, -.24), Vector3(-.12, .20, -.28), 0.0, 0.0]],
+	"hands2": [[0.0, Vector3(.11, .20, -.24), Vector3(-.12, .20, -.28), 0.0, 0.0], [0.24, Vector3(.11, .22, -.22), Vector3(-.40, .14, -.10), .60, -.3], [0.42, Vector3(.10, .20, -.20), Vector3(.03, .22, -.40), -.75, .5], [0.55, Vector3(.10, .19, -.20), Vector3(.14, .20, -.30), -.80, .4], [1.0, Vector3(.11, .20, -.24), Vector3(-.12, .20, -.28), 0.0, 0.0]],
+	"hands3": [[0.0, Vector3(.11, .20, -.24), Vector3(-.12, .20, -.28), 0.0, 0.0], [0.24, Vector3(.24, -.16, -.04), Vector3(-.10, .22, -.26), -.50, -.1], [0.42, Vector3(.03, -.12, -.48), Vector3(-.09, .22, -.20), .55, 1.15], [0.54, Vector3(.05, -.11, -.42), Vector3(-.09, .22, -.20), .48, .9], [1.0, Vector3(.11, .20, -.24), Vector3(-.12, .20, -.28), 0.0, 0.0]],
+	"hands4": [[0.0, Vector3(.11, .20, -.24), Vector3(-.12, .20, -.28), 0.0, 0.0], [0.25, Vector3(.20, -.24, -.12), Vector3(-.10, .21, -.26), -.35, .7], [0.42, Vector3(.03, .28, -.40), Vector3(-.12, .14, -.18), .35, -.15], [0.56, Vector3(.02, .38, -.32), Vector3(-.12, .14, -.18), .40, -.3], [1.0, Vector3(.11, .20, -.24), Vector3(-.12, .20, -.28), 0.0, 0.0]],
+	"knife1": [[0.0, Vector3(.20, -.06, -.26), Vector3(-.16, .04, -.26), 0.0, 0.0], [0.25, Vector3(.26, .38, .04), Vector3(-.14, .16, -.34), -.45, -.5], [0.42, Vector3(.02, .16, -.48), Vector3(-.20, .02, -.12), .45, .9], [0.58, Vector3(-.06, -.06, -.38), Vector3(-.20, .0, -.12), .55, .9], [1.0, Vector3(.20, -.06, -.26), Vector3(-.16, .04, -.26), 0.0, 0.0]],
+	"hammer1": [[0.0, Vector3(.24, .06, -.22), Vector3(-.16, .02, -.26), 0.0, 0.0], [0.28, Vector3(.42, .24, .06), Vector3(-.12, .10, -.34), -.75, -.4], [0.42, Vector3(.04, .18, -.48), Vector3(-.24, .0, -.08), .55, .8], [0.58, Vector3(-.26, .08, -.30), Vector3(-.24, .0, -.08), .75, .7], [1.0, Vector3(.24, .06, -.22), Vector3(-.16, .02, -.26), 0.0, 0.0]]}
 var _right := Vector3.ZERO; var _left := Vector3.ZERO
 
 ## Where an attack is right now. Returns twist and drive; the hands go to _right and _left.
 func _attack(delta: float) -> Vector2:
 	var w := _weight("swing", action == "swing", delta, 9.0)
 	if w <= 0.0: return Vector2.ZERO
-	var k: Array = KEYS.get(weapon, KEYS.hands); var t := clampf(action_time / swing_time, 0.0, 1.0) if action == "swing" else 1.0; var i := 0
+	var k: Array = KEYS[throws()]; var t := clampf(action_time / swing_time, 0.0, 1.0) if action == "swing" else 1.0; var i := 0
 	while i < k.size() - 2 and t > k[i + 1][0]: i += 1
 	var u: float = clampf((t - k[i][0]) / (k[i + 1][0] - k[i][0]), 0.0, 1.0)
 	u = u * u if i == 1 else u * u * (3.0 - 2.0 * u)  # the blow itself accelerates
