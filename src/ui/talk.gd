@@ -2,6 +2,15 @@ class_name Talk
 ## What residents say. Lines depend on work, the hour, the weather, the news, what they know and how long they have known you.
 ## Never on background.
 
+const LED := {
+	"yes_ride": ["You don't mind? It's not far. ...It's a little far.", "Oh, thank God. My feet are done.", "Sure. Okay. Sure."], "yes_carry": ["Is it heavy? Never mind. Where's the car?", "I've got two arms. Lead on.", "All right. Five minutes."],
+	"yes_visit": ["Just coffee? ...I could have a coffee.", "Okay. I should warn you, I talk.", "Nobody's asked me up for a coffee since March."], "yes_walk": ["I'd like that. I don't love this stretch.", "Two's better than one. Okay.", "You're going this way? Come on, then."],
+	"no": ["No. Thank you. I'm fine.", "That's nice of you. No.", "I've got somebody coming.", "I'd rather walk. It's not you."], "no_fear": ["No. Get away from me.", "Are you serious? With everything that's going on?", "I don't know you. No. I'm going to stand over there now.", "That's what he does. That's what they said he does."],
+	"uneasy": ["You're quiet.", "You don't talk much, do you?", "...Is this the way?", "I think I left something on. At home."], "stop": ["You can stop here. Here's fine.", "I'm going to go now. Okay? Okay.", "No, really. This is close enough. Stop."],
+	"home": ["This is me. Thank you. You're a good person, you know that?", "That's my light. Good night. Get home safe.", "Thanks. I'd have been an hour."], "car": ["Okay. What are we lifting?", "This one? What do you need?"], "room": ["So this is you. It's... tidy.", "You don't have any pictures up.", "I'll sit here. Is here all right?"],
+	"thanks": ["I should get back. This was nice.", "That's that, then. You take care."], "leave": ["I'm going to go. Don't walk with me.", "I changed my mind. Good night."], "bolt": ["Let me go! Somebody! Somebody!", "Get away from me! Help!"],
+	"talk": ["My mother used to live on this block. It was all oranges then.", "You ever think about just driving to Georgia? Not for anything. Just to have done it.", "I had a cat. He moved in with the people downstairs. I still see him.", "Everybody I know says they're leaving. Nobody's left.", "What do you do, nights? You have a nights face.", "I like it when it's like this. Nobody wanting anything."]}
+
 const HELLO := {
 	"retiree": ["Hot one, isn't it. My knees say rain.", "You learn everybody's shoes, sitting here.", "You're the young man from the Seabreeze. You keep late hours.", "My doctor told me to walk. I walked. Now I'm sitting.", "They took out the good bench. This is the other bench.",
 		"You want advice? Buy a hat.", "There were nine of us who played cards. There's three of us who play cards.", "Don't get up. I'm only passing. I'll be passing for about ten minutes."],

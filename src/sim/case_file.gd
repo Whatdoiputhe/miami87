@@ -2,7 +2,9 @@ class_name CaseFile
 extends RefCounted
 ## The detective: evidence in, beliefs out. Every shift in belief names the evidence behind it.
 
-const LAB_DAYS := {"blood": [3.0, 9.0], "print": [1.0, 4.0], "casing": [4.0, 12.0], "object": [1.0, 5.0], "tool": [2.0, 6.0]}
+const LAB_DAYS := {"blood": [3.0, 9.0], "print": [1.0, 4.0], "casing": [4.0, 12.0], "object": [1.0, 5.0], "tool": [2.0, 6.0], "footprint": [1.0, 5.0]}
+var soles: Array = []    ## what the player has been seen, or found, to own for shoes
+var guns: Array = []     ## barrels the lab has fired into a tank
 
 var detective := {"full": "Alan Reyes", "skill": .62, "since": 0.0}
 var bicycles := -1          ## the day they took it off the first one
@@ -73,6 +75,13 @@ func similarity(a: Dictionary, b: Dictionary, sim: CitySim) -> float:
 	s += .12 * (1.0 - smoothstep(4.0, 60.0, absf(a.time - b.time) / 86400.0))
 	return s
 
+## The same barrel twice. The lab does not need a feeling about it.
+func _same_gun(a: Dictionary, b: Dictionary, now: float) -> bool:
+	var g := {}
+	for e: Dictionary in evidence: if e.type == "casing" and e.ready <= now and e.data.get("gun", 0) > 0 and e.incident in a.incidents: g[e.data.gun] = true
+	for e: Dictionary in evidence: if e.type == "casing" and e.ready <= now and e.incident in b.incidents and g.has(e.data.get("gun", 0)): return true
+	return false
+
 func try_link(sim: CitySim, rng: RandomNumberGenerator) -> void:
 	for i in cases.size():
 		for j in range(i + 1, cases.size()):
@@ -86,6 +95,7 @@ func try_link(sim: CitySim, rng: RandomNumberGenerator) -> void:
 			var now := sim.clock.seconds; var fresh: float = minf(now - _newest(a), now - _newest(b)) / 86400.0
 			var chance: float = smoothstep(.42, .95, best) * detective.skill * (.46 if fresh < 30.0 else .014) * (2.0 if a.serial or b.serial else 1.0)
 			if _side(a) != _side(b) and not (a.serial or b.serial): chance *= .3
+			if _same_gun(a, b, now): chance = maxf(chance, .55 if _side(a) == _side(b) else .22)
 			if rng.randf() < chance:
 				var years_old := fresh > 30.0 or absf(_newest(a) - _newest(b)) > 120.0 * 86400.0
 				if years_old and sim.media.stage >= 1: var v: Npc = sim.people[incidents[b.incidents[0]].victim]; sim.media.report("linked_old", {"name": v.name, "area": CityMap.area_at(incidents[b.incidents[0]].pos)})
@@ -122,7 +132,7 @@ func absorb(c: Dictionary, e: Dictionary, sim: CitySim) -> void:
 
 ## Log-odds that a given person fits the case, for everybody at once. Key: npc id, or -1 for the player.
 func fits(c: Dictionary, keys: Array, sim: CitySim) -> Dictionary:
-	var out := {}; var table := {}; var at: Vector2; var placed: bool = c.home[2] > 0.0; var by := {}; var tips := {}; var stains := []; var lifted := []; var tools := 0.0
+	var out := {}; var table := {}; var at: Vector2; var placed: bool = c.home[2] > 0.0; var by := {}; var tips := {}; var stains := []; var lifted := []; var tools := 0.0; var steps := []; var mine := 0.0
 	if placed: at = Vector2(c.home[0], c.home[1]) / c.home[2]
 	for a: String in Senses.ATTRS:  # clothes change daily and cars can be borrowed, so they count for less against a person
 		var w: float = {"top": .25, "car": .45}.get(a, 1.0); var bel: Array = c.beliefs[a]; table[a] = bel.map(func(x: float) -> float: return w * log(x * bel.size()))
@@ -131,6 +141,11 @@ func fits(c: Dictionary, keys: Array, sim: CitySim) -> Dictionary:
 			"blood": if e.data.has("abo"): stains.append(e)
 			"print": lifted.append(e)
 			"tool": tools += .9 * e.quality
+			"footprint": if e.data.has("pair"): steps.append(e)
+			"casing":
+				if e.data.get("gun", 0) in guns: mine += 9.0 * e.quality
+				elif sim.player.items.get("pistol", 0) > 0 or sim.player.records.any(func(q: Dictionary) -> bool: return q.what == "pistol"): mine += .8 * e.quality
+			"object": mine += e.quality * ((1.8 if e.data.get("outfit", "") in sim.player.closet else 0.0) if e.data.get("outfit", "") != "" else .7 if e.data.has("owner") else 0.0)
 			"named":
 				if e.data.get("tip", false): tips[e.data.who] = tips.get(e.data.who, 0.0) + 3.2 * e.quality
 				else: by[e.data.who] = by.get(e.data.who, 0.0) + 7.0 * e.quality
@@ -148,6 +163,11 @@ func fits(c: Dictionary, keys: Array, sim: CitySim) -> Dictionary:
 			for e: Dictionary in stains: s += e.quality * ((10.0 if e.data.owner == key else -4.0) if new_test and filed else 1.4 if type == e.data.abo else -3.5)
 		if filed: for e: Dictionary in lifted: s += e.quality * (9.0 if e.data.owner == key else -.6)
 		if key < 0 and sim.player.items.get("hammer", 0) > 0: s += tools
+		if key < 0: s += mine
+		if not steps.is_empty():
+			var ten: bool = key < 0 or sim.people[key].sex == 0 and Unease.mark(key, 81) < .17; var k := 0.0
+			for e: Dictionary in steps: k += e.quality * ((5.0 if key < 0 and e.data.pair in soles else .8) if ten else -1.6)
+			s += clampf(k, -2.2, 5.0)
 		s += by.get(key, 0.0) + 5.0 * (1.0 - exp(-tips.get(key, 0.0) / 5.0))  # the tenth caller adds less than the first
 		if cleared.has(str(key)): s -= 3.0
 		if key < 0: s -= .7 * minf(watched_clean, 2.0)
@@ -158,10 +178,10 @@ func fits(c: Dictionary, keys: Array, sim: CitySim) -> Dictionary:
 static func last_day(sim: CitySim) -> int: return sim.clock.day_index()
 
 func _about(c: Dictionary, sim: CitySim) -> Array:
-	return evidence.filter(func(e: Dictionary) -> bool: return e.incident in c.incidents and e.ready <= sim.clock.seconds and e.type in ["blood", "print", "tool", "named", "field", "record"])
+	return evidence.filter(func(e: Dictionary) -> bool: return e.incident in c.incidents and e.ready <= sim.clock.seconds and e.type in ["blood", "print", "tool", "named", "field", "record", "footprint", "casing", "object"])
 
 func rank(c: Dictionary, sim: CitySim) -> Array:
-	var sign := "%d/%d/%d/%d/%d" % [c.trail.size(), _about(c, sim).size(), cleared.size(), printed.size(), last_day(sim) / 10]
+	var sign := "%d/%d/%d/%d/%d/%d" % [soles.size() + 10 * guns.size() + sim.player.closet.size() * 100, c.trail.size(), _about(c, sim).size(), cleared.size(), printed.size(), last_day(sim) / 10]
 	if c.get("ranked", ["", []])[0] == sign: return c.ranked[1]
 	var keys := [-1]; var list := []
 	for n in sim.people: if n.alive and not n.gone and n.job != "tourist": keys.append(n.id)

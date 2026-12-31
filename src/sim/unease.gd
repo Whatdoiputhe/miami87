@@ -16,14 +16,20 @@ static func mark(a: int, b: int) -> float: return absi(hash(Vector2i(a * 7919 + 
 func has_dog(sim: CitySim, b: int, u: int) -> bool:
 	var h := sim.map.buildings[b]; if h.kind != "apts" or b == sim.player.home and u == sim.player.unit: return false
 	var base: float = {"bungalow": .26, "spanish": .26, "shotgun": .24, "duplex": .2, "block": .2, "rows": .12}.get(h.style, .055)
-	return mark(b, u) < base * (1.0 + 1.6 * sim.media.wary + .8 * sim.media.at(h.area))
+	return mark(b, u) < base * (1.0 + 1.4 * sim.media.ways.home + 1.6 * sim.media.wary + .8 * sim.media.at(h.area))
+
+## Living alone, reading about bedrooms: a sister's couch for the night.
+func elsewhere(sim: CitySim, n: Npc) -> bool:
+	var h := sim.clock.hour(); if h < 18.5 and h > 5.0 or n.unit < 0 or n.home == sim.player.home or n.fear < .25 or n.friends.is_empty() or mark(n.id, sim.clock.day_index()) > .28 * sim.media.ways.home: return false
+	for m in sim.people: if m.household == n.household and m != n and m.alive and not m.gone: return false
+	return true
 
 func armed(sim: CitySim, n: Npc) -> bool:
-	return n.unit >= 0 and n.job not in ["homeless", "tourist"] and mark(n.id, 5) < .055 + .20 * sim.media.wary + .10 * n.fear
+	return n.unit >= 0 and n.job not in ["homeless", "tourist"] and mark(n.id, 5) < .055 + .20 * sim.media.wary + .10 * n.fear + .12 * sim.media.ways.home
 
 ## Shops do not wait for dark once people have stopped coming after it.
 func shuts(sim: CitySim, b: Dictionary, h: float) -> bool:
-	if sim.media.stage < 3 or sim.media.at(b.area) < .5: return false
+	if sim.media.stage < 3 and sim.media.ways.street < .6 or sim.media.at(b.area) < .5: return false
 	match b.kind:
 		"bar": return h >= 1.0 and h < 12.0
 		"club": return h >= 2.5 and h < 12.0
@@ -36,7 +42,7 @@ static func dark(sim: CitySim) -> bool: var h := sim.clock.hour(); return h >= 1
 
 ## Nobody walks alone who can help it. Called when someone sets out; whoever is with them may put their shoes on.
 func company(sim: CitySim, n: Npc, c: Dictionary, from: int) -> void:
-	if not dark(sim) or n.fear < .28 or from < 0 or n.path.size() < 3 or not n.ride.is_empty() or c.act in ["sleep", "home"] and sim.map.buildings[from].kind == "apts" or sim.rng.people.randf() > n.fear * 1.15: return
+	if not dark(sim) or n.fear < .28 or from < 0 or n.path.size() < 3 or not n.ride.is_empty() or c.act in ["sleep", "home"] and sim.map.buildings[from].kind == "apts" or sim.rng.people.randf() > n.fear * (1.0 + .8 * sim.media.ways.street): return
 	for m in sim.people:
 		if m == n or m.place != from or m.unit < 0 or m.hidden or m.alarm != "" or m.down() or m.gone or not m.alive or m.act in ["sleep", "work", "door"] or m.path_i < m.path.size() or m.pos.distance_to(n.pos) > 16.0: continue
 		if m.household != n.household and m.id not in n.friends and (sim.map.buildings[from].kind == "apts" or sim.rng.people.randf() > .35): continue

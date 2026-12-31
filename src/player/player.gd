@@ -213,7 +213,7 @@ func _step(left: bool) -> void:
 	if st.shoes > .06:
 		var r := Vector3(cos(human.rotation.y), 0, -sin(human.rotation.y)) * (-.1 if left else .1)
 		actors.marks.add(3 if left else 4, st.pos + r, .14, .33, human.rotation.y, st.shoes * .9)
-		if _shoe_steps == 1: sim.trace("footprint", st.pos, sim._recent_incident(st.pos), .5 * st.shoes, {})
+		if _shoe_steps == 1: sim.trace("footprint", st.pos, sim._recent_incident(st.pos), .5 * st.shoes, {"owner": -1, "pair": st.pair}); st.soaked[st.pair] = maxf(st.soaked.get(st.pair, 0.0), st.shoes)
 		_shoe_steps += 1; st.shoes *= .72
 
 func _wet_pool() -> bool:
@@ -226,6 +226,17 @@ func enter_car() -> void:
 	yaw = car.rotation.y; pitch = -.05
 	Sound.at("car_door", car.position, -2.0); Sound.at("car_start", car.position, -3.0)
 	car_on = true
+
+var _guest: Human; var _guest_id := -1
+## Somebody in the other seat, hands in their lap, looking out of the window and sometimes not.
+func rider(n: Npc, dt: float) -> void:
+	if n == null:
+		if _guest: _guest.queue_free(); _guest = null; _guest_id = -1
+		return
+	if _guest_id != n.id:
+		if _guest: _guest.queue_free()
+		_guest = Human.new(); (_ride.sprung as Node3D).add_child(_guest); _guest_id = n.id; _guest.dress(n.look); _guest.position = Vector3(.4, _car_art.eye.y - 1.40, _car_art.eye.z + .02)
+	_guest.act("sit"); _guest.animate(dt, 0.0)
 
 func leave_car() -> bool:
 	if absf(car_v) > 2.0: return false

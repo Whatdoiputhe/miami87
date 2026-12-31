@@ -5,6 +5,7 @@ extends RefCounted
 const PRIORITY := {"officer": 0, "shooting": 1, "assault": 1, "body": 2, "suspicious": 4, "noise": 5, "accident": 3, "burglary": 4}
 const DRIVE := 13.0
 
+var pairs := 0          ## times two cars went
 var calls: Array = []   ## {id, kind, pos, time, priority, incident, desc, taken, repeats}
 var units: Array = []   ## {id, state, pos, target, t, call, path, route_i, careful, foot}
 var ambulance := {"state": "idle", "t": 0.0, "pos": Vector3.ZERO, "patient": -1}
@@ -125,6 +126,11 @@ func _dispatch(sim: CitySim, rng: RandomNumberGenerator) -> void:
 		var u: Dictionary = units[best]
 		u.state = "enroute"; u.call = c.id; u.route = road_route(u.pos, c.pos); c.taken = best
 		sim.emit("UNIT_SENT", u.pos, {"unit": best, "kind": c.kind})
+		if c.priority <= 2 and sim.media.ways.gun > .22:  # two cars at a time now
+			var two := -1; bd = 1e9
+			for v: Dictionary in units:
+				if v.id != best and v.force == u.force and v.state == "patrol" and v.pos.distance_to(CityMap.ground(c.pos)) < bd: bd = v.pos.distance_to(CityMap.ground(c.pos)); two = v.id
+			if two >= 0: units[two].state = "enroute"; units[two].call = c.id; units[two].route = road_route(units[two].pos, c.pos); pairs += 1
 
 ## Police notice what anyone would, plus anyone matching the radioed description.
 func _eyes(sim: CitySim, u: Dictionary, dt: float, rng: RandomNumberGenerator) -> void:

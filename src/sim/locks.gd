@@ -28,8 +28,11 @@ func locked(sim: CitySim, b: int, unit: int) -> bool:
 	var folk := household(sim, b, unit); if folk.is_empty(): return true
 	var care := 0.0; var home := false; var up := false; var far := 0.0
 	for n in folk: care = maxf(care, n.suspicion); far = maxf(far, n.fear); if n.place == b: home = true; if n.act != "sleep": up = true
-	var p := .16 + .42 * care + .95 * far + (.24 if night else 0.0) + (.22 if not home else 0.0) - (.20 if up and not night else 0.0) + (.12 if bd.style in ["landing", "spanish"] else 0.0)
+	var p: float = .16 + .42 * care + .95 * far + (.24 if night else 0.0) + (.22 if not home else 0.0) - (.20 if up and not night else 0.0) + (.12 if bd.style in ["landing", "spanish"] else 0.0) + .40 * sim.media.ways.home - .18 * far * sim.media.ways.street * (1.0 - sim.media.ways.home)
 	return _roll(sim, k, sim.clock.day_index()) < p
+
+## A steel bar from the hardware store, once everybody has read about the bedrooms.
+func barred(sim: CitySim, b: int, unit: int) -> bool: return unit >= 0 and sim.media.ways.home > .15 and _roll(sim, key(b, unit), 7) < .75 * sim.media.ways.home
 
 func _roll(sim: CitySim, k: String, day: int) -> float: return float(hash("%s/%d/%d" % [k, day, sim.seed_value]) % 1000) / 1000.0
 
@@ -71,7 +74,8 @@ func force(sim: CitySim, b: int, unit: int, tool: bool) -> bool:
 	p.stamina = maxf(0.0, p.stamina - .16); p.stress = minf(1.0, p.stress + .04)
 	for n in household(sim, b, unit): if n.act == "sleep" and n.place == b and sim.rng.witness.randf() < .55: sim.wake(n)
 	sim.disturb("break_in", p.pos, 84.0 if tool else 88.0, -1, true, -1)
+	if barred(sim, b, unit): strong *= .35
 	if sim.rng.world.randf() > strong * lerpf(.5, 1.0, p.stamina) * (.5 if bd.kind != "apts" or unit < 0 else 1.0): return false
 	forced[key(b, unit)] = sim.clock.seconds
-	sim.trace("tool" if tool else "print", p.pos, -1, .6 if tool else .35, {"owner": -1, "what": "fresh tool marks on a door frame"} if tool else {"owner": -1})
+	if tool or not p.gloves: sim.trace("tool" if tool else "print", p.pos, -1, .6 if tool else .35, {"owner": -1, "what": "fresh tool marks on a door frame"} if tool else {"owner": -1})
 	return true

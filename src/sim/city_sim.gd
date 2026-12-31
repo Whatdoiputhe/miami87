@@ -27,6 +27,7 @@ var leavings := Leavings.new()
 var buses := Buses.new()
 var manners := Manners.new()
 var passers := Passers.new()
+var lure := Lure.new()
 var rng := {}
 var ticks := 0
 var carry := 0.0
@@ -146,7 +147,7 @@ func tick() -> void:
 			if (i / 3 + ticks / 3) % 8 == 0: _person(n, TICK * 24.0)
 		else: _person(n, TICK * 3.0)
 	if ticks % 15 == 0: _reach()
-	if ticks % 30 == 0: unease.beat(self, TICK * 30.0)
+	if ticks % 30 == 0: unease.beat(self, TICK * 30.0); lure.beat(self, TICK * 30.0)
 	if shadow.on: shadow.step(self, TICK)
 	if ticks % 30 == 15: manners.beat(self)
 	if ticks % 30 == 7: passers.beat(self)
@@ -160,6 +161,7 @@ func tick() -> void:
 
 ## Skip ahead (sleep, a shift). Same schedules, injuries, police and detective, minus the walking.
 func skip(game_minutes: float, sleeping := false) -> void:
+	if not lure.idle(): lure.part(self, true)
 	coarse = true; for c: Dictionary in manners.chats.duplicate(): manners._part(self, c)
 	var left := game_minutes
 	while left > 0.0 and over == "":
@@ -228,7 +230,7 @@ func _hourly() -> void:
 		_sketches()
 		media.step_day(self, rng.media)
 		emit("PAPER", Vector3.ZERO, {"day": last_media_day})
-	if hr == 4: years.day(self); passers.day(self)
+	if hr == 4: lure.day(self); years.day(self); passers.day(self)
 	shadow.hourly(self); leavings.hourly(self)
 	if hr == 6 and not years.passing: unease.day(self)
 	if hr == 23 and last_job_day != clock.day_index():
@@ -271,6 +273,7 @@ func _choose(n: Npc) -> Dictionary:
 	if n.gone or n.in_custody: return {"act": "gone", "place": n.home, "types": [], "hours": 6.0}
 	if not unease.gathering.is_empty() and unease.called(self, n) and Population.on_shift(n, clock.hour(), clock.weekday()) <= 0.0:
 		return {"act": unease.gathering.kind, "place": unease.gathering.b, "types": ["pew", "seat"] if unease.gathering.b >= 0 else [], "hours": maxf(.2, (unease.gathering.to - clock.seconds) / 3600.0 + .1 * Unease.mark(n.id, 2))}
+	if years.passing == false and media.ways.home > .35 and unease.elsewhere(self, n): return {"act": "away", "place": -1, "types": [], "hours": fposmod(7.0 - clock.hour(), 24.0) + Unease.mark(n.id, 3)}
 	var p := Population.plan(n, clock.hour(), clock.is_weekend() or clock.holiday() != "", rng.people, weather.rain < .15, n.fear, clock.weekday())
 	var act: String = p[0]
 	var show := clock.fireworks() if clock.date().month != 12 or clock.hour() > 22.5 else 0.0
@@ -496,6 +499,9 @@ func _person(n: Npc, dt: float) -> void:
 		n.speed = 0.0; n.path.clear()
 		if n.suffer(dt, clock.seconds): _died(n)
 		return
+	if n.id == lure.who and n.alarm == "" and not n.down():
+		lure.walk(self, n, dt); if n.path_i < n.path.size() and not lure.in_car and n.id != held: _walk_on(n, dt)
+		return
 	if n.id == held and n.alarm == "" and not n.down(): n.speed = 0.0; return
 	if (not n.wounds.is_empty() or n.air < 1.0) and n.alive:
 		if n.suffer(dt, clock.seconds): _died(n)
@@ -537,6 +543,16 @@ func _walk(n: Npc, dt: float) -> void:
 		if n.alarm == "": _arrive(n)
 		else: n.speed = 0.0; n.place = map.building_at(n.pos)
 	else: n.place = -2 if n.hidden else map.building_at(n.pos) if ticks % 9 < 3 else n.place
+
+## Beside someone: the same feet, without arriving anywhere.
+func _walk_on(n: Npc, dt: float) -> void:
+	var left := n.speed * dt; if n.stagger > 0.0: n.stagger -= dt; return
+	while left > 0.0 and n.path_i < n.path.size():
+		var to := n.path[n.path_i] - n.pos; to.y = 0.0; var d := to.length()
+		if d > 1500.0: n.pos = n.path[n.path_i]; n.path_i += 1; continue
+		if d > .02: n.heading = lerp_angle(n.heading, atan2(-to.x, -to.z), 1.0 - exp(-9.0 * dt))
+		if d <= left: n.pos = n.path[n.path_i]; left -= d; n.path_i += 1
+		else: n.pos += to / d * left; left = 0.0
 
 func _at_curb(n: Npc, to: Vector3) -> bool:
 	if n.far or n.act == "board": return false
@@ -590,6 +606,9 @@ func _sees_player(n: Npc, q: float, lum: float, d: float) -> void:
 	elif p.weapon_out and p.weapon != "hands": alarm = .85; why = "weapon"
 	elif p.blood > .25: alarm = p.blood * .8; why = "blood"
 	elif p.shows("hammer") or p.shows("knife") or p.shows("pistol"): alarm = .25; why = "weapon"
+	if alarm <= 0.0 and p.gloves and q > .3 and weather.temp_c > 18.0 and rng.witness.randf() < .05 and n.alarm == "":  # leather, in this
+		var g := _recent_incident(p.pos); n.glance = 1.2; n.suspicion = minf(1.0, n.suspicion + .02); stats.gloves = stats.get("gloves", 0) + 1
+		if g >= 0 and not n.memories.any(func(m: Dictionary) -> bool: return m.kind == "odd" and m.incident == g): remember(n, "odd", p.pos, Senses.observe(rng.witness, p.attrs(), minf(1.0, q * 1.3), .1, false, lum), q, .1, g)
 	if alarm <= 0.0 or q < .15 or n.alarm != "" or rng.witness.randf() > q * alarm: return
 	var inc := people[p.dragging].incident if p.dragging >= 0 else _recent_incident(p.pos)
 	remember(n, "intruder" if why == "intruder" else "blood_person" if why == "blood" else "armed_person" if why == "weapon" else "body_person", p.pos, Senses.observe(rng.witness, p.attrs(), q, .5, why == "weapon", lum), q, .5, inc)
@@ -831,9 +850,9 @@ func attack(victim: int, weapon: String, power := 1.0, region := "") -> Dictiona
 	else: n.alarm = ""; n.path.clear(); n.speed = 0.0; n.pose = ""; _release(n)
 	if w.type != "blunt" or sev > .3:
 		if n.pos.distance_to(player.pos) < 2.4: player.blood = minf(1.0, player.blood + sev * (.38 if w.type == "sharp" else .2))
-	if weapon == "pistol": trace("casing", player.pos, inc, .7, {})
-	elif r.randf() < .06: trace("object", n.pos, inc, .5, {"what": ["a shirt button", "a matchbook", "a receipt"][r.randi() % 3]})
-	if map.building_at(n.pos) >= 0 and r.randf() < .06: trace("print", n.pos, inc, .55, {"owner": -1})
+	if weapon == "pistol": trace("casing", player.pos, inc, .7, {"owner": -1, "gun": player.gun})
+	elif r.randf() < .06: _dropped(n.pos, inc, r)
+	if map.building_at(n.pos) >= 0 and r.randf() < .08 and not player.gloves: trace("print", n.pos, inc, .55, {"owner": -1})
 	return {"hit": true, "severity": sev, "region": region, "trauma": n.trauma, "hurt_back": hurt_back, "type": w.type}
 
 ## --- the deliberate ones ---
@@ -878,9 +897,9 @@ func deed_strike(victim: int, kind: String, k: int, all: int) -> Dictionary:
 		if n.pose not in ["lie", "sit", "eat"]: _release(n)
 	player.blood = minf(1.0, player.blood + ({"behind": .16, "asleep": .14, "sit": .20, "front": .24, "down": .18}[pos] if w == "knife" else .09 if w == "hammer" else .05)); player.stamina = maxf(0.0, player.stamina - .10)
 	disturb("gunshot" if w == "pistol" else "struggle", n.pos, 155.0 if w == "pistol" else {"behind": 48.0, "asleep": 50.0, "sit": 58.0, "front": 62.0, "down": 50.0}[pos] + (8.0 if w == "hammer" else 0.0), inc, true, victim)
-	if w == "pistol": trace("casing", player.pos, inc, .7, {})
-	elif r.randf() < .05: trace("object", n.pos, inc, .5, {"what": ["a shirt button", "a matchbook", "a receipt"][r.randi() % 3]})
-	if map.building_at(n.pos) >= 0 and r.randf() < .05: trace("print", n.pos, inc, .55, {"owner": -1})
+	if w == "pistol": trace("casing", player.pos, inc, .7, {"owner": -1, "gun": player.gun})
+	elif r.randf() < .05: _dropped(n.pos, inc, r)
+	if map.building_at(n.pos) >= 0 and r.randf() < .07 and not player.gloves: trace("print", n.pos, inc, .55, {"owner": -1})
 	return {"hit": true, "dead": not n.alive}
 
 ## A second or two of not letting go.
@@ -915,6 +934,20 @@ func deed_failed(victim: int, kind: String) -> Dictionary:
 	if r.randf() < .18: trace("blood", n.pos, inc, .5, {"abo": player.blood_type, "owner": -1})
 	player.stress = minf(1.0, player.stress + .25); if not n.down(): scream(n); _bolt(n, kind)
 	disturb("struggle", n.pos, 68.0, inc, true, victim); return o
+
+## Something of his, on somebody else's floor.
+func _dropped(at: Vector3, inc: int, r: RandomNumberGenerator) -> void:
+	var what: String = ["a shirt button", "a matchbook", "a receipt"][r.randi() % 3]
+	trace("object", at, inc, .5, {"what": what, "owner": -1, "outfit": player.outfit if what == "a shirt button" else ""})
+
+## A rag over the doorknob, the table, the glass. He does not know what he touched, so he does all of it. Returns how much is left to do, 0..1.
+func wipe(amount: float) -> float:
+	var left := 0.0
+	for i in range(traces.size() - 1, -1, -1):
+		var t: Dictionary = traces[i]; if t.type != "print" or t.found or t.pos.distance_to(player.pos) > 6.0: continue
+		t.quality -= amount; if t.quality <= .04: traces.remove_at(i)
+	var id := _recent_incident(player.pos); if id < 0: return 0.0
+	var c: Dictionary = cases.incidents[id]; c.wiped = minf(1.0, c.get("wiped", 0.0) + amount); left = 1.0 - c.wiped; return left
 
 func _bolt(n: Npc, _kind: String) -> void:
 	if n.down(): return
@@ -1023,7 +1056,7 @@ func work_scene(incident: int, careful: float) -> void:
 		if r.randf() < careful * (.35 + .65 * t.quality):
 			t.found = true
 			var span: Array = CaseFile.LAB_DAYS.get(t.type, [1.0, 3.0])
-			cases.add_evidence(t.type, t.quality * lerpf(.7, 1.0, careful), clock.seconds, t.pos, incident, {"blood": "blood at the scene", "print": "a latent print", "casing": "a shell casing", "object": "an object left behind", "footprint": "a bloody shoe print", "tool": "tool marks on a door frame"}.get(t.type, t.type), t.duplicate(), r.randf_range(span[0], span[1]) * 86400.0)
+			cases.add_evidence(t.type, t.quality * lerpf(.7, 1.0, careful), clock.seconds, t.pos, incident, {"blood": "blood at the scene", "print": "a latent print", "casing": "a shell casing", "object": "an object left behind", "footprint": "a bloody shoe print", "tool": "tool marks on a door frame"}.get(t.type, t.type) + (" from a man's ten, %s" % PlayerState.SOLES.get(t.get("pair", ""), "no tread to speak of") if t.type == "footprint" else ": " + str(t.what) if t.type == "object" and t.has("what") else ""), t.duplicate(), r.randf_range(span[0], span[1]) * 86400.0)
 	for n in people:
 		if n.alive and not n.gone and n.pos.distance_to(inc.pos) < 60.0: take_statement(n, incident, "scene")
 		elif n.called and n.alive: take_statement(n, incident, "caller")
@@ -1038,8 +1071,8 @@ func work_scene(incident: int, careful: float) -> void:
 		v.found = true; v.gone = true; v.hidden = true
 		if v.incident >= 0: cases.incidents[v.incident].found = true
 		var hour := fposmod(float(SimClock.start_unix() % 86400) + inc.time, 86400.0) / 3600.0
-		years.mourn(self, v); years.vacate(self, v)
-		media.report("homicide", {"id": v.id, "job": v.job, "area": CityMap.area_at(inc.pos), "how": inc.weapon, "asleep": v.has_meta("asleep"), "home": inc.b >= 0 and inc.b == v.home, "late": hour > 23.0 or hour < 5.0, "name": v.name, "age": v.age, "sex": v.sex, "where": map.street_name_at(inc.pos), "when": "in the early hours" if clock.hour() < 6 else "last night" if clock.hour() > 19 or clock.hour() < 9 else "in broad daylight", "pos": inc.pos})
+		years.mourn(self, v); years.vacate(self, v); var led := lure.recalled(self, v.id, inc.id) > 0; if led: inc.lured = true
+		media.report("homicide", {"id": v.id, "job": v.job, "area": CityMap.area_at(inc.pos), "how": inc.weapon, "asleep": v.has_meta("asleep"), "home": inc.b >= 0 and inc.b == v.home, "lured": led, "taste": v.taste, "night": v.job in ["night", "dancer", "bartender", "clerk", "janitor", "driver"], "late": hour > 23.0 or hour < 5.0, "name": v.name, "age": v.age, "sex": v.sex, "where": map.street_name_at(inc.pos), "when": "in the early hours" if clock.hour() < 6 else "last night" if clock.hour() > 19 or clock.hour() < 9 else "in broad daylight", "pos": inc.pos})
 		emit("BODY_REMOVED", v.pos, {"who": v.id})
 	elif v and v.alive: media.report("assault", {"area": CityMap.area_at(inc.pos), "age": v.age, "where": map.street_name_at(inc.pos), "pos": inc.pos})
 
@@ -1104,7 +1137,7 @@ func identity_pressure() -> float:
 	return worst
 
 ## --- save, load, hash ---
-const PARTS := ["clock", "weather", "police", "cases", "media", "player", "locks", "years", "unease", "manners", "passers", "shadow", "leavings", "buses"]
+const PARTS := ["clock", "weather", "police", "cases", "media", "player", "locks", "years", "unease", "manners", "passers", "lure", "shadow", "leavings", "buses"]
 func save() -> Dictionary:
 	var d := {"seed": seed_value, "ticks": ticks, "carry": carry, "last_hour": last_hour, "last_media_day": last_media_day, "last_job_day": last_job_day, "over": over, "stats": stats.duplicate(), "traces": traces.duplicate(true), "marks": marks.duplicate(true), "bodies": _bodies.duplicate(), "occupied": _occupied.duplicate(), "log": log.duplicate(true), "version": 2}
 	for p: String in PARTS: d[p] = Ser.dump(get(p))

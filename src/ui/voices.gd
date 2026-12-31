@@ -3,6 +3,13 @@ class_name Voices
 ## {him} is whatever the papers call him, {late} the last name in the news, {place} where.
 
 ## nobody has put it together
+const WAY := {
+	"home": ["It's people in their beds. In their own beds.", "He was already inside. That's what I heard. He was already in there.", "I've got a chair under the knob. I know what a chair does. I've got one anyway.", "My sister's on my couch. She says it's my couch that's safe. It's a couch.", "The street's fine. It's going home I don't like."],
+	"street": ["It's the alleys. I don't take the alley if it's on fire on the other side.", "I go around by the lights now. It's eleven minutes. I counted.", "I'm all right once I'm in. It's the getting in.", "I walk in the road. Let them honk."],
+	"gun": ["Somebody dropped a pan in the kitchen and I was on the floor before I knew it.", "Two police cars for a backfire. I don't mind. I'd like three."],
+	"car": ["I don't stand at the curb anymore. I stand at the building and I run for it.", "It had one headlight, they said. You know how many cars have one headlight?"],
+	"ride": ["She was talking to him. Somebody saw them. Just talking.", "If a man asks you for help, that's him. That's what it's come to.", "I had a fellow offer me a ride in the rain. Nice fellow. I got soaked."]}
+
 const CALM := ["News? The hotel people want to knock down half of Ocean Drive. That's the news.", "They fixed the light at Lincoln. It took them two years and a petition.", "My cousin's on the television. In the background. You can see his hat.",
 	"The bus drivers beat the firemen four to two on Sunday and then they all sat in the same bar and argued about it.", "Somebody stole the propeller off the marina sign. Not off a boat. Off the sign.", "They're digging up Alton again. I think they lost something the first time.", "The pelican's back at the bait shop. They've stopped charging him.", "The man who reads the weather got married. To the woman who reads the traffic. So now you know why it's always clear on the causeway.", "Some lady won eleven thousand dollars at the dog track and tipped the bus driver fifty. It's all anyone wants to talk about.", "They're raising the causeway toll a nickel. Watch. It'll never go back down.", "There's a new place on Washington with sushi. Raw fish. On purpose."]
 const ONE := ["You read about {late}? Right here. I walked past that corner the same night.", "They say it was somebody {late} knew. It's always somebody you know. Isn't it?", "It was in the paper, page six. Page six, a whole person.", "I didn't know {late}. I keep thinking I must have held a door for them once."]
@@ -48,6 +55,7 @@ static func news(n: Npc, sim: CitySim, r: RandomNumberGenerator) -> String:
 	if k in [2, 3, 4] and not m.rumors.is_empty() and r.randf() < .34: return ["You know what I heard? ", "Don't repeat this. ", "This is from someone who'd know. "][r.randi() % 3] + str(m.rumors[r.randi() % m.rumors.size()].text)
 	if k >= 2 and k < 5 and m.whispered >= 0 and m.whispered != n.id and r.randf() < .22:
 		var w := sim.people[m.whispered]; return "I'm not saying anything. But %s, over by %s? Lives alone. Never says hello. I'm just not saying anything." % [w.name, sim.map.street_name_at(sim.map.buildings[w.home].door) if w.home >= 0 else "the next block"]
+	var w_ := m.way(); if w_ != "" and k in [1, 2, 3, 4] and r.randf() < .45: return WAY[w_][r.randi() % WAY[w_].size()]
 	var l: Array = [CALM, ONE, TWO, THREE, FOUR, FADED][k]
 	return fill(Talk.fresh(l, r), sim)
 

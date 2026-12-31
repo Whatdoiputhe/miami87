@@ -28,6 +28,14 @@ func has_bag(sim: CitySim) -> bool: return sim.player.items.get("bag", 0) > 0 an
 func can_throw(sim: CitySim) -> Array:
 	return (["bag"] + THINGS).filter(func(k: String) -> bool: return sim.player.items.get(k, 0) > 0)
 
+## Shoes nobody should find under his bed.
+func box(sim: CitySim, pair: String) -> void:
+	var p := sim.player; if p.pairs.size() < 2 or not pair in p.pairs: return
+	p.pairs.erase(pair); if p.pair == pair: p.pair = p.pairs[0]
+	var wet: float = p.soaked.get(pair, 0.0); p.soaked.erase(pair); if p.items.get("bag", 0) < 1: bag = {"outfits": [], "blood": 0.0, "inc": -1}
+	bag.outfits.append(pair); if wet > .05: bag.blood = maxf(bag.blood, wet); bag.inc = sim.cases.incidents.size() - 1 if p.kills > 0 else bag.inc
+	p.items["bag"] = 1
+
 ## where: "dumpster" or "water".
 func throw(sim: CitySim, thing: String, where: String, pos: Vector3) -> void:
 	var p := sim.player; var inc: int = bag.get("inc", -1) if thing == "bag" else used.get(thing, {}).get("inc", -1)
@@ -39,7 +47,7 @@ func throw(sim: CitySim, thing: String, where: String, pos: Vector3) -> void:
 	var blood: float = bag.get("blood", 0.0) if thing == "bag" else .5 if inc >= 0 else 0.0
 	if thing == "bag": bag = {}
 	else: used.erase(thing)
-	if inc >= 0 and not seen: thrown.append({"thing": thing, "where": where, "pos": pos, "inc": inc, "t": sim.clock.seconds, "blood": blood, "gone": false})
+	if inc >= 0 and not seen: thrown.append({"thing": thing, "where": where, "pos": pos, "inc": inc, "t": sim.clock.seconds, "blood": blood, "gone": false, "gun": p.gun})
 
 ## Once an hour somebody might look where it is.
 func hourly(sim: CitySim) -> void:
@@ -65,7 +73,7 @@ func _found(sim: CitySim, q: Dictionary, how: String) -> void:
 	# Water takes the prints and leaves the thing.
 	if not wet and q.thing != "bag" and r.randf() < .55: sim.cases.add_evidence("print", .7, sim.clock.seconds, q.pos, q.inc, src, {"owner": -1}, 3.0 * DAY)
 	if q.thing == "bag": sim.cases.add_evidence("record", (.75 if not wet else .35), sim.clock.seconds, q.pos, q.inc, src + ": a man's, large", {"who": -1}, 6.0 * DAY)
-	elif q.thing == "pistol": sim.cases.add_evidence("record", .5, sim.clock.seconds, q.pos, q.inc, src + ", and the pawn slip that goes with it", {"who": -1}, 12.0 * DAY)
+	elif q.thing == "pistol": sim.cases.guns.append(q.get("gun", 0)); sim.cases.add_evidence("record", .5, sim.clock.seconds, q.pos, q.inc, src + ", and the pawn slip that goes with it", {"who": -1}, 12.0 * DAY)
 	else: sim.cases.add_evidence("tool", .5 if not wet else .3, sim.clock.seconds, q.pos, q.inc, src, {"owner": -1}, 4.0 * DAY)
 	sim.media.report("thing", {"what": name_, "how": how, "wet": wet, "where": CityMap.area_at(q.pos), "pos": q.pos})
 	sim.emit("FOUND_THING", q.pos, {"what": name_})

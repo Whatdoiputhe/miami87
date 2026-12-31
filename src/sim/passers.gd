@@ -41,7 +41,7 @@ func want(sim: CitySim) -> int:
 	var h := sim.clock.hour(); var p := CityMap.ground(sim.player.pos); var f: Array = FOOT.get(CityMap.area_at(p), FOOT["Flamingo"])
 	var t := lerpf(lerpf(2.0, f[0], smoothstep(5.8, 8.3, h)), f[1], smoothstep(10.0, 12.2, h)); t = lerpf(t, f[2], smoothstep(16.5, 19.0, h)); t = lerpf(t, f[3], smoothstep(21.0, 23.3, h)); if h < 5.0: t = lerpf(f[3], 1.0, smoothstep(.5, 3.6, h))
 	if sim.clock.is_weekend() or sim.clock.holiday() != "": t *= f[4]
-	var scared := sim.fear_at(p); t *= 1.0 - (.72 if Unease.dark(sim) else .30) * scared
+	var scared := sim.fear_at(p); t *= 1.0 - (minf(.92, .60 + .45 * sim.media.ways.street) if Unease.dark(sim) else .30) * scared
 	t *= 1.0 - .75 * smoothstep(.08, .5, sim.weather.rain)
 	if sim.media.watch.get("hits", false) and sim.media.watch.day == sim.clock.day_index(): t *= .05
 	return roundi(t * crowd * (.7 if sim.map.building_at(p) >= 0 else 1.0))

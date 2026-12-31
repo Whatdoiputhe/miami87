@@ -19,7 +19,7 @@ func go() -> void:
 	g = Game.new(); g.auto = true; add_child(g)
 	await g.load_city(); g._start()
 	var a := OS.get_cmdline_user_args(); if a: Game.SAVE = "user://test_%s.save" % a[0]
-	var parts: Array = a if a else ["walk", "drive", "fight", "dolls", "town0", "town1", "town2", "town3", "shops", "talks", "home", "law", "save", "ends", "soak"]
+	var parts: Array = a if a else ["walk", "drive", "fight", "dolls", "town0", "town1", "town2", "town3", "shops", "talks", "home", "law", "led", "past_edges", "save", "ends", "soak"]
 	for p: String in parts:
 		print("== ", p); await call(p)
 	print("PLAY %d ok, %d failed" % [good, bad]); get_tree().quit(1 if bad else 0)
@@ -838,11 +838,11 @@ func bus() -> void:
 	ok(g.player.position.distance_to(p0) < 3.0 and sim.police.calls.size() > calls, "the driver does not take a man with blood on him, and says so to somebody")
 
 ## The end of what he knows: he cannot walk or drive past it, he is told so, and there is something there to look at.
-func edges() -> void:
+func past_edges() -> void:
 	await fresh(); calm(); g.all_open = false; var bad := []; var said := 0; var sees := 0
 	for q: Array in [[Vector3(-20, 0, -40), 0.0], [Vector3(72.9, 0, -40), 0.0], [Vector3(-130, 0, 370), PI], [Vector3(-236, 0, 370), PI], [Vector3(-1086, 0, 0), PI * .5], [Vector3(-1086, 0, 330), PI * .5], [Vector3(-800, 0, -136), 0.0], [Vector3(-690, 0, 456), PI], [Vector3(-935, 0, 456), PI]]:
 		for car in 2:
-			calm(); g._edge_t = 0.0; g.hud.hush(); await put(q[0]); g.player.rotation.y = q[1]
+			calm(); g._edge_t = 0.0; g.hud.hush(); await put(q[0]); g.player.rotation.y = 0.0; g.player.yaw = q[1]
 			if car == 1: g.player.car.position = q[0]; g.player.car.rotation.y = q[1]; g.player.enter_car(); await frames(20)
 			Input.action_press("forward"); var heard := false
 			for t in 150: await frames(1); heard = heard or g._edge_t > 0.0
@@ -854,3 +854,28 @@ func edges() -> void:
 		var n: int = g.world.rooms.filter(func(o: Dictionary) -> bool: return o.b.has("beyond") and o.front != null).size(); if n > 0: sees += 1
 	for b in bad: print("    ", b)
 	ok(bad.is_empty(), "18 tries to leave, %d told why not" % said); ok(sees == 9, "there is more city at every one of %d ends" % sees)
+
+## Somebody comes along: into the car, home, and the other way round. Then gloves, shoes and a rag.
+func led() -> void:
+	await fresh(); calm(); var s := g.sim; g.all_open = false
+	var n: Npc = null; for q in s.people: if q.place < 0 and not q.hidden and q.alarm == "" and not q.minor and q.home >= 0 and q.unit >= 0 and q.act not in ["gone", "away", "sleep"]: n = q; break
+	await put(s.map.off_path(Vector3(-27.7, 0, 60))); n.pos = g.player.position + Vector3(1.2, 0, 0); n.path.clear(); n.trust = 1.0; n.social = 1.0; n.fear = 0.0; n.suspicion = 0.0; n.speed = 0.0; n.act = "stroll"
+	s.player.car_pos = g.player.position + Vector3(4, 0, 6); g.player.car.position = s.player.car_pos; await frames(20)
+	g.talk(n.id); await frames(5); ok(g.hud.busy(), "a menu opens"); g.ask_along(n.id); await frames(3)
+	var res := {"yes": false}; for i in 30: if not res.yes: s.lure.asked.clear(); res = s.lure.ask(s, n.id, "ride")
+	ok(res.yes, "a friend says yes to a ride"); g.hud.close(false); g._release(); g.player.control = true; g.state = "play"; await frames(30)
+	ok(n.pos.distance_to(g.player.position) < 5.0, "they stand by him"); g.player.position = g.player.car.position + Vector3(2.0, 0, 0); await frames(90); g.player.enter_car(); await frames(30)
+	ok(s.lure.in_car and n.hidden, "they get in"); ok(g.player._guest != null and g.player._guest.action == "sit", "and can be seen in the other seat")
+	if OS.has_environment("SHOT"): g.player.first = true; g.player.yaw = g.player.car.rotation.y - .8; await frames(30); get_viewport().get_texture().get_image().save_png(OS.get_environment("SHOT"))
+	g.led_menu(n.id); await frames(3); ok(g.hud.busy(), "he can say something"); g.hud.close(false); g._release(); g.player.control = true
+	g.player.car.position = s.map.off_path(s.home_pos(n.id) * Vector3(1, 0, 1)); g.player.car_v = 0.0; s.player.speed = 0.0; await frames(120)
+	ok(s.lure.idle() and not n.hidden, "home again, and out"); await frames(20); ok(g.player._guest == null, "the seat is empty"); g.player.leave_car(); await frames(10)
+	# a room with something in it
+	var v: Npc = null; for q in s.people: if q.place >= 0 and q.place == q.home and not q.hidden and q.alarm == "" and q.unit >= 0 and s.map.buildings[q.home].kind == "apts": v = q; break
+	await put(v.pos + Vector3(.7, 0, 0)); s.cases.open_incident("assault", s.clock.seconds, v.pos, v.home, v.id, "knife"); s.trace("print", v.pos, s.cases.incidents.size() - 1, .5, {"owner": -1}); s.player.items["rags"] = 1; await frames(5)
+	ok(g._to_wipe(), "there is something to wipe"); g.hud.close(false); g.player.control = true; Input.action_press("scrub"); for i in 900: await frames(1); if not g._to_wipe(): break
+	Input.action_release("scrub"); ok(not g._to_wipe() and s.traces.filter(func(t: Dictionary) -> bool: return t.type == "print" and t.pos.distance_to(v.pos) < 2.0).is_empty(), "and it is wiped")
+	s.player.items["gloves"] = 1; s.player.pairs.append("work boots"); g.weapons(); await frames(3); ok(g.hud.busy(), "pockets"); g.hud.close(false); g.wardrobe(); await frames(3); ok(g.hud.busy(), "clothes and shoes"); g.hud.close(false); g._shoes("canvas sneakers"); await frames(3); g.hud.close(false); g._release()
+	s.clock.seconds += fposmod(12.0 - s.clock.hour(), 24.0) * 3600.0; for b: Dictionary in s.map.buildings: if b.kind in ["hardware", "thrift"] and s.is_open(b): g.counter(b); await frames(3); ok(g.hud.busy(), "shelf at the " + b.kind); g.hud.close(false); g._release()
+	for d: Dictionary in g.world.doors: if d.unit >= 0: await put(d.pos + Vector3(0, 0, 1)); g.rap(d); await g.wait(2.6); break
+	ok(true, "a knock and a step back")

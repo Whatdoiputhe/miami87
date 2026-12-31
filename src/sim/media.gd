@@ -27,6 +27,8 @@ var reward := 0
 var last_kill := -1000      ## day of the last death anyone found
 var wary := 0.0             ## how fast it all comes back: experience does not fade
 var vigil := {}             ## {day, pos, name}: tonight's, if any
+var ways := {"home": 0.0, "street": 0.0, "gun": 0.0, "car": 0.0, "ride": 0.0}   ## what kind of afraid
+var told_way := {}
 var watch := {}             ## a storm out at sea: {name, from, day, hits}
 
 var printed := {}          ## headline -> the last day it ran
@@ -68,6 +70,7 @@ func him() -> String: return moniker if moniker != "" else "the killer"
 func step_day(sim: CitySim, rng: RandomNumberGenerator) -> void:
 	var day := sim.clock.day_index(); var month: int = sim.clock.date().month
 	for a: String in near: near[a] *= DAILY
+	for w: String in ways: ways[w] *= .982 if ways[w] > .01 else 0.0
 	_sum(); pressure *= .965; vigil = {}
 	var stories := []; var sketch := {}; var big := false
 	for w: Dictionary in wire:
@@ -77,7 +80,7 @@ func step_day(sim: CitySim, rng: RandomNumberGenerator) -> void:
 				killings += 1; last_kill = day
 				d.day = day; toll.append(d); shrines.append({"pos": d.pos, "name": d.name, "day": day})
 				flyers = flyers.filter(func(f: Dictionary) -> bool: return f.id != d.id)
-				var n := recent(day, 60).size(); var shock_: float = .15 + .06 * minf(n, 6)
+				var n := recent(day, 60).size(); var shock_: float = (.15 + .06 * minf(n, 6)) * _weight(d); _how(d)
 				hot_spot = d.pos; scare(d.area, shock_); pressure = minf(1.5, pressure + shock_ * (1.3 if stage >= 2 else .85)); wary = minf(1.0, wary + .05); big = stage >= 2 or n >= 3
 				var who: String = ["man", "woman"][d.sex]; var body: String = "%s, %d, was found %s %s near %s." % [d.name, d.age, d.when, "at home" if d.home else "outdoors", d.where]
 				if stage >= 2: stories.append({"title": ["%s STRIKES AGAIN" % moniker.to_upper(), "%d DEAD" % killings, "ANOTHER ONE"][rng.randi() % 3], "body": body + " Detectives would not say what ties this death to the others. They did not say that nothing does. Neighbors stood in the street until the van left."})
@@ -103,7 +106,7 @@ func step_day(sim: CitySim, rng: RandomNumberGenerator) -> void:
 				stories.append({"title": "Police release sketch", "body": "The person sought is described as %s. Tips may be left anonymously." % d.text})
 				_contaminate(sim, d.beliefs, rng)
 	wire.clear()
-	_talk_of_the_town(sim, rng, day, stories)
+	_ways(rng, day, stories); _talk_of_the_town(sim, rng, day, stories)
 	var lead: String = stories[-1].title if stories else ""
 	if big: for s: Dictionary in stories: if s.title == s.title.to_upper(): lead = s.title
 	_weather_desk(sim, rng, day, month, stories)
@@ -151,6 +154,30 @@ func _link(day: int, stories: Array, police: bool) -> void:
 	else: stories.append({"title": "IS IT ONE MAN?", "body": "Police have called %d deaths unrelated. A review by this newspaper found the same hours, the same quiet, the same kind of door. Officers who asked not to be named have a word for him: %s." % [recent(day, 90).size(), moniker]})
 
 const RUMORS := ["He's a sailor. He's gone when the freighter's gone.", "It's two men. It has to be two.", "He calls first. If it rings once and stops, that's him.", "He drives a cab. You get in and that's it.", "He's a cop. Why do you think they don't say anything?", "He only takes people who live alone.", "He wears a repairman's shirt. People just let him in.", "They already caught him. They don't want to say.", "He used to work in a hospital.", "He leaves the radio on. That's how you know.", "It's always the nights with no moon.", "He goes across on the last bus.", "He's somebody's son. Somebody's covering for him.", "The real number is twenty. They're only telling us some."]
+
+## Who it was decides how loudly it is told. The city is not proud of this.
+func _weight(d: Dictionary) -> float:
+	return (1.3 if d.home else 1.2 if d.get("lured", false) else 1.0) * (.4 if d.get("job", "") == "homeless" else .85 if d.get("night", false) else 1.2 if d.get("taste", "") == "rich" or d.get("job", "") == "tourist" else 1.0)
+
+func _how(d: Dictionary) -> void:
+	var k: float = .20 * (.5 if d.get("job", "") == "homeless" else 1.0)
+	for w: String in (["car"] if d.how == "car" else ["home"] if d.home else ["ride"] if d.get("lured", false) else ["street"]) + (["gun"] if d.how == "pistol" else []): ways[w] = minf(1.0, ways[w] + k * (1.25 if w == "home" else 1.0))
+
+func lured(_sim: CitySim) -> void: ways.ride = minf(1.0, ways.ride + .12)
+
+## The fear that is loudest just now, or "".
+func way() -> String:
+	var top := ""; for w: String in ways: if ways[w] > .22 and (top == "" or ways[w] > ways[top]): top = w
+	return top
+
+func _ways(rng: RandomNumberGenerator, day: int, stories: Array) -> void:
+	if stories.size() >= 4: return
+	var many := 0; for w: String in ways: many += int(ways[w] > .25)
+	if many >= 3 and stage >= 1 and day - told_way.get("all", -999) > 60: told_way.all = day; stories.append({"title": "No pattern, police admit", "body": "At home. On the street. Different hours, different means. A retired detective said people always ask what they should avoid, and that for once he has nothing to tell them."}); scare("Downtown", .08); return
+	for w: String in ways:
+		if ways[w] < .22 or day - told_way.get(w, -999) < 24 or rng.randf() > .4: continue
+		told_way[w] = day; var q: Array = News.WAYS[w][int(told_way.get(w + "#", 0)) % News.WAYS[w].size()]; told_way[w + "#"] = int(told_way.get(w + "#", 0)) + 1
+		stories.append({"title": q[0], "body": q[1]}); rumors.append({"text": Voices.WAY[w][rng.randi() % Voices.WAY[w].size()], "day": day, "area": AREAS[rng.randi() % 7]}); return
 
 ## Mouths move faster than papers and get more of it wrong.
 func _talk_of_the_town(sim: CitySim, rng: RandomNumberGenerator, day: int, stories: Array) -> void:

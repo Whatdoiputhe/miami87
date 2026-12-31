@@ -34,7 +34,7 @@ func step(sim: CitySim, dt: float) -> void:
 	due -= dt
 	if due < 0.0:
 		due = 6.0
-		if running(sim.clock.hour()) and not sim.traffic.cars.any(func(c: Dictionary) -> bool: return c.type == "bus") and _send(sim): due = gap(sim.clock.hour()) * sim.rng.traffic.randf_range(.7, 1.3)
+		if running(sim.clock.hour()) and sim.traffic.cars.filter(func(c: Dictionary) -> bool: return c.type == "bus").size() < 2 and _send(sim): due = gap(sim.clock.hour()) * sim.rng.traffic.randf_range(.7, 1.3)
 	for c: Dictionary in sim.traffic.cars:
 		if c.type != "bus": continue
 		if c.link >= 0: c.erase("halt"); continue
@@ -56,13 +56,16 @@ func _boarding(sim: CitySim, i: int) -> bool:
 func _send(sim: CitySim) -> bool:
 	var p := sim.traffic.centre; var r: RandomNumberGenerator = sim.rng.traffic; var some := stops.filter(func(q: Dictionary) -> bool: return q.pos.distance_to(p) < 210.0)
 	if some.is_empty(): return false
-	var q: Dictionary = some[r.randi() % some.size()]; var l: Dictionary = sim.traffic.lanes[q.lane]; var best := -1; var bd := 1e9
+	var q: Dictionary = some[r.randi() % some.size()]; var l: Dictionary = sim.traffic.lanes[q.lane]; var best := -1; var bd := 1e9; var from := 9.0
 	for i in sim.traffic.lanes.size():
 		var m: Dictionary = sim.traffic.lanes[i]
 		if m.axis != 0 or m.dir != l.dir or absf(m.a.x - l.a.x) > .6 or m.sib >= 0 and not m.outer or (q.pos.z - m.a.z) * l.dir < 0.0: continue
-		var at: Vector3 = m.a + (m.b - m.a).normalized() * 9.0; var d := at.distance_to(p)
-		if d > Traffic.NEAR and d < Traffic.FAR - 30.0 and d < bd: bd = d; best = i
-	if best < 0 or not sim.traffic.spawn(r, best, 9.0): return false
+		var way: Vector3 = (m.b - m.a).normalized(); var off := 9.0
+		while off < maxf(10.0, m.a.distance_to(m.b) - 30.0):  # the long ones come in from out of town
+			var at: Vector3 = m.a + way * off; var d := at.distance_to(p)
+			if d > Traffic.NEAR and d < Traffic.FAR - 30.0 and d < bd and (q.pos - at).dot(way) > 0.0: bd = d; best = i; from = off
+			off += 40.0
+	if best < 0 or not sim.traffic.spawn(r, best, from): return false
 	var c: Dictionary = sim.traffic.cars[-1]; c.type = "bus"; c.len = 11.4; c.mood = "normal"; c.v0 = .84; c.headway = 2.0; c.polite = 1.0; c.color = maxi(0, LINES.keys().find(q.name)); sim.traffic.choose_on(c); return true
 
 func _open(sim: CitySim, c: Dictionary) -> void:

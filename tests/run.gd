@@ -7,7 +7,7 @@ var failed := 0
 
 func _initialize() -> void:
 	var want := OS.get_cmdline_user_args()
-	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "brass", "towers", "fear", "manners", "shadow", "leavings", "buses", "campaign", "traffic", "life", "soak"]:
+	for s: String in ["units", "map", "people", "day", "determinism", "witness", "police", "cases", "brass", "towers", "fear", "manners", "shadow", "leavings", "lure", "ways", "proof", "buses", "campaign", "traffic", "life", "soak"]:
 		if want.is_empty() and s != "campaign" or s in want:
 			var t := Time.get_ticks_msec()
 			call("t_" + s)
@@ -580,3 +580,127 @@ func t_buses() -> void:
 		if not seen: bad["no bus ever at %s" % st.name] = true
 	waits.sort(); print("    stops served ", s.buses.served, " got on ", s.buses.boarded, " got off ", s.buses.let_off, " sitting/standing ", sat, "/", stood, " touching ", touch, " waits ", [waits[0], waits[waits.size() / 2], waits[-1]] if waits else [])
 	ok("buses come, stop at the sign and go on", bad.is_empty() and s.buses.served > 10, bad); ok("people get on and off", s.buses.boarded > 3 and s.buses.let_off > 8); ok("no bus drives through a car", touch < 4, touch)
+
+## Asking people to come along: who does, when, how it ends, and what is left of it afterwards.
+func t_lure() -> void:
+	var runs := int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 60
+	var yes := {}; var asks := {}; var ends := {}; var stuck := 0; var bad := {}; var seen := 0; var named := 0; var led := 0
+	for i in runs:
+		for mood in 2:  # an ordinary year, and the worst one
+			var s := CitySim.new(400 + i + 100 * int(OS.get_environment("SEED"))); s.player_active = true; s.event.connect(func(k: String, _p: Vector3, d: Dictionary) -> void: if k == "LURE": ends[d.what] = ends.get(d.what, 0) + 1)
+			if mood == 1: s.media.stage = 3; for a: String in Media.AREAS: s.media.near[a] = .8
+			if mood == 1: s.media.ways.ride = .7; s.media.ways.home = .5
+			s.skip([60.0, 500.0, 840.0, 900.0][i % 4])
+			if mood == 1: for n in s.people: n.fear = maxf(n.fear, s.media.at(CityMap.area_at(n.pos)) * (1.1 - n.bold * .5))
+			var k: String = ["ride", "carry", "walk", "visit"][i / 4 % 4]; var got := -1
+			for n in s.people:
+				if n.place >= 0 or n.hidden or n.act in ["gone", "away"] or got >= 0: continue
+				if k == "visit": n.trust = maxf(n.trust, .5)
+				s.player.pos = n.pos + Vector3(1.0, 0, .4); s.player.car_pos = n.pos + Vector3(6, 0, 0)
+				if k == "visit": s.player.home = s.player.home; s.player.pos = s.map.off_path(s.map.buildings[s.player.home].outside); n.pos = s.player.pos + Vector3(1, 0, 0)
+				if not s.lure.may(s, n, k): continue
+				var key := "%s %s" % [k, ["calm", "gripped"][mood]]; asks[key] = asks.get(key, 0) + 1
+				if s.lure.ask(s, n.id, k).yes: yes[key] = yes.get(key, 0) + 1; got = n.id
+				if asks[key] % 25 == 0: break
+			if got < 0: continue
+			led += 1; var n := s.people[got]; var way := i % 3   # home; the wrong way; and nothing said
+			if k == "ride": s.player.inside_car = true; for t in 60: s.tick()
+			if k == "ride": if not s.lure.get_in(s): bad["would not get in at %.1f" % n.pos.distance_to(s.player.pos)] = true
+			var goal: Vector3 = s.lure.goal if way == 0 else s.map.off_path(CityMap.ground(s.player.pos) + Vector3(0, 0, 330.0 if s.player.pos.z < 200.0 else -330.0)); var path := s.map.route(s.player.pos, goal); var pi_ := 0; var t := 0; var far_ := 0
+			while not s.lure.idle() and t < 30 * 240:
+				t += 1; var left := (12.0 if k == "ride" else 1.6) / 30.0; s.player.speed = 0.0
+				if way == 0 and pi_ < path.size() and t % 300 == 0: s.lure.chat(s)
+				while left > 0.0 and pi_ < path.size():
+					var d := path[pi_] - s.player.pos; d.y = 0.0
+					if d.length() <= left or d.length() > 1500.0: s.player.pos = path[pi_]; left -= d.length() if d.length() < 1500.0 else left; pi_ += 1
+					else: s.player.pos += d.normalized() * left; left = 0.0
+					s.player.speed = 12.0 if k == "ride" else 1.6
+				if k == "ride": s.player.car_pos = s.player.pos
+				s.tick()
+				if not s.lure.idle() and not s.lure.in_car and n.pos.distance_to(s.player.pos) > 9.0: far_ += 1
+			seen += s.lure.seen.size()
+			if t >= 30 * 240: stuck += 1; bad["still together after four minutes: %s way %d" % [k, way]] = true
+			if far_ > t * .4 and t > 200: bad["left behind: %s %s %d of %d" % [k, n.pos, far_, t]] = true
+			if n.hidden and s.lure.idle() and n.act == "led": bad["never got out"] = true
+			for q in 900: s.tick()
+			if n.act == "led" and n.alarm == "": bad["still led afterwards"] = true
+			var d := s.save(); var b := CitySim.new(1); b.load_state(bytes_to_var(var_to_bytes(d))); if var_to_bytes(b.save()) != var_to_bytes(d): bad["save differs"] = true
+			# and the other ending, with somebody having seen the two of them
+			if not s.lure.seen.is_empty():
+				var v := s.people[s.lure.seen[0].who]; if v.alive and not v.gone and not v.down():
+					v.wound("head", "blunt", 2.0, s.clock.seconds); v.blood = 0.0; v.incident = s.cases.open_incident("assault", s.clock.seconds, v.pos, -1, v.id, "hammer"); v.alive = false; s._died(v)
+					if s.lure.recalled(s, v.id, v.incident) > 0: named += 1
+	print("    led %d asks %s yes %s ends %s seen %d remembered %d" % [led, asks, yes, ends, seen, named])
+	ok("nobody is lost on the way", bad.is_empty(), bad); ok("they come, some of them", led > runs / 3, led)
+	for k: String in ["ride", "carry", "walk"]: ok("fear stops people: %s" % k, yes.get(k + " calm", 0) / float(maxi(1, asks.get(k + " calm", 0))) > 2.0 * yes.get(k + " gripped", 0) / float(maxi(1, asks.get(k + " gripped", 0))), [yes, asks])
+	ok("people remember who they were with", named > 0 and seen > 0, [seen, named]); ok("it ends every way it can", ends.has("home") and (ends.has("bolt") or ends.has("leave")) and ends.has("uneasy"), ends)
+	# raps on doors
+	var how := {}; for i in runs * 2:
+		var s := CitySim.new(900 + i); s.skip([700.0, 1000.0, 1300.0][i % 3]); if i % 2: s.media.ways.home = .8; for n in s.people: n.fear = maxf(n.fear, .6)
+		var n := s.people[(i * 17) % s.people.size()]; if n.unit < 0 or n.home < 0: continue
+		var r := s.lure.rap(s, n.home, n.unit); var kk := "%s %s" % [r.how, "scared" if i % 2 else "calm"]; how[kk] = how.get(kk, 0) + 1; for t in 2400: s.tick()
+		if s.lure.noise >= 0: s.lure.noise = -1; how["still looking"] = 1
+	print("    raps ", how); ok("a knock with nobody there works less on frightened people", how.get("look calm", 0) > 2 * how.get("look scared", 0) and not how.has("still looking"), how)
+
+## The way he does it is the way they are afraid.
+func t_ways() -> void:
+	var out := {}
+	for way: String in ["home", "street", "gun", "ride"]:
+		var o := {"locked": 0.0, "crowd": 0.0, "dogs": 0.0, "fear": 0.0, "bars": 0.0, "ends": 0.0, "news": 0.0}; out[way] = o
+		for sd in (int(OS.get_environment("RUNS")) if OS.has_environment("RUNS") else 6):
+			var s := CitySim.new(700 + sd); s.player_active = false; var r := RandomNumberGenerator.new(); r.seed = sd
+			for k in 4:
+				var v := s.people[(sd * 31 + k * 47) % s.people.size()]
+				s.media.report("homicide", {"id": v.id, "job": "office", "area": "South Beach", "how": "pistol" if way == "gun" else "knife", "asleep": way == "home", "home": way == "home", "lured": way == "ride", "late": true, "name": v.name, "age": v.age, "sex": v.sex, "where": "Collins Ave", "when": "last night", "pos": Vector3(60, 0, 100)})
+				if k == 0: s.clock.seconds += 86400.0; s.media.step_day(s, s.rng.media); o.fear += s.media.fear
+				for dd in 3: s.clock.seconds += 86400.0; s.media.step_day(s, s.rng.media)
+			s.clock.seconds += 3600.0; s._hourly()
+			for e: Dictionary in s.media.editions: for q: Dictionary in e.stories: for w: Array in News.WAYS[way]: if q.title == w[0]: o.news += 1.0
+			for b: Dictionary in s.map.buildings:
+				if b.kind != "apts" or b.area != "South Beach": continue
+				for u in b.plan.units.size(): o.locked += float(s.locks.locked(s, b.id, u)); o.dogs += float(s.unease.has_dog(s, b.id, u)); o.bars += float(s.locks.barred(s, b.id, u))
+			o.crowd += s.media.ways.street; 
+			s.skip(maxf(1.0, fposmod(22.0 - s.clock.hour(), 24.0) * 60.0)); for n in s.people: if n.act == "away" and n.taste != "visitor" and n.home >= 0: o.ends += 1.0
+	for w: String in out: print("    %-7s %s" % [w, out[w]])
+	ok("bedrooms make people lock up more than alleys do", out.home.locked > out.street.locked * 1.05, [out.home.locked, out.street.locked]); ok("and get dogs and bars", out.home.dogs > out.street.dogs and out.home.bars > 0 and out.street.bars == 0, [out.home.dogs, out.street.dogs])
+	ok("some sleep somewhere else", out.home.ends > out.street.ends, [out.home.ends, out.street.ends]); ok("bedrooms frighten the most", out.home.fear > out.street.fear, [out.home.fear, out.street.fear]); for w: String in out: ok("the paper notices: " + w, out[w].news > 0.0, out[w].news)
+
+## Shoes, barrels, buttons, gloves and a rag.
+func t_proof() -> void:
+	var score := func(setup: Callable) -> float:
+		var s := CitySim.new(12); var v := s.people[40]; var inc := s.cases.open_incident("assault", 0.0, v.pos, v.home, v.id, "knife"); s.cases.assign_case(inc, s); var c := s.cases.case_of(inc); setup.call(s, inc, v.pos); s.clock.seconds = 30.0 * 86400.0
+		return s.cases.fits(c, [-1], s)[-1]
+	var none: float = score.call(func(_s: CitySim, _i: int, _p: Vector3) -> void: pass)
+	var foot := func(s: CitySim, i: int, p: Vector3) -> void: s.cases.add_evidence("footprint", .8, 0.0, p, i, "x", {"owner": -1, "pair": "canvas sneakers"})
+	var shoe: float = score.call(foot); var worn: float = score.call(func(s: CitySim, i: int, p: Vector3) -> void: foot.call(s, i, p); s.cases.soles.append("canvas sneakers")); var other: float = score.call(func(s: CitySim, i: int, p: Vector3) -> void: foot.call(s, i, p); s.cases.soles.append("work boots"))
+	print("    shoes: none %.2f size %.2f same pair %.2f other pair %.2f" % [none, shoe, worn, other]); ok("a print fits a size, and a pair", shoe > none and worn > shoe + 2.0 and is_equal_approx(other, shoe))
+	var brass := func(s: CitySim, i: int, p: Vector3) -> void: s.cases.add_evidence("casing", .8, 0.0, p, i, "x", {"owner": -1, "gun": 1})
+	var c0: float = score.call(brass); var c1: float = score.call(func(s: CitySim, i: int, p: Vector3) -> void: brass.call(s, i, p); s.cases.guns.append(1)); ok("a casing means nothing without the gun, and everything with it", is_equal_approx(c0, none) and c1 > none + 5.0, [none, c0, c1])
+	var link := [0, 0]
+	var one := CitySim.new(3000)
+	for m in 2: for sd in 90:
+		var s := one; s.cases.incidents.clear(); s.cases.evidence.clear(); s.cases.cases.clear()
+		for k in 2: var v := s.people[sd % 100 + k * 90]; var i := s.cases.open_incident("assault", 0.0, Vector3(40 + k * 60, 0, k * 300), -1, v.id, "pistol"); s.cases.add_evidence("casing", .8, 0.0, Vector3.ZERO, i, "x", {"owner": -1, "gun": 1 + k * m}); s.cases.assign_case(i, s)
+		s.clock.seconds = 5.0 * 86400.0; s.cases.try_link(s, s.rng.case); link[m] += int(s.cases.cases[1].status == "merged")
+	ok("the same barrel ties two cases together", link[0] > link[1] + 18, link)
+	var prints := [0, 0]; var left := 0
+	for m in 2: for sd in 3:
+		var s := CitySim.new(5000 + sd); var hit := 0
+		for v in s.people:
+			if v.place < 0 or v.act == "sleep" or v.hidden or v.down() or hit >= 45: continue
+			hit += 1; s.traces.clear(); s.player.pos = v.pos + Vector3(.8, 0, 0); s.player.gloves = m == 1; s.player.items["knife"] = 1
+			for k in 4: s.attack(v.id, "knife", 1.0)
+			for t: Dictionary in s.traces: prints[m] += int(t.type == "print")
+			if m == 0: for k in 40: s.wipe(.05)
+			if m == 0: left += s.traces.filter(func(t: Dictionary) -> bool: return t.type == "print" and t.pos.distance_to(s.player.pos) < 6.0).size()
+	print("    prints bare %d gloved %d after a rag %d" % [prints[0], prints[1], left]); ok("gloves leave none, and a rag takes them away", prints[0] > 6 and prints[1] == 0 and left == 0, [prints, left])
+	var s := CitySim.new(9); s.player.pairs = ["canvas sneakers", "work boots"]; s.player.soaked["canvas sneakers"] = .6; s.player.kills = 1; s.cases.open_incident("assault", 0.0, Vector3.ZERO, -1, 3, "knife"); s.leavings.box(s, "canvas sneakers"); ok("shoes go in the bag", s.leavings.has_bag(s) and s.player.pair == "work boots" and s.leavings.bag.inc == 0, s.leavings.bag)
+	s.leavings.throw(s, "bag", "water", Vector3(120, 0, 100)); ok("and into the water", s.leavings.thrown.size() == 1)
+	var hot := 0; for sd in 2:
+		var z := CitySim.new(6000 + sd); z.player.gloves = true; z.skip(720.0); var tried := 0
+		for n in z.people:
+			if n.place >= 0 or n.hidden or n.speed > 0.0 or n.alarm != "" or tried >= 8: continue
+			tried += 1; z.stats.gloves = 0
+			for t in 240: z.weather.temp_c = 30.0; z.player.pos = n.pos + Vector3(-sin(n.heading), 0, -cos(n.heading)) * 3.0; z.tick()
+			hot += int(z.stats.gloves > 0)
+	ok("people notice leather gloves in the heat", hot > 4, hot)

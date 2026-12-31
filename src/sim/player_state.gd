@@ -2,12 +2,13 @@ class_name PlayerState
 extends RefCounted
 ## Everything about the player that the city can know, and everything the body feels.
 
-const PRICES := {"coffee": .55, "sandwich": 2.95, "breakfast": 3.50, "dinner": 5.75, "soda": .60, "beer": 1.75, "paper": .25, "call": .25, "haircut": 7.0, "dye": 4.29, "bandage": 2.19, "rags": 1.99, "bleach": 1.29, "shirt": 5.0, "jacket": 14.0, "glasses": 6.0, "knife": 8.99, "hammer": 7.49, "pistol": 165.0, "rounds": 11.0, "bus": .75, "ticket": 640.0, "gas": 9.0, "laundry": 1.25, "checkup": 45.0, "paint": 140.0}
+const PRICES := {"coffee": .55, "sandwich": 2.95, "breakfast": 3.50, "dinner": 5.75, "soda": .60, "beer": 1.75, "paper": .25, "call": .25, "haircut": 7.0, "dye": 4.29, "bandage": 2.19, "rags": 1.99, "bleach": 1.29, "shirt": 5.0, "jacket": 14.0, "gloves": 8.5, "shoes": 11.0, "glasses": 6.0, "knife": 8.99, "hammer": 7.49, "pistol": 165.0, "rounds": 11.0, "bus": .75, "ticket": 640.0, "gas": 9.0, "laundry": 1.25, "checkup": 45.0, "paint": 140.0}
 const RENT := 60.0
 const WAGE := 4.15
 ## kg, litres, how hard to hide 0..1, dB of ordinary use, wound type, reach, tiring
 const WEAPONS := {"hands": {"kg": 0.0, "bulk": 0.0, "type": "blunt", "power": .13, "reach": 1.35, "db": 62.0, "tire": .055, "time": .65}, "knife": {"kg": .3, "bulk": .25, "type": "sharp", "power": .34, "reach": 1.45, "db": 58.0, "tire": .06, "time": .70},
 	"hammer": {"kg": .9, "bulk": .5, "type": "blunt", "power": .36, "reach": 1.55, "db": 72.0, "tire": .10, "time": .95}, "pistol": {"kg": 1.0, "bulk": .4, "type": "ballistic", "power": .62, "reach": 40.0, "db": 155.0, "tire": .0, "time": .5}}
+const SOLES := {"canvas sneakers": "a waffle tread", "work boots": "a deep lug sole", "deck shoes": "fine wavy lines", "leather oxfords": "a smooth sole and a heel"}
 const OUTFITS := {"work shirt": {"body": "m_tee", "top": 3, "hide": .35}, "white guayabera": {"body": "m_guayabera", "top": 0, "hide": .55}, "brown jacket": {"body": "m_jacket", "top": 6, "hide": .95}, "black tee": {"body": "m_tee", "top": 1, "hide": .35}, "red shirt": {"body": "m_guayabera", "top": 2, "hide": .55}, "green tee": {"body": "m_tee", "top": 4, "hide": .35}, "grey suit": {"body": "m_suit", "top": 7, "hide": .85}, "yellow shirt": {"body": "m_guayabera", "top": 5, "hide": .55}}
 
 var pos := Vector3.ZERO
@@ -28,6 +29,10 @@ var blood_type := "O+"
 var blood := 0.0          ## blood on clothes, 0..1
 var shoes := 0.0          ## wet blood on soles, 0..1
 var items := {"rags": 1}
+var gloves := false      ## on his hands
+var pair := "canvas sneakers"; var pairs: Array = ["canvas sneakers"]
+var soaked := {}         ## pair -> blood in the stitching
+var gun := 1             ## which pistol: barrels are like fingers
 var outfit := "work shirt"
 var closet: Array = ["work shirt", "white guayabera"]
 var dirty := {}           ## outfit -> blood left in the cloth
