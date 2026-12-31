@@ -54,7 +54,8 @@ func load_city(from := {}) -> void:
 	player = Player.new(); world.add_child(player); player.setup(sim, world, actors)
 	fx = Fx.new(); world.add_child(fx); fx.setup(sim); player.fx = fx; actors.fx = fx
 	player.struck.connect(_struck); player.fired.connect(_bang); player.crashed.connect(func(_v: float) -> void: pass)
-	sim.event.connect(_event); story.g = self
+	sim.event.connect(_event); story.g = self; opened = {}
+	world.warden = _may_open
 	_settings(); hud.sub.text = ""
 
 func title() -> void:
@@ -254,6 +255,7 @@ func _look() -> void:
 			if t.type in ["casing", "object"] and not t.found and t.quality > .02 and fx.spot(t).distance_to(here) < 1.3: _add("Pick it up", fx.spot(t), pick_up.bind(t), -.6)
 		if not fx.notice.is_empty():
 			for q: Vector3 in fx.notices: if Vector2(q.x - here.x, q.z - here.z).length() < 1.6: _add("Read the notice", q, notice, .3)
+		_doorstep(here)
 		var bi := sim.map.building_at(p.pos)
 		if bi >= 0: _inside(sim.map.buildings[bi])
 		elif p.weapon == "hands":
@@ -265,6 +267,64 @@ func _look() -> void:
 		var s: float = a.at.distance_to(here + Vector3(0, 1, 0)) + a.bias - (a.at - eye).normalized().dot(look) * 1.6
 		if s < best: best = s; used = a
 	hud.prompt.text = "" if used.is_empty() else "%s   %s" % [Settings.key_name("use"), used.text]
+
+## --- doors ---
+var opened := {}   ## doors he has pushed open himself
+func _may_open(d: Dictionary, _p: Vector3) -> bool:
+	if state == "title" or auto and all_open: return true
+	if opened.has(Locks.key(d.b, d.unit)): return true
+	var bd := sim.map.buildings[d.b]
+	if d.unit < 0 or bd.kind != "apts": return sim.locks.lets_in(sim, d.b, d.unit)
+	return d.b == sim.player.home and d.unit == sim.player.unit and not sim.player.evicted or Locks.key(d.b, d.unit) in sim.locks.keys or sim.clock.seconds < sim.locks.welcome.get(Locks.key(d.b, d.unit), -1.0)
+var all_open := true       ## the walk-through test opens every door
+
+func _doorstep(here: Vector3) -> void:
+	for k: String in opened.keys():
+		var b := sim.map.buildings[int(k.get_slice("/", 0))]; if absf(b.door.x - here.x) + absf(b.door.z - here.z) > 60.0: opened.erase(k)
+	for d: Dictionary in world.doors:
+		if d.swing > .2 or absf(d.pos.x - here.x) > 1.7 or absf(d.pos.z - here.z) > 1.7 or _may_open(d, here): continue
+		var b := sim.map.buildings[d.b]; if b.kind != "apts" or d.pos.distance_to(here) > 1.7: continue
+		var q := CityMap.to_local(b, here); if d.unit >= 0 and sim.map.unit_at(b, here) == d.unit: opened[Locks.key(d.b, d.unit)] = true; continue  # from the inside there is a latch
+		_add("The door" if d.unit < 0 else "Number %d" % (d.unit + 1), d.pos + Vector3(0, 1.3, 0), door_menu.bind(d), .2 if q.y > 0 else .0)
+
+func door_menu(d: Dictionary) -> void:
+	_hold(); var p := sim.player; var k := Locks.key(d.b, d.unit); var tool: bool = p.items.get("hammer", 0) > 0; var b := sim.map.buildings[d.b]
+	hud.choose(b.name if d.unit < 0 else "%s, number %d" % [b.name, d.unit + 1], [
+		{"text": "Knock", "off": d.unit < 0, "fn": knock.bind(d)},
+		{"text": "Listen", "off": d.unit < 0, "fn": listen.bind(d)},
+		{"text": "Try the handle", "fn": func() -> void:
+			if sim.locks.lets_in(sim, d.b, d.unit): opened[k] = true; Sound.at("door_open", d.pos, -16.0); sim.footfall(38.0); hint("inside", "Hold %s to go softly. Boards talk." % Settings.key_name("sneak"), 6.0)
+			else: Sound.at("door_locked", d.pos, -10.0); sim.footfall(44.0); hud.note("Locked.", 2.0)},
+		{"text": "Force it with the hammer" if tool else "Put a shoulder to it", "off": p.stamina < .2, "fn": force_door.bind(d, tool)}, {"text": "Leave it"}])
+
+func force_door(d: Dictionary, tool: bool) -> void:
+	if sim.locks.lets_in(sim, d.b, d.unit): opened[Locks.key(d.b, d.unit)] = true; Sound.at("door_open", d.pos, -10.0); hud.say("", "It wasn't locked."); return
+	Sound.at("thud", d.pos, 4.0, .8, 12.0); player.recoil = .03
+	if sim.locks.force(sim, d.b, d.unit, tool): opened[Locks.key(d.b, d.unit)] = true; Sound.at("break", d.pos, 2.0) if Sound.has("break") else Sound.at("hit", d.pos, 3.0, .6); hud.say("", "The frame gives. That was loud.")
+	else: hud.say("", ["It holds.", "The wood complains and holds.", "Something cracked. It wasn't enough."][randi() % 3], 2.0)
+
+func listen(d: Dictionary) -> void:
+	var folk := sim.locks.household(sim, d.b, d.unit).filter(func(n: Npc) -> bool: return n.place == d.b and not n.hidden); var l := ""
+	var up := folk.filter(func(n: Npc) -> bool: return n.act != "sleep")
+	if folk.is_empty(): l = ["Nothing. A tap dripping.", "Nothing. The hum of an icebox.", "No one. You can hear a clock."][(d.b + d.unit) % 3]
+	elif up.is_empty(): l = "Somebody breathing, slow. Asleep." if folk.size() == 1 else "Two people asleep. One of them snores."
+	elif up.size() > 1: l = "Voices. %s." % ["A television under them", "Plates", "Somebody laughs"][(d.b + d.unit) % 3]
+	else: l = {"eat": "A fork on a plate.", "sit": "A television, turned low.", "phone": "One half of a telephone call.", "cook": "A pan. Water running."}.get(up[0].pose, "Somebody moving around.")
+	hud.say("", l, 3.0)
+
+func knock(d: Dictionary) -> void:
+	Sound.at("knock", d.pos, 0.0); var res := sim.locks.knock(sim, d.b, d.unit); var n: Npc = res.who
+	await wait(1.6)
+	if state != "play" or n == null and res.how != "empty": return
+	if n: Sound.voice(n.sex, d.pos, -8.0)
+	var late := sim.clock.hour() > 21.5 or sim.clock.hour() < 7.5; var fear := n.fear if n else 0.0
+	match res.how:
+		"open":
+			sim.answer(n); hud.say(n.first_name() if n.knows_player else "Someone", ["Coming, coming." if not late else "Who... hold on.", "Just a minute."][randi() % 2], 2.0)
+		"chain": hud.say("Through the gap", ["Yes? What is it?", "Do I know you?", "If it's about the rent, he's not here."][randi() % 3] if fear < .4 else "The chain stays on. What do you want?")
+		"through": hud.say("Through the door", "Who is it?" if fear < .3 else ["I'm not opening this door.", "Go away. I'm calling somebody.", "My husband is right here. He's right here."][randi() % 3])
+		"silence": hud.say("", "The light under the door goes out." if late else "A board creaks. Nobody says anything.", 3.0)
+		"empty": hud.say("", "Nobody comes.", 2.5)
 
 func _get_out() -> void:
 	if not player.leave_car(): hud.note("No room to open the door.", 2.0)
@@ -622,6 +682,10 @@ func unload() -> void:
 func _event(kind: String, pos: Vector3, data: Dictionary) -> void:
 	match kind:
 		"SCREAM": Sound.at("scream_f" if data.sex == 1 else "scream_m", pos + Vector3(0, 1.6, 0), 4.0, 1.0, 14.0)
+		"WOKE": Sound.at("bedspring", pos, -8.0) if Sound.has("bedspring") else Sound.at("cloth", pos, -4.0)
+		"WHO": var n := sim.people[data.who]; Sound.voice(n.sex, pos + Vector3(0, 1.5, 0), 0.0); hud.say(n.first_name() if n.knows_player else "A voice", ["Hello? Who's there?", "Is somebody there?", "...Is that you?"][randi() % 3], 3.0)
+		"SURPRISED": hud.say(sim.people[data.who].first_name(), "Lord, you scared me. You could knock.", 3.5)
+		"INTRUDER": hud.say(sim.people[data.who].first_name() if sim.people[data.who].knows_player else "A voice", ["Get out! Get out of my house!", "Who are you? Who are you?", "There's somebody in here!"][randi() % 3], 3.0)
 		"PAPER": paper_unread = true; fx.refresh_notices()
 		"RENT": if data.late == 1: sim.player.notes.append("The landlord slid a note under the door.")
 		"EVICTED": sim.player.notes.append("The lock on my door has been changed."); hud.say("", "The key doesn't turn.")

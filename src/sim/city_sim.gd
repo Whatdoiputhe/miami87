@@ -19,6 +19,7 @@ var cases := CaseFile.new()
 var media := Media.new()
 var traffic := Traffic.new()
 var player := PlayerState.new()
+var locks := Locks.new()
 var rng := {}
 var ticks := 0
 var carry := 0.0
@@ -96,6 +97,9 @@ func lit(b: int) -> bool:
 
 func light(p: Vector3) -> float:
 	return map.light_at(p, clock.daylight() * (1.0 - .5 * weather.cloud), lit)
+
+## How frightened the neighborhood around a point is.
+func fear_at(p: Vector3) -> float: return media.fear
 
 func ambient(p: Vector3) -> float:
 	var b := map.building_at(p)
@@ -458,16 +462,20 @@ func _sees_player(n: Npc, q: float, lum: float, d: float) -> void:
 		if last.is_empty() or clock.seconds - last.time > 2400.0:
 			remember(n, "sighting", p.pos, {}, .9, 0.0, -1)
 	var alarm := 0.0; var why := ""
-	if p.dragging >= 0: alarm = 1.0; why = "body"
+	if locks.trespass(self, n) and n.act != "door":
+		if n.trust > .55 and p.blood < .1 and not p.weapon_out: locks.welcome[Locks.key(n.home, n.unit)] = clock.seconds + 1200.0; emit("SURPRISED", n.pos, {"who": n.id}); return
+		alarm = .95; why = "intruder"
+	elif p.dragging >= 0: alarm = 1.0; why = "body"
 	elif p.weapon_out and p.weapon != "hands": alarm = .85; why = "weapon"
 	elif p.blood > .25: alarm = p.blood * .8; why = "blood"
 	elif p.shows("hammer") or p.shows("knife") or p.shows("pistol"): alarm = .25; why = "weapon"
 	if alarm <= 0.0 or q < .15 or n.alarm != "" or rng.witness.randf() > q * alarm: return
 	var inc := people[p.dragging].incident if p.dragging >= 0 else _recent_incident(p.pos)
-	remember(n, "blood_person" if why == "blood" else "armed_person" if why == "weapon" else "body_person", p.pos, Senses.observe(rng.witness, p.attrs(), q, .5, why == "weapon", lum), q, .5, inc)
+	remember(n, "intruder" if why == "intruder" else "blood_person" if why == "blood" else "armed_person" if why == "weapon" else "body_person", p.pos, Senses.observe(rng.witness, p.attrs(), q, .5, why == "weapon", lum), q, .5, inc)
 	n.threat = true
 	n.note(clock, "saw player at %.0f m: %s, quality %.2f" % [d, why, q])
-	if alarm > .5: frighten(n, p.pos, alarm, "suspicious" if why != "body" else "body", why == "weapon")
+	if alarm > .5: frighten(n, p.pos, alarm, "burglary" if why == "intruder" else "suspicious" if why != "body" else "body", why == "weapon" or p.weapon_out and p.weapon != "hands")
+	if why == "intruder": emit("INTRUDER", n.pos, {"who": n.id}); if rng.witness.randf() < .5: scream(n)
 
 func _recent_incident(near: Vector3) -> int:
 	for i in range(cases.incidents.size() - 1, -1, -1):
@@ -508,21 +516,21 @@ func disturb(kind: String, pos: Vector3, db: float, incident: int, by_player: bo
 			n.threat = by_player
 			if by_player and n.knows_player and c[2] > .45: n.memories[-1].named = true
 			n.note(clock, "saw %s at %.0f m, quality %.2f" % [kind, c[1], c[2]])
-			frighten(n, pos, 1.0, "shooting" if kind == "gunshot" else "assault", player.weapon == "pistol", crowd.size(), victim)
+			frighten(n, pos, 1.0 if kind != "break_in" else .6, {"gunshot": "shooting", "break_in": "burglary"}.get(kind, "assault"), player.weapon == "pistol", crowd.size(), victim)
 		else:
 			var sure := _interpret(n, kind, c[1])
 			n.note(clock, "heard %s at %.0f m, took it for %s" % [kind, c[1], "trouble" if sure > .5 else "nothing much"])
 			if sure > .5:
 				remember(n, "heard_" + kind, pos, {}, .5, .3, incident)
 				var sev := .55 if kind == "gunshot" else .32
-				if rng.witness.randf() < Senses.p_call(n.civic, n.empathy, crowd.size(), sev): _start_call(n, "shooting" if kind == "gunshot" else "noise", pos)
+				if rng.witness.randf() < Senses.p_call(n.civic, n.empathy, crowd.size(), sev): _start_call(n, {"gunshot": "shooting", "break_in": "burglary"}.get(kind, "noise"), pos)
 				elif n.place < 0 and n.alarm == "" and c[1] < 70.0: frighten(n, pos, .5, "noise", false, crowd.size())
 	stats.witnessed += witnesses
 	return witnesses
 
 ## Hearing a bang is not knowing it was a shot. Returns confidence that it meant trouble.
 func _interpret(n: Npc, kind: String, d: float) -> float:
-	var s: float = {"gunshot": .46, "scream": .50, "struggle": .34, "noise": .15}.get(kind, .2)
+	var s: float = {"gunshot": .46, "scream": .50, "break_in": .55, "struggle": .34, "noise": .15}.get(kind, .2)
 	s += .30 * media.fear + .22 * (n.suspicion - .5) + .22 * (1.0 - smoothstep(10.0, 120.0, d))
 	if clock.date().month == 7 and clock.date().day <= 5 and kind == "gunshot": s -= .25  # fireworks week
 	return s + rng.witness.randf_range(-.18, .18)
@@ -587,6 +595,29 @@ func _phone_in(n: Npc) -> void:
 			if not m.attrs.is_empty(): desc = m.attrs
 			inc = maxi(inc, m.incident)
 	police.call_in(self, n.call_kind, n.call_pos, inc, desc, n.name)
+
+## Out of bed, listening.
+func wake(n: Npc) -> void:
+	if n.act != "sleep" or n.down(): return
+	_release(n); n.act = "home"; n.pose = ""; n.path.clear(); n.speed = 0.0; n.until = clock.seconds + 1500.0
+	n.note(clock, "woke up")
+	if locks.trespass(self, n): emit("WOKE", n.pos, {"who": n.id}); _go(n, player.pos, 1.1)
+
+## One footstep of the player's, as heard by whoever is under the same roof.
+func footfall(db: float) -> void:
+	var b := map.building_at(player.pos); if b < 0 or map.buildings[b].kind != "apts": return
+	for n in people:
+		if n.place != b or n.hidden or n.gone or not n.alive or n.alarm != "" or n.down(): continue
+		var d := n.pos.distance_to(player.pos); if d > 14.0: continue
+		var asleep := n.act == "sleep"; if not asleep and not locks.trespass(self, n): continue
+		if rng.witness.randf() > Senses.p_hear(Senses.heard_db(db, d, map.barrier(n.pos, player.pos).walls), Senses.ambient_db(clock.hour(), weather.rain * .35, 0.0) + (14.0 if asleep else -6.0)): continue
+		if asleep: wake(n)
+		elif n.act != "listen": n.act = "listen"; n.until = clock.seconds + 900.0; _release(n); n.pose = ""; emit("WHO", n.pos, {"who": n.id}); _go(n, player.pos, 1.0)
+
+## Somebody comes to the door and stands in it.
+func answer(n: Npc) -> void:
+	var b := map.buildings[n.home]; var u: Dictionary = b.plan.units[n.unit]; var at: Vector2 = u.door + u["in"] * .62
+	_release(n); n.act = "door"; n.pose = ""; n.until = clock.seconds + 1100.0; n.path = map.route(n.pos, CityMap.local(b, at.x, at.y)); n.path_i = 0; n.speed = 1.3
 
 func _alarmed(n: Npc, dt: float) -> void:
 	n.alarm_t += dt
@@ -756,11 +787,11 @@ func work_scene(incident: int, careful: float) -> void:
 	var r: RandomNumberGenerator = rng.police
 	inc.scene_done = true
 	for t: Dictionary in traces:
-		if t.incident != incident or t.found or t.pos.distance_to(inc.pos) > 60.0 and t.type != "blood": continue
+		if t.incident != incident and not (t.incident < 0 and t.pos.distance_to(inc.pos) < 16.0 and absf(t.time - inc.time) < 43200.0) or t.found or t.pos.distance_to(inc.pos) > 60.0 and t.type != "blood": continue
 		if r.randf() < careful * (.35 + .65 * t.quality):
 			t.found = true
 			var span: Array = CaseFile.LAB_DAYS.get(t.type, [1.0, 3.0])
-			cases.add_evidence(t.type, t.quality * lerpf(.7, 1.0, careful), clock.seconds, t.pos, incident, {"blood": "blood at the scene", "print": "a latent print", "casing": "a shell casing", "object": "an object left behind", "footprint": "a bloody shoe print"}.get(t.type, t.type), t.duplicate(), r.randf_range(span[0], span[1]) * 86400.0)
+			cases.add_evidence(t.type, t.quality * lerpf(.7, 1.0, careful), clock.seconds, t.pos, incident, {"blood": "blood at the scene", "print": "a latent print", "casing": "a shell casing", "object": "an object left behind", "footprint": "a bloody shoe print", "tool": "tool marks on a door frame"}.get(t.type, t.type), t.duplicate(), r.randf_range(span[0], span[1]) * 86400.0)
 	for n in people:
 		if n.alive and not n.gone and n.pos.distance_to(inc.pos) < 60.0: take_statement(n, incident, "scene")
 		elif n.called and n.alive: take_statement(n, incident, "caller")
@@ -837,7 +868,7 @@ func identity_pressure() -> float:
 	return worst
 
 ## --- save, load, hash ---
-const PARTS := ["clock", "weather", "police", "cases", "media", "player"]
+const PARTS := ["clock", "weather", "police", "cases", "media", "player", "locks"]
 func save() -> Dictionary:
 	var d := {"seed": seed_value, "ticks": ticks, "carry": carry, "last_hour": last_hour, "last_media_day": last_media_day, "last_job_day": last_job_day, "over": over, "stats": stats.duplicate(), "traces": traces.duplicate(true), "marks": marks.duplicate(true), "bodies": _bodies.duplicate(), "occupied": _occupied.duplicate(), "log": log.duplicate(true), "version": 2}
 	for p: String in PARTS: d[p] = Ser.dump(get(p))

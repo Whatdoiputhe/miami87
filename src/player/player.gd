@@ -206,6 +206,7 @@ func drop() -> void:
 func _step(left: bool) -> void:
 	var s := StreetArt.surface(sim.map, position)
 	Sound.step(s, position, -22.0 + st.speed * 2.6 - (9.0 if st.sneaking else 0.0), sim.weather.wetness)
+	sim.footfall(30.0 if st.sneaking else 62.0 if st.running else 46.0)
 	if st.running: sim.disturb("noise", st.pos, 58.0, -1, true, -1) if int(sim.ticks) % 90 == 0 else null
 	if actors.marks.near(st.pos, .12) > .5 and _wet_pool(): st.shoes = 1.0; _shoe_steps = 0
 	if st.shoes > .06:

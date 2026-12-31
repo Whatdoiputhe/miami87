@@ -22,6 +22,8 @@ func _ready() -> void:
 		var p := AudioStreamPlayer3D.new(); p.bus = "Sfx"; p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE; add_child(p); pool.append(p)
 	for i in 8: var p := AudioStreamPlayer.new(); p.bus = "Sfx"; add_child(p); flat.append(p)
 
+func has(name: String) -> bool: return ResourceLoader.exists("res://assets/audio/%s.ogg" % name)
+
 func stream(name: String) -> AudioStream:
 	if not _cache.has(name):
 		var f := "res://assets/audio/%s.ogg" % name

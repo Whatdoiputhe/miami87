@@ -2,7 +2,7 @@ class_name CaseFile
 extends RefCounted
 ## The detective: evidence in, beliefs out. Every shift in belief names the evidence behind it.
 
-const LAB_DAYS := {"blood": [3.0, 9.0], "print": [1.0, 4.0], "casing": [4.0, 12.0], "object": [1.0, 5.0]}
+const LAB_DAYS := {"blood": [3.0, 9.0], "print": [1.0, 4.0], "casing": [4.0, 12.0], "object": [1.0, 5.0], "tool": [2.0, 6.0]}
 
 var detective := {"name": "Det. Alan Reyes", "skill": .62, "stubborn": .5}
 var incidents: Array = []   ## {id, kind, time, pos, b, victim, weapon, reported, scene_done, hidden}
@@ -123,6 +123,8 @@ func fit(c: Dictionary, key: int, sim: CitySim) -> float:
 					s += e.quality * (1.4 if t == e.data.abo else -3.5)
 			"print":
 				if printed.has(str(key)): s += e.quality * (9.0 if e.data.owner == key else -.6)
+			"tool":
+				if key < 0 and sim.player.items.get("hammer", 0) > 0: s += .9 * e.quality
 			"named":
 				if e.data.who == key: s += 7.0 * e.quality
 			"field":

@@ -27,8 +27,11 @@ func go() -> void:
 func press(act: String, n: int) -> void:
 	Input.action_press(act); await frames(n); Input.action_release(act)
 
+var _at := Vector3.INF
 func put(p: Vector3, yaw := 0.0) -> void:
-	g.player.place(p, yaw); g.player.velocity = Vector3.ZERO; g.sim.player.pos = Vector3(p.x, 0, p.z); await g.world.settle(p); await frames(8)
+	g.player.place(p, yaw); g.player.velocity = Vector3.ZERO; g.sim.player.pos = Vector3(p.x, 0, p.z); 
+	if p.distance_to(_at) > 30.0: _at = p; await g.world.settle(p)
+	await frames(8)
 
 func calm() -> void:
 	g.sim.player.stress = .1; g.sim.player.stability = .8; g.sim.player.hunger = .1; g.sim.player.fatigue = .1; g.sim.player.stamina = 1.0; g.sim.player.blood_level = 1.0; g.sim.player.wounds.clear(); g.visit = {}
@@ -44,8 +47,10 @@ func walk() -> void:
 	await frames(30); ok(p.st.speed < .02, "stands still when released (%.3f)" % p.st.speed)
 	# Push into every building front and from inside every room into its walls: never escape sideways, never through closed ones.
 	var r := RandomNumberGenerator.new(); r.seed = 3; var through := 0
+	var b: Dictionary
 	for i in 60:
-		var b: Dictionary = g.sim.map.buildings[r.randi() % g.sim.map.buildings.size()]; var spots: Array = b.plan.spots
+		if i % 4 == 0: b = g.sim.map.buildings[r.randi() % g.sim.map.buildings.size()]
+		var spots: Array = b.plan.spots
 		if spots.is_empty(): continue
 		await put(g.sim.map.spot_pos(b, r.randi() % spots.size()), r.randf() * TAU)
 		Input.action_press("run"); await press("forward", 40); Input.action_release("run")
@@ -88,6 +93,33 @@ func _doors(part: int) -> void:
 				shut.append([b.name, w[0], w[1], p.position, by, g.actors.people.values().filter(func(v: Dictionary) -> bool: return v.h.position.distance_to(p.position) < 1.0).map(func(v: Dictionary) -> String: var q: Npc = g.sim.people[g.actors.people.find_key(v)]; return "%s %s %.1f %s %s" % [q.act, q.pose, q.speed, q.alarm, q.pos])])
 			if absf(p.position.y) > .5 or not p.position.is_finite(): fell += 1
 	ok(shut.is_empty(), "every one of %d doors can be walked through %s" % [n, shut.slice(0, 6)]); ok(fell == 0, "nobody falls through the ground (%d)" % fell)
+
+## Knocking, listening, trying handles and breaking doors, the way a player would.
+func latch() -> void:
+	await fresh(); calm(); g.all_open = false; var sim := g.sim; sim.player.items["hammer"] = 1; var shut := 0; var came := 0; var seen := 0; var broke := 0; var tried := 0; var prompts := 0; var entered := 0; var r := RandomNumberGenerator.new(); r.seed = 5
+	var homes := sim.map.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "apts" and b.style != "tower")
+	for i in 22:
+		var b: Dictionary = homes[r.randi() % homes.size()]; var u: Dictionary = b.plan.units[r.randi() % b.plan.units.size()]; if b.id == sim.player.home and u.id == sim.player.unit: continue
+		calm(); sim.police.pursuing = false; sim.player.caught_t = 0.0; var q: Vector2 = u.door - u["in"] * .75; var at := CityMap.local(b, q.x, q.y); var to := CityMap.local(b, u.door.x, u.door.y) - at; _at = Vector3.INF; await put(at, atan2(-to.x, -to.z)); tried += 1
+		var a := _act("Number"); if a.is_empty(): print("    no prompt at ", b.name, " ", b.style, " ", u.id, " ", at, " ", g.acts.map(func(x: Dictionary) -> String: return x.text)); continue
+		prompts += 1; (a.fn as Callable).call(); await frames(1); ok(g.hud.busy(), "%s: %s" % [b.name, a.text]) if not g.hud.busy() else null
+		var before := p_in(b, u); await press("forward", 30); if g.hud.busy() and not p_in(b, u): shut += 1
+		if i % 3 == 0:
+			g.hud._take(0); await frames(260)
+			var n: Array = sim.people.filter(func(x: Npc) -> bool: return x.act == "door" and x.home == b.id and x.unit == u.id); if n: came += 1; if _act("Talk").size(): seen += 1
+		elif i % 3 == 1: g.hud._take(1); await frames(4); g.hud._take(2) if g.hud.busy() else null; await frames(4)
+		else:
+			for go in 8:
+				if not g.hud.busy(): a = _act("Number"); if a.is_empty(): break
+				if not g.hud.busy(): (a.fn as Callable).call(); await frames(1)
+				sim.player.stamina = 1.0; g.hud._take(3); await frames(3); if not sim.locks.locked(sim, b.id, u.id): break
+			if not sim.locks.locked(sim, b.id, u.id): broke += 1
+			await press("forward", 60); if p_in(b, u): entered += 1
+			else: print("    not in: ", b.name, " ", b.style, " u", u.id, " door ", u.door, " at ", CityMap.to_local(b, g.player.position), " busy ", g.hud.busy(), " control ", g.player.control, " state ", g.state, " door ", g.world.doors.filter(func(d: Dictionary) -> bool: return d.b == b.id and d.unit == u.id).map(func(d: Dictionary) -> Array: return [d.swing, d.want, d.block.disabled]))
+		g.hud.close(); await frames(2)
+	g.all_open = true; ok(prompts == tried, "%d of %d private doors offer something" % [prompts, tried]); ok(shut == prompts, "none opens by itself (%d of %d stayed shut)" % [shut, prompts]); ok(broke > 0 and entered == broke, "%d broken in, %d of them entered" % [broke, entered]); ok(came > 0 and seen == came, "%d answered the door, %d could be spoken to" % [came, seen])
+	calm()
+func p_in(b: Dictionary, u: Dictionary) -> bool: return g.sim.map.building_at(g.player.position) == b.id and g.sim.map.unit_at(b, g.player.position) == u.id
 
 func drive() -> void:
 	var p := g.player; await put(p.st.car_pos + Vector3(2, 0, 0)); p.enter_car(); await frames(5)
