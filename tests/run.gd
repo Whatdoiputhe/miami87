@@ -72,7 +72,7 @@ func t_map() -> void:
 	ok("every address is unique", addr.size() == all, addr.size())
 	var overlap := 0
 	for i in all:
-		for k in range(i + 1, all): if m.buildings[i].rect.grow(-.05).intersects(m.buildings[k].rect): overlap += 1
+		for k in range(i + 1, all): if m.stack(m.buildings[i]) != m.stack(m.buildings[k]) and m.buildings[i].rect.grow(-.05).intersects(m.buildings[k].rect): overlap += 1
 	ok("no buildings overlap", overlap == 0, overlap)
 	var bad := []; var blocked := []; var long := 0.0
 	var start := Vector3(-14, 0, 60)
@@ -86,7 +86,7 @@ func t_map() -> void:
 			for k in r.size() - 1:
 				var q := (r[k] + r[k + 1]) * .5
 				var at := m.building_at(q)
-				if at >= 0 and at != b.id and at != b.get("tower", -1): blocked.append([b.name, "cuts through", m.buildings[at].name])
+				if at >= 0 and m.stack(m.buildings[at]) != m.stack(b) and at != b.get("tower", -1): blocked.append([b.name, "cuts through", m.buildings[at].name])
 			var in_: Vector3 = m.way_in(b, p).door; in_ -= b.out * .5; if b.has("tower"): in_ = m.lift(b)
 			var inside := m.inside_route(b, in_, p)
 			var prev := CityMap.to_local(b, in_)
@@ -115,7 +115,7 @@ func t_map() -> void:
 
 func t_people() -> void:
 	var s := CitySim.new(5)
-	between("residents", s.people.size(), 950, 1400)
+	between("residents", s.people.size(), 1400, 2400)
 	var minors := 0; var hs := []; var unlogged := 0
 	for n in s.people:
 		if n.minor or n.age < 18: minors += 1
@@ -241,7 +241,7 @@ func t_police() -> void:
 	ok("police catch someone who stands still", s.player.caught_t > 1.5, "%.1f" % s.player.caught_t)
 	s = CitySim.new(7); s.player.pos = Vector3(-14, 0, 60); s.police.begin_pursuit(s, "test")
 	var alley: Dictionary = s.map.buildings.filter(func(b: Dictionary) -> bool: return not b.has("tower") and b.outside.distance_to(s.player.pos) > 120.0 and b.outside.distance_to(s.player.pos) < 180.0)[0]
-	s.player.pos = CityMap.local(alley, alley.width * .5, alley.depth + 1.5)  # over a street and round the back, before anybody has turned the corner
+	s.player.pos = CityMap.local(alley, alley.width * .5, alley.depth + CityMap.LANE + (0.0 if alley.get("lane", false) else -1.0))  # over a street and round the back, before anybody has turned the corner
 	for i in 90 * 30: s.tick(); if not s.police.pursuing: break
 	ok("a pursuit can end without a catch", not s.police.pursuing)
 

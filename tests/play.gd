@@ -395,7 +395,7 @@ func go_to(to: Vector3, limit := 9000) -> bool:
 	while i < path.size() and t < limit and g.state == "play":
 		var d := path[i] - p.st.pos
 		var tight := i + 1 < path.size() and absf(path[i + 1].y - path[i].y) > .5 or i > 0 and absf(path[i].y - path[i - 1].y) > .5  # square on to the stairs
-		if i > path.size() - 4 and Vector2(to.x - p.st.pos.x, to.z - p.st.pos.z).length() < .9 and absf(to.y - p.st.pos.y) < .5: i = path.size(); break
+		if i > path.size() - 4 and Vector2(to.x - p.st.pos.x, to.z - p.st.pos.z).length() < 1.1 and absf(to.y - p.st.pos.y) < .5: i = path.size(); break
 		if Vector2(d.x, d.z).length() < (.15 if tight else .8 if i == path.size() - 1 else .2 if g.sim.map.building_at(p.st.pos) >= 0 else .8) and absf(d.y) < .7: i += 1; continue
 		p.yaw = atan2(-d.x, -d.z)
 		if p.st.speed < .3 and t % 40 == 30: Input.action_press(["left", "right"][(t / 40) % 2])  # sidestep, as anyone would
@@ -959,7 +959,7 @@ func _climb(part: int) -> void:
 	for k in all.size():
 		if k % 4 != part and not OS.has_environment("ONE") or OS.has_environment("FEW") and k % 24 > 3 or OS.has_environment("ONE") and all[k].name != OS.get_environment("ONE"): continue
 		var b: Dictionary = all[k]; var top: Dictionary = b.uppers[-1]; var spot := -1; for i in top.plan.spots.size(): if top.plan.spots[i].t.begins_with("home"): spot = i
-		n += 1; calm(); await put(b.outside); var to: Vector3 = g.sim.map.spot_pos(top, spot); var got := await go_to(to, 1500); var p := g.player.position
+		n += 1; calm(); await put(b.outside); await g.world.settle(b.outside); var to: Vector3 = g.sim.map.spot_pos(top, spot); var got := await go_to(to, 1500); var p := g.player.position
 		if got and g.sim.map.building_at(g.sim.player.pos) == top.id and absf(p.y - top.base) < .1: up += 1
 		elif said < 6: said += 1; print("    up ", b.name, " ", b.style, " wants ", CityMap.to_local(top, to), " stuck at ", CityMap.to_local(top, p), " y ", p.y)
 		got = await go_to(b.outside, 1500); p = g.player.position

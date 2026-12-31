@@ -63,7 +63,7 @@ static func ground_square(q: Rect2) -> Shape:
 		for v: float in [t.z - 8.0, t.z - 4.5, t.z + 4.5, t.z + 8.0]: cut.call(zs, q.position.y, q.end.y, v)
 		for v: float in [t.x0, t.x1, t.x1 + 6.0]: cut.call(xs, q.position.x, q.end.x, v)
 	for k in CityData.ALLEYS.size():
-		var l: Dictionary = CityData.ALLEYS[k]; var h := 6.0 if k == 1 else 5.0
+		var l: Dictionary = CityData.ALLEYS[k]; var h := CityMap.LANE
 		if l.z1 > q.position.y and l.z0 < q.end.y: for v: float in [l.x - h, l.x + h]: cut.call(xs, q.position.x, q.end.x, v)
 	for v: float in [89.0, 94.4, 97.6, 106.0, -879.0, -857.0, -678.5, -662.6, -659.4, -646.0, -640.0, -396.0, -292.0, -188.0]: cut.call(xs, q.position.x, q.end.x, v)
 	for v: float in [228.0, 236.0, 241.0, 281.0, 286.0]: if q.position.x < -640.0: cut.call(zs, q.position.y, q.end.y, v)

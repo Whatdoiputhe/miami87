@@ -120,6 +120,7 @@ static func drive(a: Vector3, b: Vector3) -> Array:
 	if out.is_empty(): out.append(f.pos + (Vector3(1.9, 0, 0) if f.span.axis == 0 else Vector3(0, 0, 1.9)))
 	return out
 
+const LANE := 3.0  ## half the width of an alley: a truck, and somebody flat against the wall
 static func alley_x(i: int) -> float: return CityData.ALLEYS[i].x
 
 static func in_water(x: float, z: float, grow := 0.0) -> bool:
@@ -165,7 +166,7 @@ static func kind_at(x: float, z: float) -> String:
 	if x > 89.0: return "walk" if absf(x - 96.0) < 1.6 else "grass"
 	for i in CityData.ALLEYS.size():
 		var l: Dictionary = CityData.ALLEYS[i]
-		if absf(x - l.x) < (6.0 if i == 1 else 5.0) and z > l.z0 and z < l.z1: return "alley"
+		if absf(x - l.x) < LANE and z > l.z0 and z < l.z1: return "alley"
 	if absf(x - CityData.RAIL_X) < 11.0: return "dirt"
 	if x > -682.0 + 3.5 and x < -640.0 and z < 236.0: return "walk" if absf(x + 661.0) < 1.6 or x > -646.0 else "grass"
 	if z > 228.0 and z < 241.0 and x < -640.0: return "quay"
@@ -187,7 +188,7 @@ func _make_buildings() -> void:
 				var z0: float = block * 110.0 + STREET_W * .5 + WALK; var cell := (110.0 - STREET_W - WALK * 2.0) / 4.0
 				for i in 4:
 					var lot: Array = CityData.LOTS[key][block * 4 + i]
-					_lot(AVENUES[a], true, side, z0 + i * cell + (0.0 if i == 0 else .9), z0 + (i + 1) * cell - (0.0 if i == 3 else .9), lot, 30.0 if key in ["ocean", "collins_e"] else 36.0, key == "ocean")
+					_lot(AVENUES[a], true, side, z0 + i * cell + (0.0 if i == 0 else .9), z0 + (i + 1) * cell - (0.0 if i == 3 else .9), lot, 36.0, key == "ocean"); if i == (3 if side > 0.0 else 0): buildings[-1].ends = Vector2i(0, 1)
 	for s: Dictionary in CityData.STRIPS:
 		var road := ave(s.on); var along := true
 		if road.is_empty(): along = false; for q in STREETS: if q.name == s.on: road = q
@@ -200,7 +201,7 @@ func _make_buildings() -> void:
 		var pad: float = (room - used) / lots.size(); var at: float = s.a
 		for l: Array in lots:
 			var wide: float = l[1] + pad
-			_lot(road, along, s.side, at + .45, at + wide - .45, l[0], s.get("depth", 36.0), false)
+			_lot(road, along, s.side, at + .45, at + wide - .45, l[0], s.get("depth", 36.0), false); if is_same(l, lots[-1 if s.side > 0 else 0]): buildings[-1].ends = Vector2i(0, 1)
 			at += wide
 	var seen := {}
 	for b in buildings:
@@ -282,6 +283,9 @@ static func deck(p: Vector3) -> float:
 		best = b.base
 	return best
 
+## Between two floors, on a flight.
+static func on_stair(p: Vector3) -> bool: return p.y > .1 and p.y < 12.0 and (p.y < 3.3 or fposmod(p.y - 3.4, 3.1) > .1 and fposmod(p.y - 3.4, 3.1) < 3.0)
+
 ## The floor somebody's eyes are over.
 static func under(eye: Vector3) -> Vector3: return Vector3(eye.x, 0.0 if eye.y < 3.4 else Homes.base_of(int((eye.y - 3.4) / 3.1) + 1), eye.z)
 ## Under a roof, and not only within the walls: a court and a walkway are outdoors.
@@ -295,18 +299,19 @@ func lobby_lift(b: Dictionary) -> Vector3: var t := buildings[b.tower]; return l
 func _lot(road: Dictionary, along: bool, side: float, a: float, z: float, lot: Array, deep: float, ocean: bool) -> void:
 	var id := buildings.size() + first; var style: String = lot[5] if lot.size() > 5 else ""; var home: Dictionary = Homes.STYLE.get(style, {})
 	var mid := (a + z) * .5; var line: float = (road.x + side * (road.w * .5 + WALK)) if along else (road.z + side * (STREET_W * .5 + WALK))
-	var width: float = minf(z - a, home.w) if home else z - a
+	var width: float = minf(z - a, home.w) if home else z - a; var lane := false
+	if along: for l: Dictionary in CityData.ALLEYS: if mid > l.z0 and mid < l.z1 and (l.x - line) * side > 0.0 and absf(l.x - line) < 60.0: deep = absf(l.x - line) - LANE; lane = true  # back to the alley
 	var setback: float = home.set if home else 2.6 if ocean else 5.0 if lot[1] in ["church"] else 13.0 if lot[1] == "gas" else 6.0 if lot[1] in ["garage", "bank"] and lot[2] < 12 else 0.0
 	if ocean and home: setback = 2.6
-	var depth: float = minf(deep - setback, home.d) if home else minf(deep - setback, 15.4 if lot[1] == "gas" else 27.0 if lot[1] != "warehouse" else 30.0)
+	var depth: float = minf(deep - setback, home.d) if home else minf(deep - setback, 15.4 if lot[1] == "gas" else 27.0 if lot[1] == "church" or not lane else deep - setback - [.05, 3.8, .05, .05, 5.2][id % 5])
 	var f := line + side * setback; var c := mid if home.is_empty() or home.w < z - a - 6.0 else mid
 	var out := Vector3(-side, 0, 0) if along else Vector3(0, 0, -side); var u := Vector3.UP.cross(out)
 	var corner := Vector3(f, 0, c) if along else Vector3(c, 0, f); corner -= u * width * .5
-	var b := {"id": id, "name": lot[0], "kind": lot[1], "style": style, "floors": lot[2] if int(lot[2]) > 0 else home.f, "tint": lot[3], "neon": lot[4], "out": out, "uu": u, "corner": corner, "width": width, "depth": depth, "setback": setback, "lot": Vector2(a, z), "along": along, "road": road.name, "deep": deep}
+	var b := {"id": id, "name": lot[0], "kind": lot[1], "style": style, "floors": lot[2] if int(lot[2]) > 0 else home.f, "tint": lot[3], "neon": lot[4], "out": out, "uu": u, "corner": corner, "width": width, "depth": depth, "setback": setback, "ends": Vector2i.ZERO, "lot": Vector2(a, z), "along": along, "road": road.name, "deep": deep}
 	if b.tint == "": b.tint = PAINT[style][id % PAINT[style].size()]
 	if style in ["bungalow", "spanish"] and id % 5 == 0 and style == "bungalow": b.floors = 1
 	if style == "spanish" and id % 3 == 0: b.floors = 1
-	b.face = -side; b.north = road.z0 if along and road.has("z0") else 0.0
+	b.lane = lane; b.face = -side; b.north = road.z0 if along and road.has("z0") else 0.0
 	var far := corner + u * width - out * depth
 	b.rect = Rect2(minf(corner.x, far.x), minf(corner.z, far.z), absf(far.x - corner.x), absf(far.z - corner.z))
 	# Shops fill part of the lot; the rest is the shuttered unit next door.
@@ -509,7 +514,7 @@ func route(from: Vector3, to: Vector3) -> PackedVector3Array:
 	return out
 
 const CELL := .4
-const FLAT := ["rug", "dancefloor", "phone", "mirror", "stool", "chair", "poster", "keys", "caseboard", "mailboxes", "floorlamp", "sconce", "ashstand"]  ## no obstacle
+const FLAT := ["rug", "dancefloor", "phone", "mirror", "poster", "keys", "caseboard", "mailboxes", "sconce"]  ## no obstacle
 
 static func walled(walls: Array, a: Vector2, z: Vector2) -> bool:
 	for w: Dictionary in walls:
@@ -554,6 +559,15 @@ func _grid(b: Dictionary) -> AStarGrid2D:
 		for y in h: for x in w:
 			var p := Vector2(x + .5, y + .5) * CELL
 			if absf(p.y - b.plan.front) < .3 and not b.plan.units.any(func(u: Dictionary) -> bool: return absf(p.x - u.door.x) < .42): g.set_point_solid(Vector2i(x, y))
+	# A pocket nobody can get into (the corner behind a chair) is no place to stand.
+	var todo: Array[Vector2i] = []; var seen := {}
+	for q: Vector2 in b.doors.map(func(e: Dictionary) -> Vector2: return Vector2(e.u, .7)) + b.plan.get("units", []).map(func(u: Dictionary) -> Vector2: return u.door + u["in"] * .6) + ([to_local(b, b.head)] if b.has("on") else [Vector2(b.plan.door, .7)]):
+		var c := Vector2i((q / CELL).floor()); if g.region.has_point(c): c = _free(g, q, b.plan.walls); if not seen.has(c) and not g.is_point_solid(c): seen[c] = true; todo.append(c)
+	while not todo.is_empty():
+		var c: Vector2i = todo.pop_back()
+		for o: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var e := c + o; if g.region.has_point(e) and not seen.has(e) and not g.is_point_solid(e): seen[e] = true; todo.append(e)
+	for x in w: for y in h: if not seen.has(Vector2i(x, y)): g.set_point_solid(Vector2i(x, y))
 	# Through the middle of a doorway, not along the jamb.
 	var mid := {}
 	for q: Dictionary in b.plan.walls + b.plan.get("units", []).filter(func(u: Dictionary) -> bool: return b.plan.front > 0.0).map(func(u: Dictionary) -> Dictionary: return {"a": u.door - Vector2(1, 0), "b": u.door + Vector2(1, 0), "gap": u.door.x}):
@@ -675,7 +689,7 @@ func _make_furniture() -> void:
 	for i in 40: beach_spots.append(Vector3(122.0 + fmod(i * 7.3, 24.0), 0, 8.0 + i * 8.4))
 	for a in CityData.ALLEYS.size():
 		var l: Dictionary = CityData.ALLEYS[a]; var n := int((l.z1 - l.z0) / 110.0)
-		for s in n: for e in 2: dumpsters.append(Vector3(l.x + (2.1 if e == 0 else -2.1), 0, l.z0 + s * 110.0 + 30.0 + e * 46.0))
+		for s in n: for e in 2: dumpsters.append(Vector3(l.x + (2.2 if e == 0 else -2.2), 0, l.z0 + s * 110.0 + 30.0 + e * 46.0))
 	for i in 5: domino.append({"pos": Vector3(-914.0 + i * 5.2, 0, 300.0)})
 
 ## --- sight, light, walls ---

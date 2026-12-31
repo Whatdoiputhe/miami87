@@ -166,7 +166,9 @@ static func fence(s: Shape, a: Vector3, b: Vector3, col: Color) -> void:
 static func _flight(s: Shape, q: Rect2, rise: float, slab: Color, iron: Color, ground: bool) -> void:
 	var n := roundi(rise / .185); var run := q.size.x / n; var up := rise / n; var mid := q.get_center().y; var deep := q.size.y
 	for k in n: s.box("concrete", P(q.position.x + (k + .5) * run, (k + 1) * up - .035, mid), Vector3(run + .04, .07, deep - .06), slab); s.box("concrete", P(q.position.x + k * run + .02, (k + .5) * up, mid), Vector3(.03, up, deep - .08), BuildingArt._k(slab, .75), "xX")
+	# The slab the steps are cast on: without it the flight is a stack of boards seen from behind.
 	var tilt := Basis(Vector3.BACK, atan2(rise, q.size.x)); var long := Vector2(q.size.x, rise).length(); var c := P(q.get_center().x, rise * .5, mid); var old := s.xf
+	s.xf = old * Transform3D(tilt, c + Vector3(.08, -.20, 0)); s.box("concrete", Vector3.ZERO, Vector3(long - .1, .12, deep - .1), BuildingArt._k(slab, .92)); s.xf = old
 	for e: float in [-1.0, 1.0]:
 		s.xf = old * Transform3D(tilt, c + Vector3(0, -.06, e * (deep * .5 - .02))); s.box("concrete", Vector3.ZERO, Vector3(long, .32, .07), BuildingArt._k(slab, .88)); s.xf = old
 		var z := mid - e * (deep * .5 - .02); var a := P(q.position.x + .1, up, z); var b := P(q.end.x, rise, z); _rail(s, a, b, iron, .95, .2)
@@ -278,17 +280,17 @@ static func _gallery(s: Shape, b: Dictionary, r: RandomNumberGenerator, trim: Co
 		var u := minf(w - .12, .12 + k * 5.6); for d: Dictionary in b.doors: if absf(u - d.u) < .8: u += 1.0
 		for q: Vector2 in [Vector2(stair.position.x - Homes.LANDING, stair.position.x), Vector2(stair.end.x, stair.end.x + Homes.LANDING)]: if stair.size.x > 0.0 and u > q.x - .2 and u < q.y + .2: u = q.x - .3 if q.x < stair.position.x else q.y + .3
 		s.box("concrete", P(u, (tall - .1) * .5, -walk + .12), Vector3(.18, tall - .1, .18), trim, "xXzZ", true)
-	for i in b.plan.units.size(): var un: Dictionary = b.plan.units[i]; StrokeFont.draw(s, "i.label", "%d" % CityMap.number(b, i), P(un.door.x + .72, 1.65, -.03), .13, .011, Shape.tint("2a2622"))
 	if motel:
 		var neon := Shape.tint(b.neon); var set: float = b.setback; s.quad("asphalt", P(-1.4, .008, -set), P(w + 1.4, .008, -set), P(w + 1.4, .008, -walk - .1), P(-1.4, .008, -walk - .1), Shape.tint("6a686c"))
 		for k in int((w - 6.0) / 2.9): if 7.8 + k * 2.9 < stair.position.x - 2.6 or 7.8 + k * 2.9 > stair.end.x + 2.0: s.box("concrete", P(6.4 + k * 2.9, .012, -4.2), Vector3(.1, .01, 4.6), Shape.tint("d0ccbc"), "Y"); s.box("concrete", P(7.8 + k * 2.9, .1, -2.1), Vector3(1.7, .13, .18), Shape.tint("b8b0a0"), "xXYzZ")
 		var at := P(2.0, 0, -set + 1.0); s.box("metal", at + Vector3(0, 3.6, 0), Vector3(.3, 7.2, .5), Shape.tint("5a6a70"), "xXYzZ"); s.box("metal", at + Vector3(1.6, 5.9, 0), Vector3(3.6, 1.7, .4), Shape.tint("243038")); s.solid(at + Vector3(0, 1.5, 0), Vector3(.4, 3, .6))
 		var words: PackedStringArray = b.name.split(" ")
 		for e: float in [-1.0, 1.0]:
-			var old := s.xf; s.xf = old * Transform3D(Basis(Vector3.UP, 0.0 if e > 0 else PI), at + Vector3(1.6, 0, 0)); StrokeFont.draw(s, "neon", words[0], Vector3(0, 6.2, .24), minf(.62, 3.0 / StrokeFont.width(words[0], 1.0)), .032, neon); StrokeFont.draw(s, "neon", " ".join(words.slice(1)), Vector3(0, 5.45, .24), .38, .022, Shape.tint("5ad0ff")); StrokeFont.draw(s, "neon", "VACANCY", Vector3(0, 4.75, .1), .26, .014, Shape.tint("ff4f3a")); s.xf = old
+			var old := s.xf; s.xf = old * Transform3D(Basis(Vector3.UP, 0.0 if e > 0 else PI), at + Vector3(1.6, 0, 0)); StrokeFont.draw(s, "neon", words[0], Vector3(0, 6.2, .24), minf(.62, 3.0 / StrokeFont.width(words[0], 1.0)), .032, neon); StrokeFont.draw(s, "neon", " ".join(words.slice(1)), Vector3(0, 5.45, .24), minf(.38, 3.2 / StrokeFont.width(" ".join(words.slice(1)), 1.0)), .022, Shape.tint("5ad0ff")); StrokeFont.draw(s, "neon", "VACANCY", Vector3(0, 4.75, .1), .26, .014, Shape.tint("ff4f3a")); s.xf = old
 	else: StrokeFont.draw(s, "i.label", b.name, P(w * .5, H + (b.floors - 1) * UP + .28, -.05), .34, .022, Shape.tint("3b342c"))
 
 static func _stoops(s: Shape, b: Dictionary, r: RandomNumberGenerator, trim: Color, accent: Color) -> void:
+	var stair: Rect2 = b.plan.get("stair", {}).get("r", Rect2()); if stair.size.x > 0.0 and b.has("uppers"): _flight(s, stair, H, Shape.tint("b8b0a0"), Shape.tint("e4dcc8" if b.id % 2 else "3a4a4c"), true)
 	for d: Dictionary in b.doors:
 		var u: float = d.u; s.box("concrete", P(u, .012, -.6), Vector3(1.7, .024, 1.2), Shape.tint("b0a898"), "xXYZ")
 		match r.randi() % 3:
@@ -311,9 +313,7 @@ static func _porch(s: Shape, b: Dictionary, r: RandomNumberGenerator, trim: Colo
 		if b.style == "bungalow": s.box("brick", P(u, .5, -deep + .15), Vector3(.42, 1.0, .42), Shape.tint("9a7058"), "xXYzZ", true); s.box("wood", P(u, (eave + .5) * .5 - .02, -deep + .15), Vector3(.22, eave - 1.45, .22), trim, "xXzZ")
 		else: s.box("wood", P(u, eave * .5 - .15, -deep + .12), Vector3(.12, eave - .5, .12), trim, "xXzZ", true)
 	for side: Vector2 in [Vector2(u0 + .1, du - .7), Vector2(du + .7, u1 - .1)]: if side.y - side.x > .6: _rail(s, P(side.x, .02, -deep + .12), P(side.y, .02, -deep + .12), trim, .85, .16); s.solid(P((side.x + side.y) * .5, .45, -deep + .12), Vector3(side.y - side.x, .9, .08))
-	if b.style == "rooming":  # a porch upstairs too, sagging a little
-		s.box("wood", P(w * .5, H - .1, -deep * .5), Vector3(w, .14, deep), Shape.tint("8a7a64")); _rail(s, P(.1, H - .02, -deep + .1), P(w - .1, H - .05, -deep + .1), trim, .85, .18); for u: float in [.12, w * .5, w - .12]: s.box("wood", P(u, H + 1.35, -deep + .12), Vector3(.11, 2.7, .11), trim, "xXzZ")
-		s.box("wood", P(w * .5, H + 2.75, -deep * .5), Vector3(w + .3, .1, deep + .3), Shape.tint("6a6058")); s.box("wood", P(du, H + 1.05, -.03), Vector3(.9, 2.1, .06), accent, "xXYZ")
+	if b.style == "rooming":
 		s.box("label", P(du + 1.9, 1.5, -.04), Vector3(.7, .4, .03), Shape.tint("e4dcc4")); StrokeFont.draw(s, "i.label", "ROOMS", P(du + 1.9, 1.58, -.06), .12, .01, Shape.tint("8a2a20")); StrokeFont.draw(s, "i.label", "BY WEEK", P(du + 1.9, 1.4, -.06), .08, .007, Shape.tint("2a2622"))
 	for k in 1 + r.randi() % 2: var u := (u0 + .8) if k == 0 else (u1 - .8); if absf(u - du) > 1.1: Furniture.put(s, b, {"k": "lawnchair", "u": u, "v": -.75, "w": .6, "d": .7, "r": 0}, r, [])
 	s.rod("i.label", P(du - .75, 1.95, -.02), P(du - .75, 2.1, -.08), .05, .05, 6, Shape.tint("ffd890", 1.0, .75))
@@ -361,6 +361,7 @@ static func _yard(s: Shape, b: Dictionary, r: RandomNumberGenerator, trim: Color
 	if st != "motel": ground.call("grass" if st != "tower" else "concrete", Vector2(u0, -set), Vector2(u1, 0), .006, green if st != "tower" else Shape.tint("c0b8a8"))
 	if back > d + 1.0: ground.call("grass" if not big else "concrete", Vector2(u0, d), Vector2(u1, back), .006, green if not big else Shape.tint("98928a"))
 	if m > .6 and st != "tower": for e: Vector2 in [Vector2(u0, 0), Vector2(w, u1)]: ground.call("grass" if not big else "concrete", Vector2(e.x, 0), Vector2(e.y, d), .005, BuildingArt._k(green, .8) if not big else Shape.tint("8e887e"))
+	rear(s, b, r, Shape.tint(Color(b.tint), .9), trim)
 	if st in ["motel", "tower"]: return
 	for dd: Dictionary in b.doors: s.box("concrete", P(dd.u, .012, -set * .5), Vector3(1.15, .012, set), Shape.tint("b4aa9a", r.randf_range(.9, 1.05)), "Y")
 	var drive: bool = m > 1.4 and not big
@@ -379,12 +380,12 @@ static func _yard(s: Shape, b: Dictionary, r: RandomNumberGenerator, trim: Color
 		at = g.y
 	if back > d + 4.0:
 		var side: String = ["chain", "board", "hedge"][r.randi() % 3]
-		_fence(s, side, P(u0 + .12, 0, d * .6), P(u0 + .12, 0, back - .3), r, trim); if b.id % 2 == 0: _fence(s, side, P(u0 + .12, 0, back - .3), P(w * .5, 0, back - .3), r, trim)
+		_fence(s, side, P(u0 + .12, 0, d * .6), P(u0 + .12, 0, back - .3), r, trim); if b.id % 2 == 0 and not b.lane: _fence(s, side, P(u0 + .12, 0, back - .3), P(w * .5, 0, back - .3), r, trim)
 		if r.randf() < .6: Furniture.put(s, b, {"k": "clothesline", "u": w * .35, "v": d + 2.6, "w": 3.4, "d": .8, "r": 0}, r, [])
-		if r.randf() < .5: var c := P(w * .8, 0, back - 2.4); _tin_shed(s, c, Shape.tint(["8a9a8a", "a89878", "b0b4b0"][r.randi() % 3]))
-		tree(s, P(w * r.randf_range(.1, .6), 0, back - r.randf_range(2.2, 4.5)), r)
+		if r.randf() < .5 and not b.lane: var c := P(w * .8, 0, back - 2.4); _tin_shed(s, c, Shape.tint(["8a9a8a", "a89878", "b0b4b0"][r.randi() % 3]))
+		tree(s, P(w * r.randf_range(.1, .6), 0, back - r.randf_range(2.2, 4.5) - (6.0 if b.lane else 0.0)), r)
 	if set > 5.0: var u := w * (.16 if b.plan.door > w * .5 else .84); tree(s, P(u, 0, -set * .55), r)
-	for k in 2 + r.randi() % 4: _bush(s, P(r.randf_range(.3, w - .3), 0, -.45), r) if absf(r.randf() * w - b.plan.door) > 1.4 and st not in ["bungalow", "shotgun", "rooming", "spanish"] else null
+	for k in 2 + r.randi() % 4: var u := r.randf_range(.3, w - .3); _bush(s, P(u, 0, -.45), r) if st not in ["bungalow", "shotgun", "rooming", "spanish"] and not b.doors.any(func(e: Dictionary) -> bool: return absf(e.u - u) < 1.4) else null
 	# Small signs of who lives here.
 	for k in 1 + r.randi() % 2: var c := P(u1 - .5 - k * .62, 0, d * .35); s.rod("metal", c, c + Vector3(0, .68, 0), .23, .27, 10, Shape.tint("8a9290")); s.rod("metal", c + Vector3(0, .68, 0), c + Vector3(0, .78, 0), .29, .08, 10, Shape.tint("9aa2a0"))
 	var mb := P(b.doors[0].u + 1.15, 0, -set + .45); s.rod("wood", mb, mb + Vector3(0, 1.0, 0), .035, .035, 5, Shape.tint("6a5a48")); s.box("metal", mb + Vector3(0, 1.1, 0), Vector3(.17, .2, .42), Shape.tint(["d8d4c8", "2a2a2c", "4a6a80"][r.randi() % 3]))
@@ -392,6 +393,39 @@ static func _yard(s: Shape, b: Dictionary, r: RandomNumberGenerator, trim: Color
 		0: for k in 2: var c := P(w * (.2 + k * .12), 0, -set * .6 - k * .5); s.rod("metal", c, c + Vector3(0, .55, 0), .008, .008, 3, Shape.tint("8a8a8a"), false); s.rod("i.label", c + Vector3(-.16, .62, 0), c + Vector3(.14, .66, 0), .05, .11, 7, Shape.tint("e87a98")); s.tube("i.label", [c + Vector3(.14, .68, 0), c + Vector3(.24, .85, 0), c + Vector3(.2, 1.0, 0), c + Vector3(.29, .94, 0)], .02, Shape.tint("e87a98"))
 		1: var c := P(w * .24, 0, -set * .62); s.box("concrete", c + Vector3(0, .3, 0), Vector3(.6, .6, .5), Shape.tint("e0dccc"), "xXYzZ", true); s.rod("concrete", c + Vector3(0, .6, 0), c + Vector3(0, 1.0, 0), .09, .04, 7, Shape.tint("8aa8c8")); for k in 7: var a := PI * k / 6.0; s.box("concrete", c + Vector3(cos(a) * .27, .75 + sin(a) * .42, -.06), Vector3(.14, .14, .3), Shape.tint("d8d4c4"))
 		2: var c := P(w * .8, 0, -set * .45); s.tube("metal", [c + Vector3(-.5, .3, 0), c + Vector3(0, .55, 0), c + Vector3(.5, .3, 0)], .022, Shape.tint("a83a34")); for e: float in [-.52, .52]: for k in 10: var a := TAU * k / 10.0; s.rod("metal", c + Vector3(e + cos(a) * .3, .32 + sin(a) * .3, 0), c + Vector3(e + cos(a + .63) * .3, .32 + sin(a + .63) * .3, 0), .015, .015, 3, Shape.tint("1c1c1e"), false)
+
+## Where a lot meets the alley: garages with their doors on it, a wall or a fence, and a way through for the cans.
+static func rear(s: Shape, b: Dictionary, r: RandomNumberGenerator, wall: Color, trim: Color) -> void:
+	var w: float = b.width; var d: float = b.depth; var back: float = b.deep - b.setback; var room := back - d; if not b.lane or room < 1.4: return
+	var m: float = (b.lot.y - b.lot.x - w) * .5; var u0 := -m; var u1 := w + m; var st: String = b.style; var big: bool = st in ["walkup", "court", "gallery", "motel", "tower", ""]; var block := Shape.tint(["b8b0a0", "a8a498", "c4bca8", "a89c8a"][b.id % 4])
+	var wall_ := func(a: Vector2, z: Vector2, h: float) -> void:
+		if a.distance_to(z) < .3: return
+		var c := P((a.x + z.x) * .5, h * .5, (a.y + z.y) * .5); var x := absf(z.x - a.x) > .1; var len := a.distance_to(z); s.box("plaster", c, Vector3(len if x else .2, h, .2 if x else len), block, "xXYzZ", true, .7); s.box("concrete", c + Vector3(0, h * .5 + .03, 0), Vector3(len + .04 if x else .27, .06, .27 if x else len + .04), BuildingArt._k(block, 1.12))
+	if st == "":  # a loading bay
+		s.box("concrete", P(w * .5, .006, d + room * .5), Vector3(w, .012, room), Shape.tint("8a867e"), "Y"); wall_.call(Vector2(.1, d), Vector2(.1, back), 2.1); wall_.call(Vector2(w - .1, d), Vector2(w - .1, back), 2.1); return
+	var gate := 2.9 if big else 1.3; var left: bool = b.id % 2 == 0; var bay := 3.05; var deep := 5.6; var n := 0
+	if room > deep + 2.0: n = clampi(int((u1 - u0 - gate - .3) / bay), 0, 6 if big else 1 + b.id % 2)
+	if st in ["shotgun", "rooming"] and b.id % 3 == 0: n = 0
+	var g0 := u1 - .1 - n * bay if left else u0 + .1; var g1 := g0 + n * bay; var at := u0 + .1 if left else g1; var end := g0 if left else u1 - .1; var v := back - .12
+	var kind: String = "" if big else ["board", "chain", "board", "wall"][r.randi() % 4]; var gap := at + (.4 if not big else 0.0)
+	for e: Vector2 in [Vector2(at, gap), Vector2(gap + gate, end)]:
+		if e.y - e.x < .35: continue
+		if big: wall_.call(Vector2(e.x, v), Vector2(e.y, v), 1.95)
+		else: _fence(s, kind, P(e.x, 0, v), P(e.y, 0, v), r, trim)
+	if big: wall_.call(Vector2(u0 + .1, d + .1), Vector2(u0 + .1, back - .1), 1.95)
+	if b.ends.y > 0: if big: wall_.call(Vector2(u1 - .1, d + .1), Vector2(u1 - .1, back - .1), 1.95)
+	if n == 0: return
+	var q := Rect2(g0, back - deep - .06, g1 - g0, deep); var h := 2.55; var c := q.get_center(); var mat := "plaster" if big or b.id % 3 else "siding"
+	s.box(mat, P(c.x, h * .5, c.y), Vector3(q.size.x, h, q.size.y), wall, "xXzZ", true, .72)
+	if big: s.box("concrete", P(c.x, h + .02, c.y), Vector3(q.size.x + .1, .1, q.size.y + .1), trim, "xXYzZ"); s.quad("concrete", P(q.position.x, h + .08, q.position.y), P(q.end.x, h + .08, q.position.y), P(q.end.x, h + .08, q.end.y), P(q.position.x, h + .08, q.end.y), Shape.tint("8d8981"))
+	else: gable(s, q, h, .9 + .3 * n, n > 1, .3, "shingle", Shape.tint(["6a6058", "5a5a56", "7a6a58"][b.id % 3]), mat, wall, trim)
+	for k in n:
+		var x := g0 + (k + .5) * bay; var z := q.end.y + .012; var col := Shape.tint(["d8d2c2", "8a9a94", "a08a6a", "c8c0b0", "7a6a58"][(b.id + (0 if big else k)) % 5], r.randf_range(.86, 1.02))
+		s.box("wood", P(x, 1.08, z), Vector3(2.44, 2.16, .05), col, "xXYzZ")
+		for y: float in [.55, 1.08, 1.61]: s.box("wood", P(x, y, z + .028), Vector3(2.44, .025, .01), BuildingArt._k(col, .55), "zZ")
+		for e: float in [-1.0, 1.0]: s.box("wood", P(x + e * 1.27, 1.12, z + .01), Vector3(.1, 2.26, .07), trim, "xXzZ")
+		s.box("wood", P(x, 2.22, z + .01), Vector3(2.64, .1, .07), trim, "yYzZ"); s.box("metal", P(x, .35, z + .04), Vector3(.18, .03, .03), Shape.tint("4a4a4a"))
+		if big: var old := s.xf; s.xf = old * Transform3D(Basis(Vector3.UP, PI), P(x, 2.36, z + .06)); StrokeFont.draw(s, "i.label", str(k + 1), Vector3.ZERO, .14, .012, Shape.tint("3a3630")); s.xf = old
 
 static func _fence(s: Shape, kind: String, a: Vector3, b: Vector3, r: RandomNumberGenerator, trim: Color) -> void:
 	var len := a.distance_to(b); var d := (b - a) / maxf(len, .01); var x := absf(d.x) > .5

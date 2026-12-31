@@ -72,7 +72,7 @@ static func edges(p: Dictionary, w: float, d: float) -> Array:
 	o.append([Vector2(0, y), Vector2(0, d), Vector2(-1, 0)]); o.append([Vector2(w, y), Vector2(w, d), Vector2(1, 0)]); o.append([Vector2(0, d), Vector2(w, d), Vector2(0, 1)])
 	return o
 
-const TALL := ["fridge", "wardrobe", "bookcase", "china", "surfboard", "stairs", "mailboxes", "elevator", "floorlamp", "vending", "keys", "stove", "kitchenette"]
+const TALL := ["dresser", "vanity", "clothes", "easel", "fridge", "wardrobe", "bookcase", "china", "surfboard", "stairs", "mailboxes", "elevator", "floorlamp", "vending", "keys", "stove", "kitchenette"]
 
 ## Real openings: what can be seen in or out of depends on who has drawn the curtains.
 static func _windows(p: Dictionary, w: float, d: float, r: RandomNumberGenerator) -> void:
@@ -93,6 +93,7 @@ static func _windows(p: Dictionary, w: float, d: float, r: RandomNumberGenerator
 					var m: Vector2 = e[0] + along * t; var box := Rect2(m, Vector2.ZERO).expand(m + along * half).expand(m - along * half).expand(m - e[2] * .5); var bad := false
 					for u: Dictionary in p.units: if u.door.distance_to(m) < half + .7: bad = true
 					for o in tall: if o.intersects(box) and not bath: bad = true
+					if bath: for i: Dictionary in p.items: if i.k == "basin" and Rect2(i.u - i.w * .5, i.v - i.d * .5, i.w, i.d).intersects(box): bad = true  # the mirror hangs there
 					for o: Dictionary in p.windows: if o.m.distance_to(m) < half + o.half + .3: bad = true
 					if bad: continue
 					p.windows.append({"m": m, "along": along, "n": e[2], "half": half, "y0": 1.55 if bath else .92, "y1": 2.1, "unit": room.unit, "bath": bath, "habit": r.randf()}); break
@@ -186,7 +187,7 @@ static func _rooming(p: Dictionary, w: float, d: float, r: RandomNumberGenerator
 	if p.level > 0:  # more rooms, and the other bath
 		unit(p, 0, v, c - h, d, 1, r, taste.call(), .85, "room")
 		Plans._wall(p, c + h, v, w, v); Plans._wall(p, c + h, v, c + h, v + 3.0, v + 1.4, "bath"); Plans._it(p, "tub", w - 1.02, v + .47, 1.6, .75, 2); Plans._it(p, "toilet", w - .53, v + 2.4, .6, .5, 3); Plans._it(p, "basin", c + h + 1.0, v + .315, .55, .45, 2); Plans._sp(p, "bath", w - 1.4, v + 1.8, 1)
-		unit(p, c + h, v + 3.0, w, d, 3, r, taste.call(), .7, "room"); p.halls.append(Rect2(c - h, 0, h * 2, d)); p.halls.append(Rect2(c + h, v, w - c - h, 3.0)); return
+		unit(p, c + h, v + 3.0, w, d, 3, r, taste.call(), .7, "room"); p.windows.append({"m": Vector2(c, 0), "along": Vector2(1, 0), "n": Vector2(0, -1), "half": .5, "y0": .8, "y1": 2.1, "unit": -1, "bath": false, "habit": 1.0}); p.halls.append(Rect2(c - h, 0, h * 2, d)); p.halls.append(Rect2(c + h, v, w - c - h, 3.0)); return
 	# One kitchen, one bath, for everybody.
 	Plans._wall(p, 0, v, c - h, v); Plans._wall(p, c + h, v, w, v)
 	Plans._wall(p, c - h, v, c - h, d, v + .8, "kitchen"); Plans._wall(p, c + h, v, c + h, v + 3.2, v + 1.4, "bath"); Plans._wall(p, c + h, v + 3.2, w, v + 3.2)
@@ -201,7 +202,7 @@ static func _landing(p: Dictionary, w: float, d: float, r: RandomNumberGenerator
 	p.door = w * .5; var c := w * .5; var h := 1.1; var len := d * .5
 	for i in 2:
 		unit(p, 0, len * i, c - h, len * (i + 1), 1, r, taste.call(), len * (.38 + .24 * i)); unit(p, c + h, len * i, w, len * (i + 1), 3, r, taste.call(), len * (.38 + .24 * i))
-	Plans._it(p, "elevator", c, .12, 1.7, .22, 2); Plans._it(p, "plant", c - .72, d - .5, .5, .5); Plans._it(p, "rug", c, d * .5, 1.3, d - 3.0)
+	Plans._it(p, "elevator", c, .325, 1.7, .22, 2); Plans._it(p, "plant", c - .72, d - .5, .5, .5); Plans._it(p, "rug", c, d * .5, 1.3, d - 3.0)
 	Plans._it(p, "ashstand", c + 1.0 - .16, .55, .24, .24)
 	for q: Array in [[.8, 1], [d - .8, 1], [len * .82, 1], [.8, 3], [d - .8, 3], [len * 1.18, 3]]: Plans._it(p, "sconce", c - h + .1 if q[1] == 1 else c + h - .1, q[0], .18, .12, q[1])
 	p.windows.append({"m": Vector2(c, d), "along": Vector2(1, 0), "n": Vector2(0, 1), "half": .5, "y0": .7, "y1": 2.15, "unit": -1, "bath": false, "habit": 1.0})
@@ -210,12 +211,12 @@ static func _landing(p: Dictionary, w: float, d: float, r: RandomNumberGenerator
 static func _tower(p: Dictionary, w: float, d: float, r: RandomNumberGenerator) -> void:
 	p.floor = "terrazzo"; p.glass = true; p.lit = "warm"; p.depth = 15.0; d = 15.0; p.door = w * .5
 	Plans._it(p, "counter", w * .5 - 4.6, 5.0, 3.4, .8, 0, {"register": false}); Plans._sp(p, "work", w * .5 - 4.6, 6.0, 0); Plans._sp(p, "queue", w * .5 - 4.6, 3.9, 2)
-	for e: float in [-1.0, 1.0]: Plans._it(p, "elevator", w * .5 + e * 1.1, 11.4, 1.6, .2)
+	for e: float in [-1.0, 1.0]: Plans._it(p, "elevator", w * .5 + e * 1.1, 11.335, 1.6, .2)
 	Plans._wall(p, 0, 11.5, w, 11.5, 2.0, "staff"); Plans._sp(p, "staff", 3.0, 13.0, 0); Plans._sp(p, "upstairs", w * .5 + 1.1, 10.6, 2); Plans._sp(p, "upstairs", w * .5 - 1.1, 10.6, 2)
 	Plans._it(p, "rug", w * .5 + 5.4, 4.6, 4.2, 3.4); Plans._it(p, "sofa", w * .5 + 5.4, 6.6, 2.2, .9, 0); Plans._it(p, "sofa", w * .5 + 8.0, 4.4, .9, 2.0, 3); Plans._it(p, "lowtable", w * .5 + 5.4, 4.6, 1.2, .7)
 	Plans._sp(p, "seat", w * .5 + 5.0, 6.45, 0); Plans._sp(p, "seat", w * .5 + 7.85, 4.0, 3)
 	for u: float in [1.0, w - 1.0]: Plans._it(p, "plant", u, 1.2, .7, .7)
-	Plans._it(p, "mailboxes", w - .15, 8.6, .12, 2.6, 3); Plans._it(p, "plant", w * .5 + 3.0, 10.9, .7, .7)
+	Plans._it(p, "mailboxes", w - .275, 8.6, .12, 2.6, 3); Plans._it(p, "plant", w * .5 + 3.0, 10.9, .7, .7)
 	p.up = 26
 
 ## --- one household ---
@@ -304,6 +305,8 @@ static func _rooms(q: Unit, e: float, shape: String) -> void:
 		_wall(q, 0, y, bx, y, bx - .9, "in"); _wall(q, bx, y, bz, y, bx + BATH * .5 + .1, "bath"); _wall(q, bz, y, w, y, bz + .9, "in")
 		_wall(q, bx, y, bx, d); _wall(q, bz, y, bz, d)
 		var big := e < w * .5; var kx := w * .60 if big else w * .40
+		for slide: float in [0.0, -.2, .2, -.4, .4, -.6, .6, -.8, .8, -1.0, 1.0]:  # never into the middle of a doorway
+			if [bx - .9, bx + BATH * .5 + .1, bz + .9].all(func(g: float) -> bool: return absf(kx + slide - g) > .72): kx += slide; break
 		_wall(q, kx, 0, kx, y, y * .62, "arch")
 		var live := Rect2(m, m, kx - m * 2, y - m * 2); var kit := Rect2(kx + m, m, w - kx - m * 2, y - m * 2)
 		if not big: live = Rect2(kx + m, m, w - kx - m * 2, y - m * 2); kit = Rect2(m, m, kx - m * 2, y - m * 2)
@@ -329,12 +332,12 @@ static func _rooms(q: Unit, e: float, shape: String) -> void:
 
 ## Outside walls are drawn thicker than partitions, so a room stops short of them: furniture stands against what is seen.
 static func _inset(q: Unit) -> void:
+	var outer := [Vector4(0, 0, q.w, 0), Vector4(0, q.d, q.w, q.d), Vector4(0, 0, 0, q.d), Vector4(q.w, 0, q.w, q.d)].map(func(e: Vector4) -> bool: return outside(q.p, q.at(e.x, e.y), q.at(e.z, e.w)))
 	for a: Array in q.rooms:
 		var room: Rect2 = a[1]
 		for k in 4:
-			var side: Vector2 = [Vector2(room.get_center().x, 0), Vector2(room.get_center().x, q.d), Vector2(0, room.get_center().y), Vector2(q.w, room.get_center().y)][k]
 			var gap: float = [room.position.y, q.d - room.end.y, room.position.x, q.w - room.end.x][k]
-			if gap > .12 or not outside(q.p, q.at(side.x, side.y)): continue
+			if gap > .12 or not outer[k]: continue
 			match k:
 				0: room.position.y += THICK; room.size.y -= THICK
 				1: room.size.y -= THICK
@@ -343,8 +346,12 @@ static func _inset(q: Unit) -> void:
 		a[1] = room
 
 const THICK := .125
-static func outside(p: Dictionary, at: Vector2) -> bool:
-	for e: Array in edges(p, p.width, p.depth): if at.distance_to(Geometry2D.get_closest_point_to_segment(at, e[0], e[1])) < .02: return true
+## Does more than a hand's breadth of this side lie on an outside wall? The builder draws the whole side thick then.
+static func outside(p: Dictionary, a: Vector2, z: Vector2) -> bool:
+	var along := (z - a).normalized(); var n := along.orthogonal(); var len := a.distance_to(z)
+	for e: Array in edges(p, p.width, p.depth):
+		var s: float = (e[0] - a).dot(along); var t: float = (e[1] - a).dot(along)
+		if absf((e[0] - a).dot(n)) < .05 and absf((e[1] - a).dot(n)) < .05 and minf(len, maxf(s, t)) - maxf(0.0, minf(s, t)) > .2: return true
 	return false
 
 static func _furnish(q: Unit) -> void:

@@ -256,7 +256,7 @@ func _door(b: Dictionary, part: String, into: Node3D, xf: Transform3D, w: float,
 			2: for q in 14: d.box("i.wood", Vector3(w * .5, .4 + q * .115, 0), Vector3(w * .74, .03, .075), dark, "yYzZ")
 			3: for q in 3: d.box("i.label", Vector3(w * .5, 1.35 + q * .27, 0), Vector3(w * .5, .18, .056), Shape.tint("b8c4b8", .6, .1), "zZ")
 		for e: float in [-1.0, 1.0]: d.rod("i.metal", Vector3(w - .1, 1.02, e * .03), Vector3(w - .1, 1.02, e * .085), .03, .034, 8, Shape.tint("c8b070"))
-		if unit >= 0 and b.plan.units.size() > 1: for e: float in [-1.0, 1.0]: var old := d.xf; d.xf = Transform3D(Basis(Vector3.UP, 0.0 if e > 0 else PI), Vector3(w * .5, 1.66, 0)); StrokeFont.draw(d, "i.label", "%d" % CityMap.number(b, unit), Vector3(0, 0, .034), .1 if not b.has("nth") else .085, .009 if not b.has("nth") else .0065, Shape.tint("d8c078")); d.xf = old
+		if unit >= 0 and b.plan.units.size() > 1: d.box("i.metal", Vector3(w * .5, 1.70, 0), Vector3(.30, .17, .086), Shape.tint("1c1a18")); for e: float in [-1.0, 1.0]: var old := d.xf; d.xf = Transform3D(Basis(Vector3.UP, 0.0 if e > 0 else PI), Vector3(w * .5, 1.66, 0)); StrokeFont.draw(d, "i.label", "%d" % CityMap.number(b, unit), Vector3(0, 0, .046), .1 if not b.has("nth") else .085, .009 if not b.has("nth") else .0065, Shape.tint("d8c078")); d.xf = old
 	pivot.add_child(d.node(3))
 	var col := StaticBody3D.new(); col.collision_layer = 1; var cs := CollisionShape3D.new(); var bx := BoxShape3D.new(); bx.size = Vector3(w, h, .08); cs.shape = bx; cs.position = Vector3(w * .5, h * .5, 0); col.add_child(cs); pivot.add_child(col)
 	if not b.has("beyond"): doors.append({"b": b.id, "unit": unit, "part": part, "kind": kind, "node": pivot, "block": cs, "pos": xf * Vector3(w * .5, 0, 0), "yaw": pivot.rotation.y, "way": inward, "swing": 0.0, "want": 0.0, "street": part == "front" and kind != "flat"})
@@ -371,7 +371,7 @@ func _outdoors() -> void:
 	for a in CityData.ALLEYS.size():
 		var l: Dictionary = CityData.ALLEYS[a]; var prev := Vector3.INF; var at: float = l.z0 + 8.0; var wires := Shape.new()
 		while at < l.z1:
-			var p := Vector3(l.x + 4.3, 0, at); if not clear.call(p, 7.0) and CityMap.kind_at(p.x, p.z) != "alley": p.z += 13.0
+			var p := Vector3(l.x + 2.72, 0, at); if not clear.call(p, 7.0) and CityMap.kind_at(p.x, p.z) != "alley": p.z += 13.0
 			for s in CityMap.STREETS: if absf(p.z - s.z) < 7.0 and s.x0 < p.x and s.x1 > p.x: p.z = s.z + 9.0
 			place.call(pole, p, PI * .5, 140.0)
 			if prev != Vector3.INF:
@@ -502,6 +502,9 @@ func _rain() -> void:
 func set_shadow_range(m: float) -> void:
 	_shadow_range = m; sun.shadow_enabled = m > 1.0; sun.directional_shadow_max_distance = maxf(m, 10.0)
 
+## Nobody opens a door on a room that is not there yet: the walls and the furniture behind it come first.
+func _built(q: Dictionary) -> bool: return rooms[q.b].inside != null
+
 ## Called every frame with the camera's position and the people near doors (the player first).
 func update(dt: float, eye: Vector3, walkers: Array) -> void:
 	_t += dt; _n += 1; var leap := eye.distance_squared_to(_eye) > 1600.0; _eye = eye
@@ -527,7 +530,7 @@ func update(dt: float, eye: Vector3, walkers: Array) -> void:
 		if absf(q.pos.x - eye.x) + absf(q.pos.z - eye.z) > 50.0: continue
 		for k in walkers.size():
 			var p: Vector3 = walkers[k]
-			if p.distance_squared_to(q.pos) < 2.4 and (q.swing > .3 or warden.call(q, p) if k == 0 else true): q.want = 1.0; break
+			if p.distance_squared_to(q.pos) < 2.4 and (q.swing > .3 or _built(q) and warden.call(q, p) if k == 0 else true): q.want = 1.0; break
 	for q in doors:
 		if q.swing == q.want: continue
 		if q.swing == 0.0 and q.pos.distance_squared_to(eye) < 200.0: Sound.at("door_open", q.pos, -14.0)

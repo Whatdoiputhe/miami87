@@ -45,7 +45,7 @@ static func floods(near_: Vector3, reach := 20.0) -> Array[Vector3]:
 		var a: Dictionary = CityData.ALLEYS[i]; if absf(a.x - near_.x) > reach: continue
 		var z: float = a.z0 + 22.0
 		while z < a.z1:
-			if absf(z - near_.z) < reach and CityMap.kind_at(a.x, z) == "alley": o.append(Vector3(a.x + (2.5 if int(z) % 88 < 44 else -2.5), 0, z))
+			if absf(z - near_.z) < reach and CityMap.kind_at(a.x, z) == "alley": o.append(Vector3(a.x + (2.6 if int(z) % 88 < 44 else -2.6), 0, z))
 			z += 44.0
 	return o
 

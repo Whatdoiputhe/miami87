@@ -96,7 +96,8 @@ static func facade(b: Dictionary) -> Shape:
 			for k in n:
 				var x := x0 + len * (k + .5) / n; var ww := len / n - .5; var up := .9 if k == 0 and x0 < 1.0 else 0.0
 				s.box(m, Vector3(x - ww * .5 - .125, H * .5, -.1), Vector3(.25, H, .24), wall, "Zz"); s.box(m, Vector3(x + ww * .5 + .125, H * .5, -.1), Vector3(.25, H, .24), wall, "Zz")
-				for q in 7: var y := up + .19 + q * .38; if y < 2.9: s.box("metal", Vector3(x, y, -.1), Vector3(ww, .36, .05), Shape.tint("b0b4ae" if b.id % 2 else "7a96a0", .8 + .05 * (q % 3)), "Zzy")
+				for q in 7: var y := up + .19 + q * .38; if y < 2.9: s.box("metal", Vector3(x, y, -.1), Vector3(ww, .38, .05 if q % 2 else .035), Shape.tint("b0b4ae" if b.id % 2 else "7a96a0", .8 + .05 * (q % 3)), "Zzy")
+				s.box("metal", Vector3(x, 2.8, -.1), Vector3(ww, .42, .2), Shape.tint("6a6e6c"), "Zzy")  # the drum it rolls up on
 				s.quad("window", Vector3(x - ww * .3, 1.75, -.06), Vector3(x + ww * .3, 1.75, -.06), Vector3(x + ww * .3, 2.1, -.06), Vector3(x - ww * .3, 2.1, -.06), trim, [], null, Vector2(.4, 0))
 			s.box(m, Vector3(c, H - .22, -.1), Vector3(len, .44, .26), wall, "Zzy")
 		elif glass:
@@ -160,6 +161,7 @@ static func facade(b: Dictionary) -> Shape:
 	_extras(s, b, w, top, trim, r)
 	# House number on the wall over the door: the front beside it is glass.
 	StrokeFont.draw(s, "i.label", b.address.get_slice(" ", 0), Vector3(door, 2.5, .012), .17, .012, Shape.tint("2a2622" if wall.get_luminance() > .2 else "e8e0cc"))
+	HomeArt.rear(s, b, r, wall, trim)
 	if b.setback > 0.0 and b.kind in ["gas", "garage"]: s.box("asphalt" if b.kind == "garage" else "concrete", Vector3(w * .5, .004, b.setback * .5), Vector3(w, .01, b.setback), Shape.tint("76747a" if b.kind == "garage" else "a8a296"), "Y")
 	elif b.setback > 0.0:
 		s.box("concrete", Vector3(w * .5, .004, b.setback * .5), Vector3(w, .01, b.setback), Shape.tint("b7aea0"), "Y")
@@ -187,8 +189,8 @@ static func _extras(s: Shape, b: Dictionary, w: float, top: float, trim: Color, 
 			for k in 5: s.rod("label", Vector3(.6, k * .22, .8), Vector3(.6, k * .22 + .2, .8), .32, .32, 12, Shape.tint("1a1a1c"))
 			s.quad("asphalt", Vector3(w * .5 - 1.6, .012, 3.6), Vector3(w * .5 + .8, .012, 3.6), Vector3(w * .5 + .5, .012, 1.4), Vector3(w * .5 - 1.3, .012, 1.4), Shape.tint("2a282a")); s.box("metal", Vector3(w - 1.2, .55, .9), Vector3(1.2, 1.1, .8), Shape.tint("8a3a30"), "xXYzZ", true)
 		"warehouse":
-			s.box("concrete", Vector3(w * .5, .02, .4), Vector3(w, .04, .8), Shape.tint("a09a90"), "YZ"); var t: String = b.name.to_upper(); var y: float = H + .55 if b.floors > 1 else top - .5
-			StrokeFont.draw(s, "plaster", t, Vector3(w * .5, y, .03), minf(1.0, (w - 3.0) / StrokeFont.width(t, 1.0)), .07, Shape.tint("e8e0cc", .7)); if b.floors > 2: _tank(s, Vector3(w * .75, top - .5, -7.0))
+			s.box("concrete", Vector3(w * .5, .02, .4), Vector3(w, .04, .8), Shape.tint("a09a90"), "YZ"); var t: String = b.name.to_upper(); var y: float = H - .08 if b.floors > 1 else top - .5
+			StrokeFont.draw(s, "plaster", t, Vector3(w * .5, y, .03), minf(.5 if b.floors > 1 else 1.0, (w - 3.0) / StrokeFont.width(t, 1.0)), .07, Shape.tint("e8e0cc", .7)); if b.floors > 2: _tank(s, Vector3(w * .75, top - .5, -7.0))
 		"depot":
 			for k in 4: var x := 1.6 + k * 1.9; s.box("wood", Vector3(x, .42, 1.0), Vector3(1.6, .06, .42), Shape.tint("8a7048")); s.box("wood", Vector3(x, .7, .8), Vector3(1.6, .3, .05), Shape.tint("8a7048")); for e: float in [-.6, .6]: s.box("metal", Vector3(x + e, .2, 1.0), Vector3(.05, .4, .4), Shape.tint("3c4440"))
 			s.box("metal", Vector3(w * .5, top + 1.2, -.4), Vector3(9.0, 1.7, .3), Shape.tint("243a5a")); StrokeFont.draw(s, "neon", "SUNLINER BUS", Vector3(w * .5, top + 1.2, -.22), .8, .045, neon)
@@ -229,7 +231,7 @@ static func _church(s: Shape, b: Dictionary) -> void:
 	for e: float in [-1.0, 1.0]: s.box("wood", P.call(door + e * w * .3, 2.7, -.02), Vector3(1.2, 2.6, .08), trim); s.box("i.label", P.call(door + e * w * .3, 2.7, -.05), Vector3(1.0, 2.4, .06), Shape.tint(["a8483a", "3a6aa8"][int(e > 0.0)], .5, .12), "Z")
 	s.quad("grass", P.call(0, .006, -b.setback), P.call(b.width, .006, -b.setback), P.call(b.width, .006, 0), P.call(0, .006, 0), Shape.tint("5a8040")); s.box("concrete", P.call(door, .012, -b.setback * .5), Vector3(2.2, .014, b.setback), Shape.tint("b4aa9a"), "Y"); s.quad("grass", P.call(0, .005, 0), P.call(b.width, .005, 0), P.call(b.width, .005, b.depth), P.call(0, .005, b.depth), Shape.tint("5a7a40"))
 	var at: Vector3 = P.call(door + 3.4, 0, -b.setback + 1.2); for e: float in [-.8, .8]: s.box("wood", at + Vector3(e, .7, 0), Vector3(.09, 1.4, .09), trim)
-	s.box("i.label", at + Vector3(0, 1.15, 0), Vector3(1.7, .95, .08), Shape.tint("20302a")); StrokeFont.draw(s, "i.label", b.name, at + Vector3(0, 1.42, .05), minf(.15, 1.5 / StrokeFont.width(b.name, 1.0)), .011, Shape.tint("f0ece0")); StrokeFont.draw(s, "i.label", "SUNDAY 10 AM", at + Vector3(0, 1.14, .05), .11, .008, Shape.tint("f0ece0")); StrokeFont.draw(s, "i.label", "ALL ARE WELCOME", at + Vector3(0, .9, .05), .09, .007, Shape.tint("f0ece0")); s.solid(at + Vector3(0, .7, 0), Vector3(1.8, 1.4, .15))
+	s.box("i.label", at + Vector3(0, 1.15, 0), Vector3(1.7, .95, .08), Shape.tint("20302a")); StrokeFont.draw(s, "i.label", b.name, at + Vector3(0, 1.42, .05), minf(.15, 1.25 / StrokeFont.width(b.name, 1.0)), .011, Shape.tint("f0ece0")); StrokeFont.draw(s, "i.label", "SUNDAY 10 AM", at + Vector3(0, 1.14, .05), .11, .008, Shape.tint("f0ece0")); StrokeFont.draw(s, "i.label", "ALL ARE WELCOME", at + Vector3(0, .9, .05), .09, .007, Shape.tint("f0ece0")); s.solid(at + Vector3(0, .7, 0), Vector3(1.8, 1.4, .15))
 
 ## The same building from a long way off: walls, roof and rows of windows, nothing else.
 static func far(b: Dictionary) -> Shape:
@@ -323,6 +325,7 @@ static func interior(b: Dictionary) -> Dictionary:
 				var k0: float = (half[2] + half[3]) * .5
 				s.quad(floor_mat, Vector3(half[0], .01, z0), Vector3(half[1], .01, z0), Vector3(half[1], .01, z1), Vector3(half[0], .01, z1), _k(floor_c, k0), [], _k(floor_c, k0 * back))
 				s.quad("i.ceiling", Vector3(half[0], H - .1, z1), Vector3(half[1], H - .1, z1), Vector3(half[1], H - .1, z0), Vector3(half[0], H - .1, z0), _k(cc, k0 * back), [], _k(cc, k0))
+	if H > 3.5 and b.kind != "church": s.quad("i.concrete", Vector3(0, 3.0, -.21), Vector3(0, H, -.21), Vector3(w, H, -.21), Vector3(w, 3.0, -.21), wall_c)  # the front wall above the doors
 	if p.floor == "check":
 		for i in int(w / .9):
 			for j in int(d / .9):

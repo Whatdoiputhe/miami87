@@ -378,6 +378,7 @@ func _aim_camera(dt: float) -> void:
 	else:
 		var pivot := position + Vector3(0, 1.25 if st.sneaking else 1.52, 0) + shake * .5
 		var side := .46 if not aiming else .52
+		if sim.map.on_stair(position): side = 0.0  # no room beside him there
 		var shoulder := _clear(pivot, pivot + b * Vector3(side, .08, 0))
 		_boom = lerpf(_boom, 1.15 if aiming else 2.35, 1.0 - exp(-8.0 * dt))
 		var back := b * Vector3(0, 0, _boom); var lo := position.y + .22; var hi := position.y + 2.95 if st.pos.y > .5 or sim.map.indoors(st.pos) else INF  # neither through the floor nor through the ceiling

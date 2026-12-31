@@ -463,3 +463,9 @@ func climb(a := "walkup;0;15") -> void:  # climb:style;which;hour  a house with 
 	await see.call("back", u.head + along * .1, u.head + along * 4.0); var n: Dictionary = top.plan.units[-1]
 	await see.call("door", L.call(top, n.door.x - n["in"].x * .8, n.door.y - n["in"].y * .8), L.call(top, n.door.x + n["in"].x, n.door.y + n["in"].y)); await see.call("room", L.call(top, n.door.x + n["in"].x * .8, n.door.y + n["in"].y * .8), L.call(top, (n.u0 + n.u1) * .5, (n.v0 + n.v1) * .5))
 	await see.call("back2", top.head, top.head - along * 6.0)
+
+func above(a := "-74;60;55;14") -> void:  # above:x;z;height;hour  straight down, to see what fills a block
+	var q := Array(a.split(";")).map(func(s: String) -> float: return float(s)); await at(q[3], Vector3(q[0], 0, q[1]), 0.0); await g.world.settle(g.player.position)
+	var c := Camera3D.new(); add_child(c); c.position = Vector3(q[0], q[2], q[1] + (0.0 if q.size() < 5 else q[4])); c.look_at(Vector3(q[0], 0, q[1]), Vector3.FORWARD); c.fov = 70; c.far = 600; g.hud.visible = false
+	for k in 3: c.make_current(); await get_tree().process_frame
+	g.player.visible = false; c.make_current(); await snap("above_%d_%d" % [q[0], q[1]], 20); c.queue_free()

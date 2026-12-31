@@ -26,7 +26,23 @@ static func make(kind: String, w: float, style := "", deep := 15.0, seed_ := 0, 
 		"garage": _garage(p, w)
 		"warehouse": _warehouse(p, w)
 		"gym": _gym(p, w)
+	if kind != "apts": _snug(p, w)
 	return p
+
+## What belongs against a wall stands against it: the wall's face, not its middle. Seats move with the bench they are on.
+const HUG := ["shelf", "rack", "crates", "stove", "jukebox", "bench", "washer", "mirror", "cabinet", "lockers", "speaker", "elevator", "toolchest", "phone", "cooler", "vending", "poster", "keys", "caseboard", "bottles", "freezer", "tires", "sofa", "weights", "candles", "plant"]
+static func _snug(p: Dictionary, w: float) -> void:
+	for i: Dictionary in p.items:
+		if not i.k in HUG: continue
+		var f: int = i.r % 4; var back: Vector2 = [Vector2(0, 1), Vector2(-1, 0), Vector2(0, -1), Vector2(1, 0)][f]; var c := Vector2(i.u, i.v); var half: float = (i.w if f % 2 else i.d) * .5; var best := 9.0
+		for e: Array in [[Vector2(0, 0), Vector2(0, p.depth), .21], [Vector2(w, 0), Vector2(w, p.depth), .21], [Vector2(0, p.depth), Vector2(w, p.depth), .05], [Vector2(0, 0), Vector2(w, 0), .21]] + p.walls.map(func(q: Dictionary) -> Array: return [q.a, q.b, .06]):
+			var along: Vector2 = (e[1] - e[0]).normalized(); if absf(along.dot(back)) > .5: continue
+			var t: float = (c - e[0]).dot(along); var far: float = (e[0] - c).dot(back)
+			if t > 0.0 and t < e[0].distance_to(e[1]) and far > 0.0: best = minf(best, far - half - e[2])
+		if best > .9: continue
+		var by := back * (best - .006)
+		for s: Dictionary in p.spots: if s.t in ["seat", "pew"] and absf(s.u - i.u) < i.w * .5 + .1 and absf(s.v - i.v) < i.d * .5 + .1: s.u += by.x; s.v += by.y
+		i.u += by.x; i.v += by.y
 
 static func _it(p: Dictionary, k: String, u: float, v: float, w: float, d: float, r := 0, extra := {}) -> void:
 	var i := {"k": k, "u": u, "v": v, "w": w, "d": d, "r": r}
@@ -57,7 +73,7 @@ static func _mart(p: Dictionary, w: float) -> void:
 	_it(p, "rack", .5, 4.0, .5, 3.4, 1, {"goods": true})
 	_sp(p, "work", 1.35, 4.2, 1); _sp(p, "queue", 3.4, 4.0, 3); _sp(p, "queue", 3.4, 2.9, 3)
 	_it(p, "phone", w - .3, 2.0, .3, .3, 3)
-	_it(p, "freezer", w - 1.0, 5.2, .9, 2.2, 1)
+	_it(p, "freezer", w - 1.0, 5.2, .9, 2.2, 3)
 	_back(p, w)
 
 static func _diner(p: Dictionary, w: float, kind: String) -> void:

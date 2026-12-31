@@ -35,12 +35,12 @@ static func put(s: Shape, b: Dictionary, i: Dictionary, r: RandomNumberGenerator
 		"gondola", "shelf", "rack":
 			var h := 1.55 if i.k == "gondola" else 2.0
 			var back: bool = i.k == "gondola"
-			s.box("i.metal", Vector3(0, h * .5, 0 if back else -d * .3), Vector3(w, h, .05), T.call("b8b29c"), "xXyYzZ")
+			s.box("i.metal", Vector3(0, h * .5, 0.0 if back else -d * .5 + .025), Vector3(w, h, .05), T.call("b8b29c"), "xXyYzZ")
 			for side: float in ([-1.0, 1.0] if back else [1.0]):
 				for k in 4:
 					var y := .14 + k * (h - .1) / 4.0
 					var depth := d * .46 if back else d * .8
-					var z := side * depth * .5 if back else -d * .3 + depth * .5
+					var z := side * depth * .5 if back else -d * .5 + depth * .5 + .02
 					s.box("i.metal", Vector3(0, y, z), Vector3(w, .035, depth), T.call("c8c2ac"), "xXyYzZ")
 					goods(s, Vector3(0, y + .02, z + side * depth * .22), w - .06, (h - .1) / 4.0 - .07, side, r)
 			if back:
@@ -89,6 +89,7 @@ static func put(s: Shape, b: Dictionary, i: Dictionary, r: RandomNumberGenerator
 			s.quad("i.label", Vector3(-w * .5, 1.0, -.12), Vector3(w * .5, 1.0, -.12), Vector3(w * .5, 2.4, -.12), Vector3(-w * .5, 2.4, -.12), T.call("5a6470", .5, .1))
 			s.solid(Vector3(0, 1, 0), Vector3(w, 2, d))
 		"stool":
+			s.solid(Vector3(0, .34, 0), Vector3(.3, .68, .3))
 			s.rod("i.metal", Vector3(0, 0, 0), Vector3(0, .62, 0), .035, .03, 7, T.call("b8b8b8")); s.rod("i.metal", Vector3(0, 0, 0), Vector3(0, .04, 0), .19, .16, 10, T.call("a8a8a8"))
 			s.rod("i.fabric", Vector3(0, .60, 0), Vector3(0, .68, 0), .18, .18, 10, T.call("a02a2a"))
 		"booth":
@@ -107,6 +108,7 @@ static func put(s: Shape, b: Dictionary, i: Dictionary, r: RandomNumberGenerator
 			if r.randf() < .6: s.rod("i.label", Vector3(.1, h + .03, .1), Vector3(.1, h + .13, .1), .035, .04, 7, T.call("d8d4c8"))
 			if r.randf() < .5: s.box("i.label", Vector3(-.15, h + .035, -.05), Vector3(.22, .015, .3), T.call("cfc8b4"), "xXYzZ")
 		"chair":
+			s.solid(Vector3(0, .24, 0), Vector3(w * .85, .47, d * .85)); s.solid(Vector3(0, .72, -d * .45), Vector3(w * .85, .5, .05))
 			s.box("i.wood", Vector3(0, .45, 0), Vector3(w, .05, d), T.call("7a5030"), "xXyYzZ"); s.box("i.wood", Vector3(0, .72, -d * .45), Vector3(w, .5, .04), T.call("7a5030"), "xXyYzZ")
 			for x: float in [-1.0, 1.0]:
 				for z: float in [-1.0, 1.0]: s.box("i.wood", Vector3(x * w * .43, .22, z * d * .43), Vector3(.04, .45, .04), T.call("5a3a20"), "xXzZ")
@@ -167,6 +169,7 @@ static func put(s: Shape, b: Dictionary, i: Dictionary, r: RandomNumberGenerator
 			s.box("plaster", Vector3(0, .18, 0), Vector3(w, .36, d), T.call("d8ccb4"), "xXYzZ", true, .7); s.box("bark", Vector3(0, .365, 0), Vector3(w - .2, .02, d - .2), T.call("4a3a28"), "Y"); BuildingArt.hedge(s, Vector3(0, .36, 0), w - .4, .5, r)
 			for k in 3: var a := k * 2.1; var top := Vector3(cos(a) * .5, 2.6 + k * .5, sin(a) * .5); s.rod("bark", Vector3(cos(a) * .3, .3, sin(a) * .3), top, .07, .05, 6, T.call("8a7a5c")); fronds(s, top, 1.35, 9, r)
 		"clothesline":
+			for e: float in [-1.0, 1.0]: s.solid(Vector3(e * w * .5, .95, 0), Vector3(.1, 1.9, .1))
 			for e: float in [-1.0, 1.0]: s.rod("metal", Vector3(e * w * .5, 0, 0), Vector3(e * w * .5, 1.9, 0), .03, .03, 6, T.call("8a8e88")); s.rod("metal", Vector3(e * w * .5, 1.88, -.4), Vector3(e * w * .5, 1.88, .4), .02, .02, 5, T.call("8a8e88"))
 			for z: float in [-.35, .35]:
 				s.rod("label", Vector3(-w * .5, 1.88, z), Vector3(w * .5, 1.88, z), .006, .006, 3, T.call("d0d0c8"), false); var x := -w * .5 + .15
@@ -174,6 +177,7 @@ static func put(s: Shape, b: Dictionary, i: Dictionary, r: RandomNumberGenerator
 					var cw := r.randf_range(.3, .7); var ch := r.randf_range(.45, 1.1); var c := Shape.tint(Color.from_hsv(r.randf(), r.randf_range(.05, .45), r.randf_range(.5, .95)))
 					s.quad("fabric", Vector3(x, 1.88 - ch, z + .02), Vector3(x + cw, 1.88 - ch, z - .02), Vector3(x + cw, 1.88, z), Vector3(x, 1.88, z), c); s.quad("fabric", Vector3(x + cw, 1.88 - ch, z - .02), Vector3(x, 1.88 - ch, z + .02), Vector3(x, 1.88, z), Vector3(x + cw, 1.88, z), c); x += cw + .08
 		"lawnchair":
+			s.solid(Vector3(0, .3, 0), Vector3(w * .85, .6, .6))
 			var c: Color = T.call(["3f8a7a", "c8683a", "d8c060"][int(i.u) % 3]); for k in 5: s.box("fabric", Vector3(0, .4, -.2 + k * .11), Vector3(w - .08, .012, .09), c, "yY"); s.box("fabric", Vector3(0, .5 + k * .1, -.28 - k * .035), Vector3(w - .08, .085, .012), c, "zZ")
 			for e: float in [-1.0, 1.0]: s.tube("metal", [Vector3(e * w * .45, 0, .28), Vector3(e * w * .45, .4, .26), Vector3(e * w * .45, .4, -.26), Vector3(e * w * .45, .98, -.46)], .014, T.call("c4c8c8")); s.tube("metal", [Vector3(e * w * .45, 0, -.34), Vector3(e * w * .45, .62, .18), Vector3(e * w * .45, .62, -.32)], .014, T.call("c4c8c8"))
 		"planter":
@@ -186,8 +190,9 @@ static func put(s: Shape, b: Dictionary, i: Dictionary, r: RandomNumberGenerator
 			s.box("i.label", Vector3(0, 1.25, -d * .5 + .05), Vector3(w * .7, .9, .02), T.call("8a9aa4", .85, .08), "Z"); for e: float in [-1.0, 1.0]: for k in 4: ball(s, Vector3(e * w * .39, .95 + k * .21, -d * .5 + .08), .035, T.call("ffe8b8", 1.0, .9))
 			for k in 6: s.rod("i.label", Vector3(-w * .4 + k * .14, .73, .05 * (k % 2)), Vector3(-w * .4 + k * .14, .73 + r.randf_range(.05, .14), .05 * (k % 2)), .02, .018, 6, Shape.tint(Color.from_hsv(r.randf(), .5, .8))); s.solid(Vector3(0, .37, 0), Vector3(w, .74, d))
 		"weights":
-			s.box("i.fabric", Vector3(0, .42, 0), Vector3(w, .08, .28), T.call("2a2a30"), "xXyYzZ"); for e: float in [-.4, .4]: s.box("i.metal", Vector3(e * w, .2, 0), Vector3(.05, .4, .34), T.call("6a6c70"), "xXzZ"); s.rod("i.metal", Vector3(w * .4, .95, -.7), Vector3(w * .4, .95, .7), .014, .014, 6, T.call("b0b0b0"))
-			for e: float in [-1.0, 1.0]: s.rod("i.metal", Vector3(w * .4, .95, e * .55), Vector3(w * .4, .95, e * .62), .17, .17, 12, T.call("303034")); s.box("i.metal", Vector3(w * .4, .48, e * .3), Vector3(.05, .96, .05), T.call("6a6c70"), "xXzZ")
+			var z := d * .5 - .15; s.box("i.fabric", Vector3(0, .42, z), Vector3(w * .8, .08, .28), T.call("2a2a30"), "xXyYzZ"); for e: float in [-.32, .32]: s.box("i.metal", Vector3(e * w, .2, z), Vector3(.05, .4, .28), T.call("6a6c70"), "xXzZ")
+			z = -d * .5 + .18; s.rod("i.metal", Vector3(-w * .5, .62, z), Vector3(w * .5, .62, z), .014, .014, 6, T.call("b8b8bc"))  # the bar along the wall on its two posts
+			for e: float in [-1.0, 1.0]: s.rod("i.metal", Vector3(e * w * .42, .62, z), Vector3(e * w * .47, .62, z), .17, .17, 12, T.call("303034")); s.box("i.metal", Vector3(e * w * .28, .30, z), Vector3(.05, .60, .05), T.call("6a6c70"), "xXzZ")
 			s.solid(Vector3(0, .3, 0), Vector3(w, .6, d))
 		"wardrobe":
 			var c: Color = T.call(["6a4228", "8a6a44", "50301e"][int(i.u * 3.0) % 3]); s.box("i.wood", Vector3(0, 1.0, 0), Vector3(w, 2.0, d), c, "xXYzZ", true, .8); for k in 2: s.box("i.wood", Vector3((k - .5) * w * .5, 1.04, d * .5 + .01), Vector3(w * .5 - .03, 1.84, .02), T.call(["7a5032", "9a7850", "5c3a26"][int(i.u * 3.0) % 3]), "xXyYZ"); s.rod("i.metal", Vector3((k - .5) * .1, 1.0, d * .5 + .02), Vector3((k - .5) * .1, 1.0, d * .5 + .05), .018, .018, 6, T.call("c8b070"))
@@ -233,7 +238,7 @@ static func put(s: Shape, b: Dictionary, i: Dictionary, r: RandomNumberGenerator
 				var x := -w * .46
 				while x < w * .42: var bw := r.randf_range(.025, .06); var h := r.randf_range(.2, .31); if r.randf() < .9: s.box("i.label", Vector3(x + bw * .5, .06 + k * .37 + h * .5, .02), Vector3(bw * .92, h, d * .6), Shape.tint(Color.from_hsv(r.randf(), r.randf_range(.1, .6), r.randf_range(.3, .8))), "xXYZ"); x += bw
 			s.solid(Vector3(0, .95, 0), Vector3(w, 1.9, d))
-		"papers": for k in 7: s.box("i.label", Vector3(r.randf_range(-.04, .04), .03 + k * .06, 0), Vector3(w * .7, .055, d * .7), T.call("c8bfa4", r.randf_range(.75, 1.0)), "xXYzZ"); s.solid(Vector3(0, .22, 0), Vector3(w * .7, .44, d * .7))
+		"papers": for k in 7: s.box("i.label", Vector3(r.randf_range(-.04, .04), .03 + k * .06, -d * .12), Vector3(w * .7, .055, d * .7), T.call("c8bfa4", r.randf_range(.75, 1.0)), "xXYzZ"); s.solid(Vector3(0, .22, 0), Vector3(w * .7, .44, d * .7))
 		"barcart":
 			for y: float in [.3, .75]: s.box("i.metal", Vector3(0, y, 0), Vector3(w, .02, d), T.call("c8a850"), "xXyYzZ"); for a: float in [-1.0, 1.0]: for e: float in [-1.0, 1.0]: s.rod("i.metal", Vector3(a * w * .46, 0, e * d * .42), Vector3(a * w * .46, .85, e * d * .42), .012, .012, 5, T.call("c8a850"))
 			for k in 7: var h := r.randf_range(.18, .3); var at := Vector3(-w * .4 + k * w * .13, .76, r.randf_range(-.1, .1)); s.rod("i.label", at, at + Vector3(0, h * .65, 0), .035, .035, 7, T.call(["6a3a18", "2c5a34", "c8c8b8", "8a2a20"][k % 4])); s.rod("i.label", at + Vector3(0, h * .65, 0), at + Vector3(0, h, 0), .014, .012, 5, T.call("3a3028"))
@@ -245,8 +250,8 @@ static func put(s: Shape, b: Dictionary, i: Dictionary, r: RandomNumberGenerator
 		"phone_table":
 			s.box("i.wood", Vector3(0, .33, 0), Vector3(w, .66, d), T.call("6a4428"), "xXYzZ", true); s.box("i.label", Vector3(0, .69, 0), Vector3(.2, .07, .2), T.call(["2a2624", "d8ccac", "8a3a2c"][int(i.u * 3.0) % 3]), "xXYzZ"); s.tube("i.label", [Vector3(-.11, .76, 0), Vector3(.11, .76, 0)], .024, T.call(["2a2624", "d8ccac", "8a3a2c"][int(i.u * 3.0) % 3])); s.box("i.label", Vector3(.02, .2, d * .5 + .02), Vector3(.24, .3, .05), T.call("e0c040"), "xXYZ")
 		"sconce": s.box("i.metal", Vector3(0, 1.72, -.03), Vector3(.10, .22, .03), T.call("c0a050")); s.rod("i.metal", Vector3(0, 1.68, 0), Vector3(0, 1.72, .07), .012, .012, 5, T.call("c0a050")); s.rod("i.label", Vector3(0, 1.72, .07), Vector3(0, 1.92, .07), .045, .085, 9, T.call("ffd49a", 1.0, .8), false)
-		"ashstand": s.rod("i.metal", Vector3.ZERO, Vector3(0, .52, 0), .11, .11, 10, T.call("8a8478")); s.rod("i.concrete", Vector3(0, .52, 0), Vector3(0, .54, 0), .10, .10, 10, T.call("d8cfb8")); for k in 3: s.rod("i.label", Vector3(-.03 + k * .03, .535, .02 - k * .02), Vector3(-.02 + k * .025, .575, .025 - k * .025), .005, .005, 4, T.call("e8dcc0"))
-		"floorlamp": s.rod("i.metal", Vector3.ZERO, Vector3(0, .03, 0), .14, .13, 10, T.call("a88c48")); s.rod("i.metal", Vector3(0, .03, 0), Vector3(0, 1.4, 0), .012, .012, 5, T.call("a88c48")); s.rod("i.fabric", Vector3(0, 1.36, 0), Vector3(0, 1.66, 0), .21, .13, 12, T.call("e8c088", 1.0, .45), false)
+		"ashstand": s.solid(Vector3(0, .27, 0), Vector3(.2, .54, .2)); s.rod("i.metal", Vector3.ZERO, Vector3(0, .52, 0), .11, .11, 10, T.call("8a8478")); s.rod("i.concrete", Vector3(0, .52, 0), Vector3(0, .54, 0), .10, .10, 10, T.call("d8cfb8")); for k in 3: s.rod("i.label", Vector3(-.03 + k * .03, .535, .02 - k * .02), Vector3(-.02 + k * .025, .575, .025 - k * .025), .005, .005, 4, T.call("e8dcc0"))
+		"floorlamp": s.solid(Vector3(0, .8, 0), Vector3(.2, 1.6, .2)); s.rod("i.metal", Vector3.ZERO, Vector3(0, .03, 0), .14, .13, 10, T.call("a88c48")); s.rod("i.metal", Vector3(0, .03, 0), Vector3(0, 1.4, 0), .012, .012, 5, T.call("a88c48")); s.rod("i.fabric", Vector3(0, 1.36, 0), Vector3(0, 1.66, 0), .21, .13, 12, T.call("e8c088", 1.0, .45), false)
 		"pew": s.box("i.wood", Vector3(0, .44, .05), Vector3(w, .05, d * .8), T.call("6a4024"), "xXyYzZ"); s.box("i.wood", Vector3(0, .7, -d * .42), Vector3(w, .55, .05), T.call("6a4024"), "xXyYzZ"); for e: float in [-1.0, 1.0]: s.box("i.wood", Vector3(e * w * .5, .48, 0), Vector3(.06, .96, d), T.call("5a341c"), "xXYzZ"); s.solid(Vector3(0, .5, -d * .2), Vector3(w, 1.0, .3))
 		"altar": s.box("i.wood", Vector3(0, .5, 0), Vector3(w, 1.0, d), T.call("8a6a4a"), "xXYzZ", true); s.box("i.fabric", Vector3(0, .78, .01), Vector3(w * .5, .46, d + .02), T.call("e8e0d0"), "YZz"); s.box("i.fabric", Vector3(0, 1.005, 0), Vector3(w + .04, .01, d + .04), T.call("ece6d8"), "xXYzZ"); s.box("i.wood", Vector3(0, 2.3, -1.2), Vector3(.12, 1.7, .08), T.call("4a2a18")); s.box("i.wood", Vector3(0, 2.6, -1.2), Vector3(.9, .12, .08), T.call("4a2a18"))
 		"lectern": s.box("i.wood", Vector3(0, .55, 0), Vector3(w * .7, 1.1, d * .6), T.call("6a4024"), "xXYzZ", true); s.box("i.wood", Vector3(0, 1.14, 0), Vector3(w, .06, d), T.call("7a4c2c")); s.box("i.label", Vector3(0, 1.18, 0), Vector3(.4, .03, .28), T.call("ece6d6"), "xXYzZ")
@@ -282,7 +287,8 @@ static func put(s: Shape, b: Dictionary, i: Dictionary, r: RandomNumberGenerator
 			for k in 11:
 				var a := TAU * k / 11.0 + r.randf() * .3; var l := r.randf_range(.5, .95)
 				var o := Vector3(cos(a), 0, sin(a)); var e := Vector3(-sin(a), 0, cos(a)) * .09; var g: Color = T.call("3a6a30", r.randf_range(.7, 1.1))
-				var p1 := Vector3(0, .42 + l * .8, 0) + o * l * .35; var p2 := Vector3(0, .42 + l * .95, 0) + o * l * .8
+				var lim := func(q: Vector3) -> Vector3: return Vector3(clampf(q.x, -w * .5 + .1, w * .5 - .1), q.y, clampf(q.z, -d * .5 + .1, d * .5 + .15))  # it grew up beside a wall
+				var p1: Vector3 = lim.call(Vector3(0, .42 + l * .8, 0) + o * l * .35); var p2: Vector3 = lim.call(Vector3(0, .42 + l * .95, 0) + o * l * .8)
 				for q in 2:
 					var f := e if q == 0 else -e
 					s.quad("i.fabric", Vector3(0, .42, 0) - f * .3, Vector3(0, .42, 0) + f * .3, p1 + f, p1 - f, g); s.quad("i.fabric", p1 - f, p1 + f, p2 + f * .1, p2 - f * .1, g)
@@ -335,7 +341,7 @@ static func put(s: Shape, b: Dictionary, i: Dictionary, r: RandomNumberGenerator
 			s.box("i.metal", Vector3(.1, .84, .05), Vector3(.4, .14, .32), T.call("4a5450"), "xXYzZ"); s.box("i.label", Vector3(.1, .95, .16), Vector3(.24, .18, .01), T.call("e8e4d8"), "zZ"); s.box("i.label", Vector3(-.45, .775, 0), Vector3(.24, .02, .3), T.call("d8cfa8"), "xXYzZ")
 			s.rod("i.metal", Vector3(.62, .76, -.2), Vector3(.62, 1.15, -.2), .015, .015, 5, T.call("3a5a44")); s.rod("i.metal", Vector3(.62, 1.2, -.2), Vector3(.62, 1.08, -.14), .04, .11, 9, T.call("3a6a4a", 1.0, .15), false)
 		"crates":
-			for k in 4: s.box("i.wood" if k % 2 else "i.label", Vector3((k % 2) * .6 - .3, .28 + (k / 2) * .52, (k % 3) * .12 - .1), Vector3(.56, .5, .5), T.call("a8865a", .8 + .1 * k), "xXYzZ")
+			var cd := minf(d * .8, .5); for k in 4: s.box("i.wood" if k % 2 else "i.label", Vector3((k % 2 - .5) * w * .5, .28 + (k / 2) * .52, -d * .5 + cd * .5 + .02 + (k % 3) * (d - cd) * .3), Vector3(w * .47, .5, cd), T.call("a8865a", .8 + .1 * k), "xXYzZ")
 			s.solid(Vector3(0, .5, 0), Vector3(w, 1.1, d))
 		"freezer":
 			s.box("i.label", Vector3(0, .43, 0), Vector3(w, .86, d), T.call("d8dcdc"), "xXzZ", true, .7); s.box("i.metal", Vector3(0, .88, 0), Vector3(w + .02, .05, d + .02), T.call("a8b0b4"), "xXYzZ"); s.quad("i.label", Vector3(-w * .45, .91, d * .42), Vector3(w * .45, .91, d * .42), Vector3(w * .45, .91, -d * .42), Vector3(-w * .45, .91, -d * .42), T.call("b8e4f0", .8, .3)); StrokeFont.draw(s, "i.label", "ICE CREAM", Vector3(0, .5, d * .5 + .01), .22, .014, T.call("c03a5a"))
