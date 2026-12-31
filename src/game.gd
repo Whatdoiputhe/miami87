@@ -489,7 +489,7 @@ func rent() -> void:
 func paper() -> void:
 	if sim.media.editions.is_empty(): hud.note("Yesterday's edition. Come back in the morning.", 3.0); return
 	if not sim.player.pay(sim.price("paper")): hud.note("Not even a quarter.", 2.0); return
-	Sound.ui("coin"); Sound.ui("paper"); paper_unread = false; _hold(); hud.newspaper(sim.media.editions[-1])
+	Sound.ui("coin"); Sound.ui("paper"); paper_unread = false; _hold(); hud.newspaper(sim.media.editions[-1], sim.media)
 
 func bench() -> void:
 	_hold(); hud.choose("Sit a while", [{"text": "Half an hour", "fn": pass_time.bind(30.0, "")}, {"text": "Two hours", "fn": pass_time.bind(120.0, "")}, {"text": "Get up"}])

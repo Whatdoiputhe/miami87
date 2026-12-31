@@ -29,24 +29,7 @@ var wary := 0.0             ## how fast it all comes back: experience does not f
 var vigil := {}             ## {day, pos, name}: tonight's, if any
 var watch := {}             ## a storm out at sea: {name, from, day, hits}
 
-const FILLER := [["Storm drains to be cleared before peak season", "City crews begin work on Washington Avenue this week. Commissioners say last summer's flooding must not be repeated."],
-	["Preservationists rally for Ocean Drive hotels", "Residents and architects gathered to oppose demolition permits for two 1930s hotels. \"You don't tear down your own face,\" one speaker said."],
-	["Arrivals rebuild lives on the Beach", "Seven years after the boatlift, many who came from Mariel now own shops, coach baseball and worry about rent like everyone else."],
-	["Metromover ridership climbs", "The downtown loop, open just over a year, is carrying more lunchtime riders than planners expected."],
-	["Heat index passes 100 again", "Doctors remind older residents to rest at midday and check on neighbors who live alone."],
-	["Retirees fight hotel closures", "Long-term guests say they were given thirty days. \"I have lived in this room eleven years,\" said one tenant."],
-	["Fishing pier reopens after repairs", "Anglers lined up before dawn. The first catch of note was a boot."],
-	["Domino park gets new tables", "The old ones were worn hollow. Two regulars asked to take theirs home."],
-	["River tug pulls car from mud", "Nobody was in it. It had been reported stolen in 1981."],
-	["Bus fares may rise a nickel", "Riders at the depot said they would believe it when the bus came."],
-	["School band needs trombones", "Six students are sharing two. The bandleader calls it a lesson in rhythm."],
-	["Causeway lights out for third week", "The county says the part is on order. Fishermen say the snook don't mind."],
-	["Church kitchen feeds four hundred", "Volunteers in Overtown cooked through a power cut on two gas rings."],
-	["Parrot returned after eleven days", "It had learned a new word. The family asked that it not be printed."],
-	["Freighter crew stranded on the river", "Nine sailors unpaid since spring are living on rice and what neighbors bring to the rail."],
-	["Bakery on Calle Ocho marks 20 years", "Lines formed at five for free guava pastry. By seven the free part was over."]]
-const SEASONAL := {12: [["Boat parade lights the bay", "Forty boats, one collision, no injuries. A plastic reindeer is still missing."], ["Toy drive short this year", "Firefighters say the bins at every station are half empty."]], 7: [["Fireworks over the bay", "Police ask residents to leave the rockets to the city."]], 10: [["Pumpkins arrive by truck, soft", "The heat got to them outside Ocala."]],
-	1: [["Growers wrap trees against cold", "Forty degrees by the airport before dawn. Iguanas fell out of trees in the park."]], 2: [["Boat show jams the causeway", "A man rowed to work."]], 3: [["Spring crowds fill Ocean Drive", "Hotels that were empty in fall are hanging out signs."]], 11: [["Turkeys for the shelter", "Two hundred plates, and someone brought a fiddle."]], 6: [["Hurricane season opens", "Officials ask residents to count their batteries."]]}
+var printed := {}          ## headline -> the last day it ran
 
 func report(kind: String, data: Dictionary) -> void:
 	wire.append({"kind": kind, "data": data})
@@ -123,15 +106,28 @@ func step_day(sim: CitySim, rng: RandomNumberGenerator) -> void:
 	if big: for s: Dictionary in stories: if s.title == s.title.to_upper(): lead = s.title
 	_weather_desk(sim, rng, day, month, stories)
 	if stories and lead == "": lead = stories[0].title
-	var pool: Array = FILLER.duplicate(); pool.append_array(SEASONAL.get(month, []))
+	var pool: Array = News.SEASON.get(month, []); var one := []
 	while stories.size() < 4:
-		var i: int = rng.randi() % pool.size(); stories.append({"title": pool[i][0], "body": pool[i][1]}); pool.remove_at(i)
+		one = News.pick(self, pool, rng, day, 330) if rng.randf() < .12 and pool else []
+		if one.is_empty() and (stories.size() >= 2 or stories.size() == 1 and rng.randf() < .85):
+			var c := News.column(self, rng); if not stories.any(func(q: Dictionary) -> bool: return q.title == c.title): stories.append(c); continue
+		if one.is_empty(): one = News.pick(self, News.LIFE, rng, day)
+		stories.append({"title": one[0], "body": one[1]})
+	if stage >= 2 and rng.randf() < .30 or stage == 1 and rng.randf() < .06: one = News.pick(self, News.LETTERS.map(func(t: String) -> Array: return [t]), rng, day, 60); stories.append({"title": "Letters", "body": one[0]})
+	if printed.size() > 160: for t: String in printed.keys(): if day - int(printed[t]) > 400: printed.erase(t)
 	if lead == "": lead = stories[0].title
 	_sum(); if stage == 2 and fear > .55: stage = 3
 	elif stage == 3 and fear < .38: stage = 2
 	elif stage >= 2 and day - last_kill > 200 and fear < .06: stage = 1; tip_line = false; pressure *= .5
 	elif stage == 1 and day - last_kill > 90 and moniker == "": stage = 0; rumors.clear()
-	editions.append({"day": day, "date": sim.clock.date_text(), "headline": lead, "stories": stories, "sketch": sketch, "weather": Weather.NAMES[sim.weather.state], "temp": int(sim.weather.temp_c * 1.8 + 32.0), "big": big})
+	var photo := {"k": "sea", "seed": day}
+	if toll and toll[-1].day == day and toll[-1].id >= 0:
+		var v: Npc = sim.people[toll[-1].id]; var hc := Color.html(str(v.look.get("hair", "241a14"))) if v.look.has("hair") else Color("241a14")
+		photo = {"k": "victim", "name": v.name, "age": v.age, "sex": v.sex, "seed": v.id, "tone": clampf(Color.html(str(v.look.get("skin", "b98a62"))).get_luminance() * 1.15 + .22, .42, .88), "hair": 0 if hc.v < .2 else 1 if hc.v < .45 else 3 if hc.s < .25 else 2}
+	if stories.any(func(q: Dictionary) -> bool: return q.title in ["POLICE: ONE KILLER", "IS IT ONE MAN?"]) or stage >= 2 and day % 9 == 4: photo = {"k": "map", "seed": day}
+	elif photo.k == "sea" and not vigil.is_empty(): photo = {"k": "candles", "seed": day}
+	elif photo.k == "sea" and stage >= 1 and toll and day - toll[-1].day < 25: photo = {"k": "street", "seed": day}
+	editions.append({"photo": photo, "day": day, "date": sim.clock.date_text(), "headline": lead, "stories": stories, "sketch": sketch, "weather": Weather.NAMES[sim.weather.state], "temp": int(sim.weather.temp_c * 1.8 + 32.0), "big": big})
 	if editions.size() > 12: editions.pop_front()
 	radio = ["%s. %d degrees at the airport." % [lead.capitalize() if lead == lead.to_upper() else lead, editions[-1].temp]]
 	for s: Dictionary in stories: radio.append((s.title.capitalize() if s.title == s.title.to_upper() else s.title) + ".")
@@ -166,22 +162,16 @@ func _talk_of_the_town(sim: CitySim, rng: RandomNumberGenerator, day: int, stori
 	if whispered < 0 and stage >= 1 and rng.randf() < .015 + fear * .05:  # somebody who keeps to himself
 		var odd: Array = sim.people.filter(func(n: Npc) -> bool: return n.alive and not n.gone and n.sex == 0 and n.unit >= 0 and n.social < .35 and n.home != sim.player.home and n.age > 25 and n.age < 65)
 		if odd: whispered = odd[rng.randi() % odd.size()].id
+	if stories.size() < 4:
+		var f := News.after(self, day, rng); if f: stories.append({"title": f[0], "body": f[1]})
+	if stage == 1 and stories.size() < 4 and rng.randf() < .08 + fear * .5:
+		var q := News.pick(self, News.DOUBT, rng, day, 90); stories.append({"title": News.fill(q[0], self, day), "body": News.fill(q[1], self, day)})
 	if stage < 2 or stories.size() >= 4: return
-	if rng.randf() < fear * .8:
-		var late: Dictionary = toll[-1] if toll else {"name": "the victims", "area": "South Beach"}
-		var q: Array = [["What the experts say about %s" % him(), "\"He will be ordinary,\" said a professor who has never met him. \"He will hold a door for you.\" The department says it is following every lead."],
-			["Locks sold out from Flagler to the ocean", "One hardware store took ninety orders for deadbolts on Tuesday. A clerk said people who had never spoken before were comparing chains in line."],
-			["Tip line overwhelmed", "Callers named husbands, landlords, a weatherman and a dog. Detectives read all of them."],
-			["Night buses run half empty", "Drivers say those who do ride sit up front and talk."],
-			["Neighbors walk each other home", "In %s a group of eleven meets the last bus with flashlights and a whistle each." % late.area],
-			["Chief defends silence on killings", "\"If I tell you what we know, I tell him,\" the chief said. He was asked whether that meant they knew something."],
-			["Second man cleared in killings", "He was in Tampa. He has lost his job and says he will not be going back to his apartment."],
-			["Gun counters report a record month", "Police asked new owners to keep them unloaded, and were laughed at."],
-			["Reward raised", "The hoteliers' association added money for information about %s." % him()],
-			["Family of %s asks for quiet" % late.name, "They have asked reporters to leave the block. \"She was a person before this,\" a sister said." if late.get("sex", 1) == 1 else "They have asked reporters to leave the block. \"He was a person before this,\" a sister said."],
-			["Bars feel it after dark", "Owners on both sides of the bay say the late crowd is gone by ten. One has started closing his kitchen."]][rng.randi() % 11]
-		if "Reward" in q[0]: reward += 5000
-		stories.append({"title": q[0], "body": q[1]})
+	if day - last_kill > 70 and rng.randf() < .06:
+		var q := News.pick(self, News.LULL, rng, day, 120); var t := News.fill(q[0], self, day); stories.append({"title": t.left(1).to_upper() + t.substr(1), "body": News.fill(q[1], self, day)})
+	elif rng.randf() < fear * .8:
+		var q := News.pick(self, News.DREAD, rng, day, 70); if "Reward" in q[0]: reward += 5000
+		stories.append({"title": News.fill(q[0], self, day), "body": News.fill(q[1], self, day)})
 	if toll and day - toll[-1].day in range(3, 9) and rng.randf() < .35:
 		vigil = {"day": day, "pos": toll[-1].pos, "name": toll[-1].name}; stories.append({"title": "Vigil tonight for %s" % toll[-1].name, "body": "Neighbors will gather at eight near %s with candles. Police will be there. Some said that was the reason to come and some said it was the reason not to." % toll[-1].where})
 

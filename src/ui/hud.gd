@@ -138,30 +138,7 @@ func sheet(w: float, h: float, c := PAPER) -> VBoxContainer:
 	add_child(root_); panel = root_; root_.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return v
 
-func newspaper(e: Dictionary) -> void:
-	var v := sheet(780, 610)
-	var t := text(v, "THE BEACH EXAMINER", 44, INK, false); t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var d := text(v, "%s   ·   %s, %d°F   ·   25 cents" % [e.date, e.weather.capitalize(), e.temp], 15, INK); d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_rule(v)
-	var h := text(v, e.headline, 58 if e.get("big", false) and e.headline.length() < 22 else 46 if e.get("big", false) else 32, INK); h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_rule(v)
-	var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 22); row.size_flags_vertical = Control.SIZE_EXPAND_FILL; v.add_child(row)
-	var sketch: Dictionary = e.sketch
-	var n: int = 2 if sketch.has("face") else 3
-	var lead: Array = e.stories.duplicate(); lead.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return x.title == e.headline and y.title != e.headline)
-	for i in mini(n, lead.size()):
-		var c := VBoxContainer.new(); c.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(c); text(c, lead[i].title, 19, INK); text(c, lead[i].body, 15, Color(INK, .86))
-	if sketch.has("face"):
-		var f := Face.new(); f.face = sketch.face; f.beliefs = sketch.beliefs; f.custom_minimum_size = Vector2(220, 270); row.add_child(f)
-
-	_rule(v)
-	var foot := HBoxContainer.new(); foot.add_theme_constant_override("separation", 22); v.add_child(foot)
-	var k: int = str(e.date).hash()
-	for a: Array in [["CLASSIFIED", ADS[k % ADS.size()] + "\n" + ADS[(k / 7 + 3) % ADS.size()]], ["TIDES", "High %d:%02d AM, %d:%02d PM. Swimmers should mind the flags." % [4 + k % 6, k % 60, 4 + k % 6, (k + 25) % 60]], ["LETTERS", LETTERS[k % LETTERS.size()]]]:
-		var c := VBoxContainer.new(); c.size_flags_horizontal = Control.SIZE_EXPAND_FILL; foot.add_child(c); text(c, a[0], 15, INK); text(c, a[1], 14, Color(INK, .8))
-
-const ADS := ["ROOM, clean, quiet man. $55 wk. No cooking.", "TYPEWRITER, electric, sticks on E. $20.", "LOST parrot, answers to Admiral. Reward.", "NIGHT CLERK wanted, references not needed.", "SEDAN, 1974, runs. Must see. Must sell.", "PIANO lessons, all ages, patient teacher.", "ICEBOX, works. You carry. $15.", "GUITAR, five strings. Best offer.", "SEAMSTRESS, weddings, fast."]
-const LETTERS := ["\"Paint the hotels if you like. Some of us still live in them.\" B.K., Collins Ave.", "\"The street light at 10th has been out since April. I write every week.\" R.O.", "\"To whoever returned my wallet: there are good people here.\" M.V.", "\"Is the music on Washington Avenue legal at that volume?\" Mrs. D.L."]
+func newspaper(e: Dictionary, m: Media = null) -> void: FrontPage.lay(self, e, m)
 
 func _rule(v: Control) -> void:
 	var r := ColorRect.new(); r.color = INK; r.custom_minimum_size.y = 2; v.add_child(r)

@@ -204,7 +204,7 @@ func years() -> void:
 	g.sim.player.kills = 5; g.sim.player.urge = .8; g.hud.black = 0.0; var al := g.hud.almanac(g.sim)
 	for d in 7: g.sim.years.pass_day(g.sim)
 	g.sim.media.report("serial", {})
-	for d in 90: g.sim.years.pass_day(g.sim); if d == 1: g.hud.almanac_off(); g.hud.newspaper(g.sim.media.editions[-1]); await snap("front", 6); g.hud.close(); al = g.hud.almanac(g.sim)
+	for d in 90: g.sim.years.pass_day(g.sim); if d == 1: g.hud.almanac_off(); g.hud.newspaper(g.sim.media.editions[-1], g.sim.media); await snap("front", 6); g.hud.close(); al = g.hud.almanac(g.sim)
 	al.why = Game.STOPS.DETECTIVE; await snap("almanac", 10); g.hud.almanac_off(); g.sim.years.land(g.sim)
 	for e: Dictionary in g.sim.media.editions: print(e.date, " | ", e.headline, " | ", e.stories.map(func(q: Dictionary) -> String: return q.title))
 	print(g.sim.media.near, g.sim.media.rumors.map(func(q: Dictionary) -> String: return q.text))
@@ -274,3 +274,12 @@ func sky() -> void:
 		if q[0].begins_with("heli"): Mood.frighten(sim, 3); sim.media.hot_spot = q[1] + Vector3(6, 0, -34); sim.police.alert = 60.0; sim.police.alert_pos = sim.media.hot_spot; g.above.chopper.visible = true; g.above.chopper.position = q[1] + Vector3(14, 46, -58); g.above._hunt = sim.media.hot_spot
 		if q[0] == "plane": g.above._fly = 3.0; g.above.plane.set_meta("z", 60.0)
 		g.player.pitch = q[4]; await snap("sky_" + q[0], 40)
+
+func front() -> void:  # the paper on four kinds of day
+	await at(12.0, Vector3(73.5, 0, 110), 0.0); var m := g.sim.media; var r := RandomNumberGenerator.new(); r.seed = 6
+	for d in 160:
+		g.sim.clock.seconds += 86400.0
+		if d in [20, 60, 80, 95, 97, 150]: var v: Npc = g.sim.people[d + 13]; m.report("homicide", {"id": v.id, "job": v.job, "area": "South Beach", "how": "knife", "asleep": false, "home": false, "late": true, "name": v.name, "age": v.age, "sex": v.sex, "where": "Collins and 9th", "when": "before dawn", "pos": Vector3(r.randf_range(-900, 90), 0, r.randf_range(0, 300))})
+		if d == 96: m.report("serial", {})
+		m.step_day(g.sim, r)
+		if d in [5, 20, 96, 150]: g.hud.newspaper(m.editions[-1], m); await snap("front_%03d" % d, 5); g.hud.close()

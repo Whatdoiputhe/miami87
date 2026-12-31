@@ -974,7 +974,7 @@ func work_scene(incident: int, careful: float) -> void:
 		if v.incident >= 0: cases.incidents[v.incident].found = true
 		var hour := fposmod(float(SimClock.start_unix() % 86400) + inc.time, 86400.0) / 3600.0
 		years.mourn(self, v); years.vacate(self, v)
-		media.report("homicide", {"id": v.id, "area": CityMap.area_at(inc.pos), "how": inc.weapon, "asleep": v.has_meta("asleep"), "home": inc.b >= 0 and inc.b == v.home, "late": hour > 23.0 or hour < 5.0, "name": v.name, "age": v.age, "sex": v.sex, "where": map.street_name_at(inc.pos), "when": "in the early hours" if clock.hour() < 6 else "last night" if clock.hour() > 19 or clock.hour() < 9 else "in broad daylight", "pos": inc.pos})
+		media.report("homicide", {"id": v.id, "job": v.job, "area": CityMap.area_at(inc.pos), "how": inc.weapon, "asleep": v.has_meta("asleep"), "home": inc.b >= 0 and inc.b == v.home, "late": hour > 23.0 or hour < 5.0, "name": v.name, "age": v.age, "sex": v.sex, "where": map.street_name_at(inc.pos), "when": "in the early hours" if clock.hour() < 6 else "last night" if clock.hour() > 19 or clock.hour() < 9 else "in broad daylight", "pos": inc.pos})
 		emit("BODY_REMOVED", v.pos, {"who": v.id})
 	elif v and v.alive: media.report("assault", {"area": CityMap.area_at(inc.pos), "age": v.age, "where": map.street_name_at(inc.pos), "pos": inc.pos})
 
