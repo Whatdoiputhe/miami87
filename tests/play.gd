@@ -372,6 +372,12 @@ func ends() -> void:
 		while g.state != "title" and Time.get_ticks_msec() - t < 30000: await get_tree().process_frame
 		ok(g.state == "title" and g.hud.busy(), "back at the title"); await frames(4)
 
+func _upstairs(at: Vector3) -> bool:
+	for b: Dictionary in g.sim.map.buildings:  # level with a floor there, or on the stair that goes up to it
+		var base: float = b.get("base", 0.0); if base <= 0.0: continue
+		if absf(at.y - base) < .1 and (b.rect as Rect2).grow(2.2).has_point(Vector2(at.x, at.z)): return true
+		if b.has("foot") and at.y > base - 3.5 and at.y < base + .1 and Geometry2D.get_closest_point_to_segment(Vector2(at.x, at.z), Vector2(b.foot.x, b.foot.z), Vector2(b.head.x, b.head.z)).distance_to(Vector2(at.x, at.z)) < 1.4: return true
+	return false
 func soak() -> void:
 	await fresh(); var r := RandomNumberGenerator.new(); r.seed = int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 77; var keys := ["forward", "back", "left", "right", "run", "sneak", "deed", "use", "view", "light", "attack", "aim", "scrub", "notebook", "map", "holster", "radio", "handbrake", "watch"]; var start := Time.get_ticks_msec(); var overs := 0
 	var t := 0
@@ -390,7 +396,9 @@ func soak() -> void:
 			else: var n := _nearest(); await put(n.pos + Vector3(.9, 0, 0))
 			if g.state == "play" and r.randf() < .3: g.pass_time(r.randf_range(60, 600), "")
 			if r.randf() < .15: g.save_game(true); var d := g.read_save(); await g.load_city(d.sim); g._start()
-		if not g.player.position.is_finite() or absf(g.player.position.y) > 2.0: ok(false, "lost the player at %s" % g.player.position); break
+		var at := g.player.position  # upstairs is fine: on a stair, or level with the floor of a home up there
+		if at.is_finite() and at.y > 2.0 and _upstairs(at): continue
+		if not at.is_finite() or absf(at.y) > 2.0: ok(false, "lost the player at %s" % at); break
 		if g.state in ["end", "title"]:
 			overs += 1; g.hud.close(); var w := 0
 			while g.state != "title" and w < 300: await get_tree().process_frame; w += 1
@@ -911,7 +919,7 @@ func heard() -> void:
 	await put(n.pos + Vector3(3, 0, 0)); s.attack(n.id, "knife", .8); n.wound("leg", "sharp", 1.0, s.clock.seconds); n.blood = .5; g.scape._soon = 0.0
 	for i in 300: n.blood = maxf(n.blood, .5); await frames(1); ear.call(); if got.has("groan"): break
 	ok(got.has("groan") or not n.down(), "the hurt are heard: down %s" % n.down())
-	var z: Npc = null; for x in s.people: if x.alive and not x.gone and x.home != s.player.home: z = x; break
+	var z: Npc = null; for x in s.people: if x.alive and not x.gone and x.home != s.player.home: z = x; if not x.down(): break
 	z.hidden = false; z.pos = g.player.position + Vector3(1, 0, 0); z.act = "sleep"; z.alarm = ""; g.actors.people[z.id] = g.actors.people.get(z.id, {})
 	for i in 40: z.act = "sleep"; z.pos = s.player.pos + Vector3(1, 0, 0); g.scape.close(1.0)
 	ear.call(); ok(got.has("breath_calm"), "somebody asleep breathes")
